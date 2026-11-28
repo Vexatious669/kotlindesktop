@@ -242,9 +242,28 @@ fun AnimeWatchScreen(
     ) {
         WatchHero(detail = detail, onBack = onBack, episodeCount = episodes.size)
 
+        if (!serverSelectionEnabled && activeEpisode != null) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    loading -> LoadingState("Finding episodes")
+                    episodes.isEmpty() -> EmptyState(error ?: "No episodes are available.")
+                    resolving == activeEpisode || playWhenResolved == activeEpisode -> LoadingState("Finding the best available stream")
+                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(error ?: "Couldn't start this episode.")
+                        Button(onClick = {
+                            playWhenResolved = activeEpisode
+                            sources = emptyList()
+                            error = null
+                            resolving = activeEpisode
+                            resolveAttempt++
+                        }) { Text("Try again") }
+                    }
+                }
+            }
+        } else {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(
-                Modifier.weight(0.56f).fillMaxSize().clip(RoundedCornerShape(18.dp))
+                Modifier.weight(if (serverSelectionEnabled) 0.56f else 1f).fillMaxSize().clip(RoundedCornerShape(18.dp))
                     .background(AniLifeColors.Card).border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                     .padding(18.dp),
             ) {
@@ -307,7 +326,7 @@ fun AnimeWatchScreen(
                 }
             }
 
-            Column(
+            if (serverSelectionEnabled) Column(
                 Modifier.weight(0.44f).fillMaxSize().clip(RoundedCornerShape(18.dp))
                     .background(AniLifeColors.Card).border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                     .padding(18.dp),
@@ -428,6 +447,7 @@ fun AnimeWatchScreen(
                     }
                 }
             }
+        }
         }
     }
 }
