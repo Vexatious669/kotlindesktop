@@ -332,6 +332,7 @@ private data class SettingSearchEntry(
 private val settingSearchEntries = listOf(
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
+    SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
     SettingSearchEntry("Autoplay next episode", SettingsPage.Player, "next episode countdown autoplay"),
     SettingSearchEntry("Skip button", SettingsPage.Player, "opening ending intro outro forward"),
     SettingSearchEntry("Skip button length", SettingsPage.Player, "seconds duration skip"),
@@ -538,6 +539,12 @@ private fun PlayerSettings(
         "Start unfinished episodes from the saved position.",
     ) {
         SettingsSwitch(settings.resumePlayback) { enabled -> onSettingsChange { it.copy(resumePlayback = enabled) } }
+    }
+    SettingsRow(
+        "Start playback in fullscreen",
+        "Open the player fullscreen; turn off to keep the app window and its border.",
+    ) {
+        SettingsSwitch(settings.fullscreenOnPlayback) { enabled -> onSettingsChange { it.copy(fullscreenOnPlayback = enabled) } }
     }
     SettingsRow(
         "Autoplay next episode",

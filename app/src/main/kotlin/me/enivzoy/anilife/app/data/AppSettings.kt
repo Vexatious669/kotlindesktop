@@ -65,6 +65,7 @@ data class AppSettings(
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
     val resumePlayback: Boolean = true,
+    val fullscreenOnPlayback: Boolean = true,
     val playbackBufferSize: String = "auto",
     val gpuAcceleration: String = "auto",
     val contentScale: String = "fit",
@@ -176,6 +177,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 .toIntOrNull()?.coerceIn(1, 100) ?: 80,
             syncSavedToAccount = properties.getProperty("syncSavedToAccount", "true").toBooleanStrictOrNull() ?: true,
             resumePlayback = properties.getProperty("resumePlayback", "true").toBooleanStrictOrNull() ?: true,
+            fullscreenOnPlayback = properties.getProperty("fullscreenOnPlayback", "true").toBooleanStrictOrNull() ?: true,
             playbackBufferSize = properties.getProperty("playbackBufferSize", "auto"),
             gpuAcceleration = properties.getProperty("gpuAcceleration")
                 ?: if (properties.getProperty("hardwareDecoding") == "false") "off" else "auto",
@@ -259,6 +261,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("aniListSubmitPercent", settings.aniListSubmitPercent.toString())
             setProperty("syncSavedToAccount", settings.syncSavedToAccount.toString())
             setProperty("resumePlayback", settings.resumePlayback.toString())
+            setProperty("fullscreenOnPlayback", settings.fullscreenOnPlayback.toString())
             setProperty("playbackBufferSize", settings.playbackBufferSize)
             setProperty("gpuAcceleration", settings.gpuAcceleration)
             setProperty("contentScale", settings.contentScale)

@@ -12,6 +12,24 @@ import xyz.orbitary.perigee.activity.ActivityType
 
 class AppSettingsTest {
     @Test
+    fun fullscreenPreferenceDefaultsOnForNewAndExistingSettingsAndCanBeReenabled() {
+        val root = Files.createTempDirectory("AniLife-settings-fullscreen")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            assertTrue(AppSettingsStore(file).settings.value.fullscreenOnPlayback)
+            file.writeText("audio=sub\n")
+            val store = AppSettingsStore(file)
+            assertTrue(store.settings.value.fullscreenOnPlayback)
+            store.update { it.copy(fullscreenOnPlayback = false) }
+            assertFalse(AppSettingsStore(file).settings.value.fullscreenOnPlayback)
+            store.update { it.copy(fullscreenOnPlayback = true) }
+            assertTrue(AppSettingsStore(file).settings.value.fullscreenOnPlayback)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun updateChannelDefaultsToReleaseAndInvalidStoredValuesFallBackToRelease() {
         assertEquals(UpdateChannel.RELEASE, AppSettings().updateChannel)
         assertEquals(UpdateChannel.RELEASE, UpdateChannel.parse("unknown"))
@@ -123,6 +141,7 @@ class AppSettingsTest {
                     audio = "dub",
                     subtitleLanguage = "fr",
                     resumePlayback = false,
+                    fullscreenOnPlayback = false,
                     playIntro = false,
                     titleLanguage = "romaji",
                     discordPresenceEnabled = true,
@@ -153,6 +172,7 @@ class AppSettingsTest {
             assertEquals("dub", persisted.audio)
             assertEquals("fr", persisted.subtitleLanguage)
             assertEquals(false, persisted.resumePlayback)
+            assertEquals(false, persisted.fullscreenOnPlayback)
             assertEquals(false, persisted.playIntro)
             assertEquals("romaji", persisted.titleLanguage)
             assertEquals(true, persisted.discordPresenceEnabled)

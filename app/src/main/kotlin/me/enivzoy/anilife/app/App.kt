@@ -361,8 +361,8 @@ fun AniLifeApp(
     val mpvLibrary = remember { runCatching { Mpv.defaultLibraryPath() }.getOrNull() }
     var showIntro by remember { mutableStateOf(settings.playIntro) }
 
-    LaunchedEffect(screen) {
-        playerFullscreen = screen is Screen.Player
+    LaunchedEffect(screen is Screen.Player) {
+        playerFullscreen = screen is Screen.Player && settings.fullscreenOnPlayback
         if (screen !is Screen.Player) isPipMode = false
     }
     LaunchedEffect(playerFullscreen) { onPlayerFullscreen(playerFullscreen) }
