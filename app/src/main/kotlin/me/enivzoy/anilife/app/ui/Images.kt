@@ -63,7 +63,9 @@ object RemoteImages {
         cached(url)?.let { return it }
         return withContext(Dispatchers.IO) {
             cached(url)?.let { return@withContext it }
-            val bytes = if (diskCacheEnabled) {
+            val bytes = if (url.startsWith("file:", ignoreCase = true)) {
+                File(URI.create(url)).takeIf(File::isFile)?.readBytes()
+            } else if (diskCacheEnabled) {
                 readDisk(url) ?: download(url)?.also { writeDisk(url, it) }
             } else {
                 download(url)

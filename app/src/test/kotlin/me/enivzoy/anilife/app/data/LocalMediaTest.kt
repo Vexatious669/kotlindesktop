@@ -3,6 +3,9 @@
 import me.enivzoy.anilife.core.model.AnimeCard
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import kotlin.test.Test
@@ -91,6 +94,37 @@ class LocalMediaTest {
     }
 
     @Test
+    fun localDownloadDiscoveryRebuildsIndexFromAniLifeMetadata() {
+        val root = Files.createTempDirectory("AniLife-download-discovery")
+        try {
+            val series = Files.createDirectory(root.resolve("Example Anime"))
+            val resources = Files.createDirectory(series.resolve("Resources"))
+            Files.writeString(
+                resources.resolve("info.json"),
+                """{"animeId":42,"title":"Example Anime","episode":2,"episodeTitle":"Second Episode","audio":"dub","fileName":"Example Anime - E02.mp4","coverUrl":"file:///cover.jpg","bannerUrl":"https://example.test/banner.jpg"}""",
+            )
+            val first = Files.write(series.resolve("Example Anime - E01.mp4"), byteArrayOf(1, 2))
+            val second = Files.write(series.resolve("Example Anime - E02.mp4"), byteArrayOf(3, 4, 5))
+
+            val found = LocalDownloadDiscovery.scan(root)
+
+            assertEquals(listOf(1.0, 2.0), found.map(LocalEpisode::episode))
+            assertEquals(listOf(first, second), found.map(LocalEpisode::path))
+            assertEquals(42L, found.first().anime.id)
+            assertEquals("file:///cover.jpg", found.first().anime.cover)
+            assertEquals("dub", found.first().audio)
+            assertEquals(null, found.first().episodeTitle)
+            assertEquals("Second Episode", found.last().episodeTitle)
+            val indexFile = root.resolve("downloads.properties").toFile()
+            val store = LocalDownloadsStore(indexFile)
+            store.addMissing(found)
+            assertEquals(found, LocalDownloadsStore(indexFile).entries.value)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun localDownloadIndexPersistsAndRemovesEpisodes() {
         val root = Files.createTempDirectory("AniLife-download-index")
         try {
@@ -128,10 +162,10 @@ class LocalMediaTest {
         server.start()
         try {
             val url = "http://127.0.0.1:${server.address.port}/episode.mp4"
-            val anime = AnimeCard(id = 42, title = "Example Anime", malId = 24)
+            val anime = AnimeCard(id = 42, title = "Example \"Anime\"", malId = 24)
             val episode = DirectMediaDownloader.download(
                 url,
-                "Example Anime",
+                anime.title,
                 1.0,
                 "sub",
                 root,
@@ -145,6 +179,11 @@ class LocalMediaTest {
             assertEquals("The Beginning", episode.episodeTitle)
             assertEquals("sub", episode.audio)
             assertEquals(1.0, episode.episode)
+            val metadata = Json.parseToJsonElement(
+                Files.readString(episode.path.parent.resolve("Resources").resolve("info.json")),
+            ).jsonObject
+            assertEquals(anime.title, metadata["title"]?.jsonPrimitive?.content)
+            assertEquals(listOf(episode.path), LocalDownloadDiscovery.scan(root).map(LocalEpisode::path))
         } finally {
             server.stop(0)
             root.toFile().deleteRecursively()

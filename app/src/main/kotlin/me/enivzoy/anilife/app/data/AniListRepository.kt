@@ -94,6 +94,12 @@ class AniListRepository(
 
     suspend fun random(): AnimeCard? = client.random(showAdult = onlyAdult)
 
+    suspend fun discoverDownloadedMedia(root: java.nio.file.Path): Int = withContext(Dispatchers.IO) {
+        val discovered = LocalDownloadDiscovery.scan(root)
+        downloads.addMissing(discovered)
+        discovered.size
+    }
+
     suspend fun detectLocalMedia(root: java.nio.file.Path, audio: String, onProgress: (String, String) -> Unit = { _, _ -> }): AutoDetectResult {
         val result = MediaAutoDetector.scan(root, audio, { query -> search(query).results }, onProgress)
         return result.copy(
