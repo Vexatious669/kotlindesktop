@@ -72,6 +72,7 @@ fun AnimeWatchScreen(
     repository: AniListRepository,
     providers: AnimeVideoProviders,
     initialEpisode: Double? = null,
+    serverSelectionEnabled: Boolean = false,
     onBack: () -> Unit,
     onPlay: (String, String, Map<String, String>, List<AnimeVideoSource>, Double, String?, List<Double>, Map<Double, String>, Map<Double, String>) -> Unit,
 ) {
@@ -88,7 +89,9 @@ fun AnimeWatchScreen(
     var selectedEpisode by remember(anilistId) { mutableStateOf(initialEpisode) }
     var sources by remember(anilistId) { mutableStateOf<List<AnimeVideoSource>>(emptyList()) }
     var resolveAttempt by remember(anilistId) { mutableStateOf(0) }
-    var playWhenResolved by remember(anilistId) { mutableStateOf<Double?>(null) }
+    var playWhenResolved by remember(anilistId, initialEpisode, serverSelectionEnabled) {
+        mutableStateOf(initialEpisode.takeUnless { serverSelectionEnabled })
+    }
     var dub by remember(anilistId) { mutableStateOf(false) }
     val localEntries by repository.localEpisodes.collectAsState()
     var onlineOverride by remember(anilistId, selectedEpisode) { mutableStateOf(false) }
@@ -276,7 +279,7 @@ fun AnimeWatchScreen(
                                         downloaded = local,
                                         onSelect = {
                                             selectedEpisode = episode.number
-                                            playWhenResolved = null
+                                            playWhenResolved = episode.number.takeUnless { serverSelectionEnabled }
                                             sources = emptyList()
                                             error = null
                                             resolving = episode.number

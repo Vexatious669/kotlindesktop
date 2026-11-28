@@ -17,6 +17,7 @@ sealed interface Screen {
         val detail: me.enivzoy.anilife.core.model.AnimeDetail,
         val initialEpisode: Double? = null,
         val navId: Long = System.nanoTime(),
+        val serverSelectionEnabled: Boolean = false,
     ) : Screen
     data class Player(
         val title: String,

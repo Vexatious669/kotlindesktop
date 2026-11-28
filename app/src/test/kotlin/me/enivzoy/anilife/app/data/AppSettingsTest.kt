@@ -334,6 +334,7 @@ class AppSettingsTest {
                     expFadeTransitions = false,
                     expHardwareScrolling = false,
                     expMpvBuffering = false,
+                    expServerSelectionAvailability = true,
                     expSmartDownloads = true,
                     expSmartDownloadsStartAfter = 9,
                 )
@@ -347,6 +348,7 @@ class AppSettingsTest {
             assertEquals(false, persisted.expFadeTransitions)
             assertEquals(false, persisted.expHardwareScrolling)
             assertEquals(false, persisted.expMpvBuffering)
+            assertEquals(true, persisted.expServerSelectionAvailability)
             assertEquals(true, persisted.expSmartDownloads)
             assertEquals(3, persisted.expSmartDownloadsStartAfter)
         } finally {
@@ -391,6 +393,7 @@ class AppSettingsTest {
         assertTrue(settings.expFadeTransitions)
         assertTrue(settings.expHardwareScrolling)
         assertTrue(settings.expMpvBuffering)
+        assertFalse(settings.expServerSelectionAvailability)
         assertFalse(settings.expPagination)
         assertFalse(settings.expSmartDownloads)
     }

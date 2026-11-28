@@ -737,33 +737,33 @@ fun AniLifeApp(
                         id = target.id,
                         onBack = ::goBack,
                         onOpen = { navigateTo(Screen.Detail(it)) },
-                        onWatch = { detail, episode ->
-                            val continueEpisode = ContinueStoreInstance.entries.value
-                                .firstOrNull { it.anime.id == detail.id }
-                                ?.progress?.episode?.toDouble()
-                            val audio = settings.audio.lowercase()
-                            val wanted = episode ?: continueEpisode
-                            val local = when {
-                                wanted != null -> LocalPlayback.find(
-                                    repository.localEpisodes.value,
-                                    detail.id,
-                                    detail.title,
-                                    wanted,
-                                    audio,
-                                )
-                                else -> LocalPlayback.find(
-                                    repository.localEpisodes.value,
-                                    detail.id,
-                                    detail.title,
-                                    1.0,
-                                    audio,
-                                )
-                            }
-                            if (local != null) {
-                                navigateTo(localPlayerScreen(detail, local))
-                            } else {
-                                navigateTo(Screen.Watch(detail, wanted))
-                            }
+onWatch = { detail, episode, serverSelectionEnabled ->
+    val continueEpisode = ContinueStoreInstance.entries.value
+        .firstOrNull { it.anime.id == detail.id }
+        ?.progress?.episode?.toDouble()
+    val audio = settings.audio.lowercase()
+    val wanted = episode ?: continueEpisode
+    val local = when {
+        wanted != null -> LocalPlayback.find(
+            repository.localEpisodes.value,
+            detail.id,
+            detail.title,
+            wanted,
+            audio,
+        )
+        else -> LocalPlayback.find(
+            repository.localEpisodes.value,
+            detail.id,
+            detail.title,
+            1.0,
+            audio,
+        )
+    }
+    if (local != null) {
+        navigateTo(localPlayerScreen(detail, local))
+    } else {
+        navigateTo(Screen.Watch(detail, wanted, serverSelectionEnabled = serverSelectionEnabled))
+    }
                         },
                         queueManager = downloadQueue,
                         settings = settings,
@@ -773,6 +773,7 @@ fun AniLifeApp(
                         repository = repository,
                         providers = animeVideoProviders,
                         initialEpisode = target.initialEpisode,
+                        serverSelectionEnabled = target.serverSelectionEnabled,
                         onBack = ::goBack,
                         onPlay = { title, url, headers, alternatives, episode, episodeTitle, episodes, episodeTitles, episodeThumbnails ->
                             navigateTo(

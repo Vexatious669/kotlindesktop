@@ -2156,6 +2156,11 @@ private fun AppSettingsPage(
             checked = settings.expMpvBuffering,
         ) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
         ExperimentalRow(
+            title = "Server Selection Availability",
+            description = "When enabled, selecting an episode opens the server list. When off, it plays immediately using the best available server.",
+            checked = settings.expServerSelectionAvailability,
+        ) { enabled -> onSettingsChange { it.copy(expServerSelectionAvailability = enabled) } }
+        ExperimentalRow(
             title = "Smart downloads",
             description = "Queue the next episode at the halfway point and remove the episodes you have moved past.",
             checked = settings.expSmartDownloads,
