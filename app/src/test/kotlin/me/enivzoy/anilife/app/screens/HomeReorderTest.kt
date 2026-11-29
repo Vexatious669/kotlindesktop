@@ -4,6 +4,7 @@ import java.nio.file.Files
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
 import me.enivzoy.anilife.app.data.AppSettingsStore
 import me.enivzoy.anilife.app.data.HomeSection
 import kotlin.test.Test
@@ -19,6 +20,28 @@ class HomeReorderTest {
 		assertNull(state.handleAt(Offset(40f, 30f)))
 		state.removeHandle(HomeSection.MOVIES)
 		assertNull(state.handleAt(Offset(20f, 30f)))
+	}
+
+	@Test
+	fun previewAnchorsToGrabAndIgnoresStaleCaptures() {
+		val state = HomeDragState(LazyListState())
+		state.row(HomeSection.MOVIES, Rect(0f, 100f, 500f, 400f))
+		state.begin(HomeSection.MOVIES, 124f)
+		assertEquals(24f, state.grabOffset)
+		val image = ImageBitmap(10, 10)
+		state.setPreview(HomeSection.TOP_RATED, image)
+		assertNull(state.preview)
+		state.setPreview(HomeSection.MOVIES, image)
+		assertEquals(image, state.preview)
+		state.reset()
+		state.setPreview(HomeSection.MOVIES, image)
+		assertNull(state.preview)
+	}
+
+	@Test
+	fun insertionIndicatorMatchesMoveDirection() {
+		assertEquals(100f, homeInsertionOffset(5, 2, 100, 300))
+		assertEquals(400f, homeInsertionOffset(2, 5, 100, 300))
 	}
 
 	@Test

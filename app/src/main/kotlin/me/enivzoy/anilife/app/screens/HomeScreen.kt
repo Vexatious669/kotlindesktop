@@ -3,6 +3,8 @@
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
@@ -168,7 +174,7 @@ private fun HomeContent(
     val drag = rememberHomeDragState(listState)
     var showArrangementDialog by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize().homeReorderInput(drag) { from, to ->
@@ -255,6 +261,31 @@ private fun HomeContent(
             }
         }
         PageScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd))
+        val source = drag.source
+        val target = drag.target
+        if (source != null && target != null && source != target) {
+            val targetItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target.name }
+            val sourceIndex = settings.homeSectionOrder.indexOf(source)
+            val targetIndex = settings.homeSectionOrder.indexOf(target)
+            if (targetItem != null && sourceIndex >= 0 && targetIndex >= 0) {
+                val lineY = homeInsertionOffset(sourceIndex, targetIndex, targetItem.offset, targetItem.size)
+                val lineColor = AniLifeColors.Primary
+                Canvas(Modifier.fillMaxSize()) {
+                    drawLine(lineColor.copy(alpha = 0.75f), Offset(32.dp.toPx(), lineY), Offset(size.width - 32.dp.toPx(), lineY), strokeWidth = 2.dp.toPx())
+                }
+            }
+        }
+        drag.preview?.let { image ->
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.graphicsLayer {
+                    translationY = drag.pointerY - drag.listBounds.top - drag.grabOffset
+                    alpha = 0.88f
+                }.shadow(14.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp))
+                    .background(AniLifeColors.Card),
+            )
+        }
     }
 
     if (showArrangementDialog) {

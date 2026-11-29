@@ -98,8 +98,8 @@ internal fun HomeCategoryRow(
 			desiredCount = maxOf(desiredCount, target * HOME_PAGE_SIZE)
 			scope.launch { listState.scrollToItem(0) }
 		}, onItemVisible = { index -> visible.getOrNull(index)?.let(onVisible) },
-			handleModifier = homeHandleModifier(drag, section), dragSource = drag.source == section,
-			dropTarget = drag.source != null && drag.target == section,
+			handleModifier = homeHandleModifier(drag, section), rowModifier = homeRowModifier(drag, section),
+			dragSource = drag.source == section, onPreview = { drag.setPreview(section, it) },
 		) { anime ->
 			AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
 		}
@@ -129,6 +129,6 @@ internal fun <T> LocalHomeRow(
 	HomeCarousel(title, visible, itemKey, state, infinite, page, count, onPage = {
 		page = it
 		scope.launch { state.scrollToItem(0) }
-	}, handleModifier = homeHandleModifier(drag, section), dragSource = drag.source == section,
-		dropTarget = drag.source != null && drag.target == section, itemContent = content)
+	}, handleModifier = homeHandleModifier(drag, section), rowModifier = homeRowModifier(drag, section),
+		dragSource = drag.source == section, onPreview = { drag.setPreview(section, it) }, itemContent = content)
 }

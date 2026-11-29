@@ -17,6 +17,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -27,11 +28,22 @@ import me.enivzoy.anilife.app.data.HomeSection
 
 internal class HomeDragState(val list: LazyListState) {
 	private val handles = mutableMapOf<HomeSection, Rect>()
+	private val rows = mutableMapOf<HomeSection, Rect>()
 	var listBounds by mutableStateOf(Rect.Zero)
 	var source by mutableStateOf<HomeSection?>(null)
 	var target by mutableStateOf<HomeSection?>(null)
 	var pointerY by mutableFloatStateOf(0f)
+	var grabOffset by mutableFloatStateOf(0f)
+	var preview by mutableStateOf<ImageBitmap?>(null)
 
+	fun row(section: HomeSection, bounds: Rect) { rows[section] = bounds }
+	fun removeRow(section: HomeSection) { rows.remove(section) }
+	fun begin(section: HomeSection, downY: Float) {
+		grabOffset = downY - (rows[section]?.top ?: listBounds.top)
+		preview = null
+		source = section
+	}
+	fun setPreview(section: HomeSection, image: ImageBitmap) { if (source == section) preview = image }
 	fun handle(section: HomeSection, bounds: Rect) { handles[section] = bounds }
 	fun removeHandle(section: HomeSection) { handles.remove(section) }
 	fun handleAt(point: Offset): HomeSection? = handles.entries.firstOrNull { it.value.contains(point) }?.key
@@ -49,7 +61,7 @@ internal class HomeDragState(val list: LazyListState) {
 		}.minByOrNull { it.second }?.first ?: source
 	}
 
-	fun reset() { source = null; target = null }
+	fun reset() { source = null; target = null; preview = null }
 }
 
 @Composable
@@ -98,7 +110,7 @@ internal fun Modifier.homeReorderInput(state: HomeDragState, onDrop: (HomeSectio
 					}
 					if (!dragging && kotlin.math.abs(change.position.y - down.position.y) > viewConfiguration.touchSlop) {
 						dragging = true
-						state.source = section
+						state.begin(section, state.listBounds.top + down.position.y)
 					}
 					if (dragging) {
 						state.pointerY = state.listBounds.top + change.position.y
@@ -117,4 +129,10 @@ internal fun Modifier.homeReorderInput(state: HomeDragState, onDrop: (HomeSectio
 internal fun homeHandleModifier(state: HomeDragState, section: HomeSection): Modifier {
 	DisposableEffect(state, section) { onDispose { state.removeHandle(section) } }
 	return Modifier.onGloballyPositioned { state.handle(section, it.boundsInWindow()) }
+}
+
+@Composable
+internal fun homeRowModifier(state: HomeDragState, section: HomeSection): Modifier {
+	DisposableEffect(state, section) { onDispose { state.removeRow(section) } }
+	return Modifier.onGloballyPositioned { state.row(section, it.boundsInWindow()) }
 }

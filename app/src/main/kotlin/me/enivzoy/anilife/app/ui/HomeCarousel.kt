@@ -35,6 +35,11 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -62,11 +67,19 @@ internal fun <T> HomeCarousel(
 	onPage: (Int) -> Unit,
 	onItemVisible: (Int) -> Unit = {},
 	handleModifier: Modifier = Modifier,
+	rowModifier: Modifier = Modifier,
 	dragSource: Boolean = false,
-	dropTarget: Boolean = false,
+	onPreview: (ImageBitmap) -> Unit = {},
 	itemContent: @Composable (T) -> Unit,
 ) {
 	val scope = rememberCoroutineScope()
+	val layer = rememberGraphicsLayer()
+	LaunchedEffect(dragSource) {
+		if (dragSource) {
+			withFrameNanos { }
+			onPreview(layer.toImageBitmap())
+		}
+	}
 	val controller = rememberScrollController()
 	LaunchedEffect(state, items) {
 		androidx.compose.runtime.snapshotFlow { state.firstVisibleItemIndex }
@@ -76,10 +89,13 @@ internal fun <T> HomeCarousel(
 		val viewport = state.layoutInfo.viewportSize.width.toFloat().takeIf { it > 0 } ?: 900f
 		scope.launch { controller.scrollBy(state, direction * viewport * 0.85f) }
 	}
-	Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-		Row(Modifier.fillMaxWidth().background(if (dropTarget) AniLifeColors.Primary.copy(alpha = 0.18f) else AniLifeColors.Background.copy(alpha = 0f)).padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+	Column(rowModifier.fillMaxWidth().graphicsLayer { alpha = if (dragSource) 0.35f else 1f }.drawWithContent {
+		layer.record { this@drawWithContent.drawContent() }
+		drawLayer(layer)
+	}, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+		Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
 			Box(handleModifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand), contentAlignment = Alignment.Center) {
-				Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = if (dragSource || dropTarget) AniLifeColors.Primary else AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+				Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
 			}
 			Spacer(Modifier.size(6.dp))
 			Text(title, color = AniLifeColors.Foreground, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)

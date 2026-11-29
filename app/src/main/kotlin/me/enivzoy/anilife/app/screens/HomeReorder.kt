@@ -8,3 +8,6 @@ internal fun moveHomeSection(order: List<HomeSection>, from: HomeSection, to: Ho
 	if (source < 0 || target < 0 || source == target) return order
 	return order.toMutableList().apply { add(target, removeAt(source)) }
 }
+
+internal fun homeInsertionOffset(sourceIndex: Int, targetIndex: Int, targetOffset: Int, targetSize: Int): Float =
+	if (sourceIndex > targetIndex) targetOffset.toFloat() else (targetOffset + targetSize).toFloat()
