@@ -57,7 +57,6 @@ import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import java.awt.datatransfer.DataFlavor
 import java.io.File
-import javax.swing.JFileChooser
 
 /**
  * The video providers the app plays through.
@@ -77,15 +76,18 @@ fun ProvidersScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun refresh() {
+    fun refresh(importFailures: List<String> = emptyList()) {
         scope.launch {
             loading = true
             error = null
             try {
                 bundled = catalog.bundled()
                 imported = catalog.importedWithStatus()
+                error = importFailures.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "Couldn't read the providers."
+                error = (importFailures + (failure.message ?: "Couldn't read the providers.")).joinToString("\n")
             } finally {
                 loading = false
             }
@@ -109,16 +111,7 @@ fun ProvidersScreen(
                 }
                 if (files.isNullOrEmpty()) return false
                 scope.launch {
-                    val supported = files.filter { it.extension.equals("wasm", ignoreCase = true) || it.extension.equals("json", ignoreCase = true) }
-                    val rejected = files.filter { !(it.extension.equals("wasm", ignoreCase = true) || it.extension.equals("json", ignoreCase = true)) }
-                    if (rejected.isNotEmpty()) {
-                        error = "Unsupported file type: ${rejected.joinToString { it.name }}. Only .wasm or .json provider files can be imported."
-                    }
-                    supported.forEach { file ->
-                        runCatching { catalog.import(file.toPath()) }
-                            .onFailure { error = it.message ?: "Couldn't import ${file.name}." }
-                    }
-                    refresh()
+                    refresh(importProviderFiles(files, catalog))
                 }
                 return true
             }
@@ -201,21 +194,9 @@ fun ProvidersScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        val parent = java.awt.Frame()
-                        parent.isVisible = false
-                        val dialog = java.awt.FileDialog(parent, "Choose a provider module", java.awt.FileDialog.LOAD)
-                        dialog.isMultipleMode = true
-                        dialog.isVisible = true
-                        val selected = dialog.files.toList()
-                        parent.dispose()
+                        val selected = chooseProviderFiles()
                         if (selected.isNotEmpty()) {
-                            scope.launch {
-                                selected.forEach { file ->
-                                    runCatching { catalog.import(file.toPath()) }
-                                        .onFailure { error = it.message ?: "Couldn't import ${file.name}." }
-                                }
-                                refresh()
-                            }
+                            scope.launch { refresh(importProviderFiles(selected, catalog)) }
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
