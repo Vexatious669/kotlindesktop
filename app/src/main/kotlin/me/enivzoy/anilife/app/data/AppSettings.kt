@@ -130,6 +130,7 @@ data class AppSettings(
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
     val expSmartDownloads: Boolean = false,
+    val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
     val autoDetectEnabled: Boolean = false,
     val autoDetectDirectories: List<String> = emptyList(),
@@ -238,6 +239,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
+            expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
                 .toIntOrNull()?.coerceIn(0, 3) ?: 2,
             autoDetectEnabled = properties.getProperty("autoDetectEnabled", "false").toBooleanStrictOrNull() ?: false,
@@ -319,6 +321,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
+            setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())
             setProperty("autoDetectEnabled", settings.autoDetectEnabled.toString())
             setProperty("autoDetectDirectories", settings.autoDetectDirectories.joinToString("\n"))

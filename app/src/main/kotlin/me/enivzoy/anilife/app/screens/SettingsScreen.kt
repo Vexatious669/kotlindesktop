@@ -2160,6 +2160,11 @@ private fun AppSettingsPage(
             description = "Queue the next episode at the halfway point and remove the episodes you have moved past.",
             checked = settings.expSmartDownloads,
         ) { enabled -> onSettingsChange { it.copy(expSmartDownloads = enabled) } }
+        ExperimentalRow(
+            title = "Fast 4K after smart downloads",
+            description = "Off by default. Requires Smart downloads. Convert newly downloaded next episodes using Fast 4K, not AI. Uses extra GPU/CPU and disk space. Manual/existing downloads are unchanged; cancel existing conversions in Downloads.",
+            checked = settings.expSmartDownloadsFast4K,
+        ) { enabled -> onSettingsChange { it.copy(expSmartDownloadsFast4K = enabled) } }
         if (settings.expSmartDownloads) {
             SettingsRow(
                 "Delete old downloads after",

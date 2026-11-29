@@ -61,6 +61,8 @@ import me.enivzoy.anilife.app.data.DEFAULT_DISCORD_APPLICATION_ID
 import me.enivzoy.anilife.app.data.DiscordPresenceManager
 import me.enivzoy.anilife.app.data.DownloadQueueManager
 import me.enivzoy.anilife.app.data.UpscaleQueueManager
+import me.enivzoy.anilife.app.data.UpscaleMode
+import me.enivzoy.anilife.app.data.shouldFastUpscaleSmartDownload
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.DownloadStatus
 import me.enivzoy.anilife.app.data.LocalPlayback
@@ -172,7 +174,10 @@ fun AniLifeApp(
     val autoDetectStatus by autoDetect.status.collectAsState()
     val settings by settingsStore.settings.collectAsState()
     val discordState by discordPresence.state.collectAsState()
-    val smartDownloaded = remember(repository) { mutableSetOf<String>() }
+    val smartDownloaded = remember(repository) { java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
+    val smartUpscales = remember(repository) { java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
+    val smartDownloadIds = remember(repository) { mutableMapOf<String, MutableSet<String>>() }
+    val smartDownloadFiles = remember(repository) { java.util.concurrent.ConcurrentHashMap<String, me.enivzoy.anilife.app.data.LocalEpisode>() }
     LaunchedEffect(settings.expImageCaching) {
         RemoteImages.diskCacheEnabled = settings.expImageCaching
     }
@@ -529,7 +534,11 @@ fun AniLifeApp(
                 }
                 val root = settings.downloadDirectory?.takeIf(String::isNotBlank)?.let(java.nio.file.Path::of)
                     ?: DirectMediaDownloader.defaultDownloadDirectory()
-                downloadQueue.enqueue(
+                if (key !in smartDownloaded || !settingsStore.settings.value.expSmartDownloads) {
+                    smartDownloaded -= key
+                    return@launch
+                }
+                val downloadId = downloadQueue.enqueue(
                     title = anime.title,
                     episode = episode,
                     url = source.url,
@@ -538,6 +547,21 @@ fun AniLifeApp(
                     anime = anime.toCard(),
                     headers = source.headers,
                     maxHeight = 1080,
+                    onDownloaded = { completed, entry ->
+                        smartDownloadFiles[completed.id] = entry
+                        scope.launch {
+                            if (shouldFastUpscaleSmartDownload(
+                                    settingsStore.settings.value,
+                                    completed,
+                                    entry,
+                                    owned = key in smartDownloaded,
+                                    localEpisodes = repository.localEpisodes.value,
+                                ) && Files.isRegularFile(entry.path) && smartUpscales.add(completed.id)
+                            ) {
+                                upscaleQueue.enqueue(listOf(entry), UpscaleMode.Fast4K, sourceDownloadId = completed.id)
+                            }
+                        }
+                    },
                     resolve = { exclusions ->
                         val fresh = animeVideoProviders.sources(
                             anilistId = anime.id,
@@ -554,6 +578,7 @@ fun AniLifeApp(
                         )
                     },
                 )
+                smartDownloadIds.getOrPut(key) { mutableSetOf() }.add(downloadId)
             } catch (cancelled: CancellationException) {
                 smartDownloaded -= key
                 throw cancelled
@@ -565,18 +590,26 @@ fun AniLifeApp(
 
     fun deleteSmartDownload(anime: AnimeDetail?, episode: Double) {
         if (!settings.expSmartDownloads || anime == null) return
-        if ("${anime.id}:$episode" !in smartDownloaded) return
+        val key = "${anime.id}:$episode"
+        if (!smartDownloaded.remove(key)) return
+        val downloadIds = smartDownloadIds.remove(key).orEmpty().toSet()
         val queued = downloadQueue.jobs.value.filter { job ->
-            job.anime?.id == anime.id && job.episode == episode
+            job.id in downloadIds
         }
         queued.forEach { downloadQueue.remove(it.id) }
-        val entry = repository.localEpisodes.value
-            .firstOrNull { it.anime.id == anime.id && it.episode == episode }
-        if (entry != null) {
-            runCatching { Files.deleteIfExists(entry.path) }
-            repository.removeLocalEpisode(entry)
+        scope.launch {
+            val generated = upscaleQueue.cancelDownloads(downloadIds)
+            val originals = downloadIds.mapNotNull { smartDownloadFiles.remove(it)?.path }
+            val paths = (queued.mapNotNull { it.localEpisode?.path } + originals + generated).toSet()
+            val entries = repository.localEpisodes.value.filter { it.path in paths }
+            entries.forEach { entry ->
+                val deleted = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    runCatching { Files.deleteIfExists(entry.path); true }.getOrDefault(false)
+                }
+                if (deleted) repository.removeLocalEpisode(entry)
+            }
+            smartUpscales.removeAll(downloadIds)
         }
-        smartDownloaded -= "${anime.id}:$episode"
     }
 
     var paletteOpen by remember { mutableStateOf(false) }

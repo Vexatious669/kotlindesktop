@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.nio.file.Path
@@ -48,6 +50,7 @@ data class DownloadJob(
     val progressFraction: Float? = null,
     val error: String? = null,
     val localEpisode: LocalEpisode? = null,
+    val onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
 )
 
 internal fun downloadProgressFraction(downloaded: Long, total: Long?): Float =
@@ -76,6 +79,7 @@ class DownloadQueueManager(
         headers: Map<String, String> = emptyMap(),
         maxHeight: Int = Int.MAX_VALUE,
         resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
+        onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
     ): String {
         val job = DownloadJob(
             title = title,
@@ -88,6 +92,7 @@ class DownloadQueueManager(
             headers = headers,
             maxHeight = maxHeight,
             resolve = resolve,
+            onDownloaded = onDownloaded,
         )
         _jobs.update { it + job }
         launchJob(job)
@@ -106,6 +111,7 @@ class DownloadQueueManager(
                 }
                 try {
                     val result = download(job)
+                    coroutineContext.ensureActive()
                     _jobs.update { list ->
                         list.map {
                             if (it.id == job.id) it.copy(
@@ -115,6 +121,16 @@ class DownloadQueueManager(
                                 total = result.bytes,
                                 progressFraction = 1f,
                             ) else it
+                        }
+                    }
+                    val completed = _jobs.value.firstOrNull { it.id == job.id && it.status == DownloadStatus.Done }
+                    if (completed != null) {
+                        try {
+                            job.onDownloaded?.invoke(completed, result)
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            downloadLogger.warn(failure) { "download complete but follow-up failed job=${job.id}" }
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
