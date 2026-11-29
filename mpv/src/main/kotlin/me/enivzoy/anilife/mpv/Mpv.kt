@@ -63,6 +63,8 @@ sealed class PropertyValue {
 sealed class Event {
     object StartFile : Event()
     object FileLoaded : Event()
+    object Seek : Event()
+    object PlaybackRestart : Event()
     data class EndFile(val reason: EndReason, val error: String?, val code: Int?) : Event()
     data class PropertyChange(val name: String, val value: PropertyValue) : Event()
     data class Log(val prefix: String, val level: String, val text: String) : Event()
@@ -359,6 +361,8 @@ class Mpv(
                 MPV_EVENT_START_FILE -> dispatch(Event.StartFile)
                 MPV_EVENT_FILE_LOADED -> dispatch(Event.FileLoaded)
                 MPV_EVENT_END_FILE -> dispatch(toEndFile(ev))
+                MPV_EVENT_SEEK -> dispatch(Event.Seek)
+                MPV_EVENT_PLAYBACK_RESTART -> dispatch(Event.PlaybackRestart)
                 MPV_EVENT_PROPERTY_CHANGE -> dispatch(toPropertyChange(ev))
                 MPV_EVENT_NONE -> Unit  
             }

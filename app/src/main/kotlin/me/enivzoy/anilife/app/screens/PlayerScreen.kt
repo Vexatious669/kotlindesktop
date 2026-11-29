@@ -370,7 +370,7 @@ fun PlayerScreen(
             autoSkipCountdown = null
             if (activeSkipKey != null) handledSkipKeys = handledSkipKeys + activeSkipKey
             val target = skipTarget(active, durationSeconds)
-            if (engine != null) engine.seekTo(target)
+            if (engine != null) engine.seekTo(target, reason = "automatic-skip")
             else simulatedPosition = target.coerceIn(0.0, fallbackDurationSeconds)
         } finally {
             autoSkipCountdown = null
@@ -709,7 +709,7 @@ fun PlayerScreen(
                         if (activeSkipKey != null) handledSkipKeys = handledSkipKeys + activeSkipKey
                         autoSkipCountdown = null
                         val target = skipTarget(skip, durationSeconds)
-                        if (engine != null) engine.seekTo(target)
+                        if (engine != null) engine.seekTo(target, reason = "skip-button")
                         else simulatedPosition = target.coerceIn(0.0, fallbackDurationSeconds)
                     },
                 )

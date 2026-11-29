@@ -26,11 +26,14 @@ import org.jetbrains.skia.ImageInfo
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 
 private val logger = KotlinLogging.logger {}
+private val playbackLogger = KotlinLogging.logger("AniLife.playback")
+private val playbackSessionSequence = AtomicLong()
 
 data class PlayerSubtitleTrack(
     val id: Int,
@@ -170,9 +173,17 @@ private val playbackBufferSize: String = "auto",
     @Volatile private var lastFrameAt = 0L
     @Volatile private var state = "idle"
     private val positionClock = PositionClock()
+    private val positionSampler = PlaybackPositionSampler()
+    private var observedSpeed = 1.0
+    private val sessionId = "${ProcessHandle.current().pid()}-${playbackSessionSequence.incrementAndGet()}"
+
+    private fun diagnostic(message: String) {
+        playbackLogger.info { "session=$sessionId $message" }
+    }
 
     fun start() {
         if (worker != null || closed.get()) return
+        diagnostic("start source=${if (sourceUrl.startsWith("file:", ignoreCase = true)) "local" else "stream"} resume=$startPositionSeconds buffering=$experimentalBuffering gpu=$gpuAcceleration")
         SillyMode.pause()
         transition("loading")
         worker = thread(name = "AniLife-playback", isDaemon = true) { runPlayback() }
@@ -192,6 +203,7 @@ private val playbackBufferSize: String = "auto",
             applySubtitleAppearanceTo(mpv, activeSubtitleAppearance)
             mpv.observeDouble("time-pos")
             mpv.observeDouble("duration")
+            mpv.observeDouble("speed")
             mpv.observeFlag("pause")
             mpv.observeFlag("mute")
             mpv.observeProperty("aid", Format.STRING)
@@ -225,6 +237,7 @@ private val playbackBufferSize: String = "auto",
                 ?: failure::class.simpleName
                 ?: "Playback failed"
             val code = (failure as? MpvError)?.code
+            diagnostic("error type=${failure::class.simpleName} code=$code")
             transition("error", listOfNotNull(code?.let { "code=$it" }, error).joinToString(" ").ifBlank { "playback failed" })
             logger.error(failure) { "mpv playback failed code=$code" }
             isLoading = false
@@ -238,9 +251,14 @@ private val playbackBufferSize: String = "auto",
             is Event.PropertyChange -> when (event.name) {
                 "time-pos" -> (event.value as? PropertyValue.DoubleValue)?.value?.let {
                     val position = it.coerceAtLeast(0.0)
+                    positionSampler.offer(position, observedSpeed)?.let { sample ->
+                        val mpv = player
+                        diagnostic("position=${sample.position} delta=${sample.delta} elapsed=${sample.elapsedSeconds} jump=${sample.jump} displayed=$positionSeconds playing=$isPlaying speed=$observedSpeed videoPts=${mpv?.getDoubleProperty("video-pts")} avsync=${mpv?.getDoubleProperty("avsync")} cacheSeconds=${mpv?.getDoubleProperty("demuxer-cache-duration")} buffering=${mpv?.getFlagProperty("paused-for-cache")}")
+                    }
                     if (positionClock.offer(position)) positionSeconds = position
                     reportPresence()
                 }
+                "speed" -> (event.value as? PropertyValue.DoubleValue)?.value?.let { observedSpeed = it }
                 "duration" -> (event.value as? PropertyValue.DoubleValue)?.value?.let {
                     if (it.isFinite() && it > 0.0) {
                         durationSeconds = it
@@ -250,6 +268,7 @@ private val playbackBufferSize: String = "auto",
                 "pause" -> (event.value as? PropertyValue.Flag)?.value?.let {
                     positionClock.flush()
                     isPlaying = !it
+                    diagnostic("pause=$it position=$positionSeconds")
                     transition(if (it) "idle" else "playing")
                     SillyMode.paused(it)
                     reportPresence(force = true)
@@ -257,8 +276,12 @@ private val playbackBufferSize: String = "auto",
                 "mute" -> (event.value as? PropertyValue.Flag)?.value?.let { isMuted = it }
                 "aid", "sid" -> refreshTracks()
             }
+            Event.StartFile -> { positionSampler.reset(); diagnostic("start-file") }
+            Event.Seek -> diagnostic("mpv-seek displayed=$positionSeconds")
+            Event.PlaybackRestart -> diagnostic("mpv-playback-restart displayed=$positionSeconds")
             Event.FileLoaded -> {
                 val firstLoad = lastGoodSource == null
+                diagnostic("file-loaded first=$firstLoad")
                 positionClock.reset()
                 isLoading = false
                 transition("playing")
@@ -284,6 +307,7 @@ private val playbackBufferSize: String = "auto",
                 // line before the one they missed.
                 if (firstLoad && startPositionSeconds > 0.0) {
                     val target = startPositionSeconds
+                    diagnostic("seek reason=resume target=$target")
                     positionSeconds = target
                     runCatching { player?.seekTo(target) }
                 }
@@ -291,6 +315,7 @@ private val playbackBufferSize: String = "auto",
                 reportPresence(force = true)
             }
             is Event.EndFile -> {
+                diagnostic("end-file reason=${event.reason} code=${event.code}")
                 positionClock.reset()
                 if (event.reason == EndReason.EOF) {
                     isLoading = false
@@ -360,6 +385,9 @@ private val playbackBufferSize: String = "auto",
 
     fun runPlayerAction(action: PlayerAction) {
         val mpv = player ?: return
+        if (action in setOf(PlayerAction.SEEK_FORWARD_5, PlayerAction.SEEK_BACKWARD_5, PlayerAction.SEEK_FORWARD_10, PlayerAction.SEEK_BACKWARD_10, PlayerAction.FRAME_STEP_FORWARD, PlayerAction.FRAME_STEP_BACKWARD)) {
+            diagnostic("action=$action position=$positionSeconds")
+        }
         when (action) {
             PlayerAction.PLAY_PAUSE -> mpv.command("cycle", "pause")
             PlayerAction.SEEK_FORWARD_5 -> mpv.command("seek", "5")
@@ -397,18 +425,20 @@ private val playbackBufferSize: String = "auto",
         return runCatching { mpv.screenshotToFile(path.toString()) }.isSuccess
     }
 
-    fun seekTo(seconds: Double) {
+    fun seekTo(seconds: Double, reason: String = "seek-bar") {
         val target = if (durationSeconds > 0.0) {
             seconds.coerceIn(0.0, durationSeconds)
         } else {
             seconds.coerceAtLeast(0.0)
         }
+        diagnostic("seek reason=$reason from=$positionSeconds target=$target playerReady=${player != null}")
         positionSeconds = target
         player?.seekTo(target)
         reportPresence(force = true)
     }
 
     fun seekRelative(deltaSeconds: Double) {
+        diagnostic("seek reason=relative from=$positionSeconds delta=$deltaSeconds playerReady=${player != null}")
         player?.seekRelative(deltaSeconds)
         positionSeconds = (positionSeconds + deltaSeconds).coerceAtLeast(0.0)
         reportPresence(force = true)
@@ -436,6 +466,7 @@ private val playbackBufferSize: String = "auto",
     ) {
         if (url.isBlank() || url == sourceUrl) return
         synchronized(this) {
+            diagnostic("switch-source position=$positionSeconds")
             // An unlabelled dub keeps the stream's own default track instead of guessing.
             val wantedAudio = when {
                 audioLanguage == null -> currentAudioLanguage
@@ -549,6 +580,7 @@ private val playbackBufferSize: String = "auto",
         }
         if (restore.positionSeconds > 0.0) {
             val target = restorePosition(restore.positionSeconds, durationSeconds)
+            diagnostic("seek reason=source-restore target=$target")
             positionSeconds = target
             runCatching { mpv.seekTo(target) }
         }
@@ -606,6 +638,7 @@ private val playbackBufferSize: String = "auto",
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        diagnostic("close position=$positionSeconds")
         onPresence(null)
         worker?.let { runCatching { it.join(3_000L) } }
         release()

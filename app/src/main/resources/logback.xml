@@ -27,6 +27,24 @@
         <immediateFlush>true</immediateFlush>
     </appender>
 
+    <appender name="PLAYBACK_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/playback.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/playback.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>2MB</maxFileSize>
+            <maxHistory>3</maxHistory>
+            <totalSizeCap>12MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %msg%n</pattern>
+        </encoder>
+        <immediateFlush>true</immediateFlush>
+    </appender>
+
+    <logger name="AniLife.playback" level="INFO" additivity="false">
+        <appender-ref ref="PLAYBACK_FILE" />
+    </logger>
+
     <logger name="AniLife.updater" level="DEBUG">
         <appender-ref ref="UPDATER_FILE" />
     </logger>
