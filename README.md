@@ -26,7 +26,7 @@ Drag the handle beside a homepage row title onto another row to save a new order
 
 In **Settings > Servers**, drag server handles (or use the arrow buttons) to change their order, and click a server to enable or disable it. The first three active servers are primary, secondary and tertiary; the remaining active servers follow. Disabled servers are excluded from playback and downloads, including manual choices. Already playing streams and local playback are not interrupted. The app discovers server names from sample episodes and adds more as episodes are resolved, retaining the list and choices across restarts. Providers do not expose a complete catalogue, so the list may not include every server. A server that becomes unavailable is skipped, but playback does not automatically retry after a stream fails.
 
-Provider initialization, lookup and HTTP failures are recorded in `%USERPROFILE%\AppData\Roaming\AniLife\logs\providers.log`. The file rotates to limit its size. URLs and common credential fields are redacted on a best-effort basis; review logs before sharing them.
+The Providers page checks whether imported modules initialize and displays the result; initialization alone does not guarantee that a site or stream is working. Provider initialization, lookup and HTTP failures are recorded in `%USERPROFILE%\AppData\Roaming\AniLife\logs\providers.log`. The file rotates to limit its size. URLs and common credential fields are redacted on a best-effort basis; review logs before sharing them.
 
 ## Install
 

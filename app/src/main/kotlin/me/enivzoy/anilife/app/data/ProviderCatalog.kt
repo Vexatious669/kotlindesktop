@@ -38,6 +38,12 @@ class ProviderCatalog(
         throw failure
     }
 
+    suspend fun importedWithStatus(): List<ImportedProviderStatus> = withContext(Dispatchers.IO) {
+        val modules = imported()
+        val loader = WasmAnimeProviders(files)
+        modules.map { ImportedProviderStatus(it, loader.importedProviderStatus(it.path)) }
+    }
+
     /** Where extra provider modules are kept. */
     fun directory(): Path = files.directory()
 
@@ -68,6 +74,8 @@ class ProviderCatalog(
         )
     }
 }
+
+data class ImportedProviderStatus(val module: ImportedWasmProvider, val initialized: Boolean)
 
 /** One provider, as the providers page lists it. */
 data class ProviderInfo(

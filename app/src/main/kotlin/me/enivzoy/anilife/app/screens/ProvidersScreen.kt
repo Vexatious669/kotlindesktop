@@ -49,7 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import me.enivzoy.anilife.app.data.ImportedWasmProvider
+import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.data.ProviderInfo
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -71,7 +71,7 @@ fun ProvidersScreen(
     modifier: Modifier = Modifier,
 ) {
     var bundled by remember { mutableStateOf<List<ProviderInfo>>(emptyList()) }
-    var imported by remember { mutableStateOf<List<ImportedWasmProvider>>(emptyList()) }
+    var imported by remember { mutableStateOf<List<ImportedProviderStatus>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -82,7 +82,7 @@ fun ProvidersScreen(
             error = null
             try {
                 bundled = catalog.bundled()
-                imported = catalog.imported()
+                imported = catalog.importedWithStatus()
             } catch (failure: Exception) {
                 error = failure.message ?: "Couldn't read the providers."
             } finally {
@@ -176,11 +176,12 @@ fun ProvidersScreen(
 
             ProviderGroup(
                 title = "Added",
-                note = "Provider modules dropped in from disk.",
-                rows = imported.map { module ->
+                note = "Initialization checks the module, not whether its remote site or streams work.",
+                rows = imported.map { status ->
+                    val module = status.module
                     ProviderRowData(
                         name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB",
+                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; see providers.log",
                         onRemove = {
                             scope.launch {
                                 runCatching { catalog.remove(module) }

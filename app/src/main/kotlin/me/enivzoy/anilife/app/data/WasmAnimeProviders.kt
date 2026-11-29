@@ -91,6 +91,21 @@ internal class WasmAnimeProviders(
 
     private val importedCache = ConcurrentHashMap<String, Pair<Long, LoadedProvider?>>()
 
+    internal fun importedProviderStatus(path: Path): Boolean = loadImported(path) != null
+
+    private fun loadImported(path: Path): LoadedProvider? {
+        val key = path.toString()
+        val stamp = Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path)
+        val cached = importedCache[key]
+        if (cached != null && cached.first == stamp) return cached.second
+        val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path)) }
+            .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
+            .getOrNull()
+        if (loaded != null) ProviderLog.info("Initialized imported provider ${path.fileName} as ${loaded.name}")
+        importedCache[key] = stamp to loaded
+        return loaded
+    }
+
     private fun importedProviders(): List<LoadedProvider> {
         val directory = files.directory()
         if (!Files.isDirectory(directory)) return emptyList()
@@ -101,21 +116,7 @@ internal class WasmAnimeProviders(
             }.sorted(compareBy(String.CASE_INSENSITIVE_ORDER) { it.fileName.toString() }).toList()
         }
         importedCache.keys.retainAll(modules.map { it.toString() }.toSet())
-        return modules.mapNotNull { path ->
-            val key = path.toString()
-            val stamp = Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path)
-            val cached = importedCache[key]
-            if (cached != null && cached.first == stamp) {
-                cached.second
-            } else {
-                val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path)) }
-                    .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
-                    .getOrNull()
-                if (loaded != null) ProviderLog.info("Initialized imported provider ${path.fileName} as ${loaded.name}")
-                importedCache[key] = stamp to loaded
-                loaded
-            }
-        }
+        return modules.mapNotNull(::loadImported)
     }
 
     private fun invokeInfo(component: Component): Pair<String, Set<String>> {
