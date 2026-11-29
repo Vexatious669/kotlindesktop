@@ -33,11 +33,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -89,16 +93,20 @@ import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.RecapSelectorDialog
 import me.enivzoy.anilife.app.ui.Resolution
 import me.enivzoy.anilife.app.ui.Shimmer
 import me.enivzoy.anilife.app.ui.cardMeta
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.parseAnimeColor
 import me.enivzoy.anilife.core.model.AnimeDetail
+import me.enivzoy.anilife.core.model.RecapVideo
 import me.enivzoy.anilife.core.model.countdown
 import me.enivzoy.anilife.core.model.formatLabel
 import me.enivzoy.anilife.core.model.seasonLabel
 import me.enivzoy.anilife.core.model.statusLabel
+import me.enivzoy.anilife.core.net.RecapFinder
+import me.enivzoy.anilife.core.net.RecapStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -115,6 +123,7 @@ fun DetailScreen(
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
     onWatch: (AnimeDetail, Double?, Boolean) -> Unit,
+    onPlayRecap: (String, RecapStream) -> Unit,
     queueManager: me.enivzoy.anilife.app.data.DownloadQueueManager? = null,
     settings: AppSettings? = null,
     currentServerPriority: () -> List<me.enivzoy.anilife.app.data.ServerPreference> = { settings?.serverPriority.orEmpty() },
@@ -133,6 +142,18 @@ fun DetailScreen(
     var aniListActionError by remember(id) { mutableStateOf<String?>(null) }
     var aniListActionPending by remember(id) { mutableStateOf(false) }
     var showEntryEditor by remember(id) { mutableStateOf(false) }
+    var isLoadingRecap by remember(id) { mutableStateOf(false) }
+    var recapVideos by remember(id) { mutableStateOf(emptyList<RecapVideo>()) }
+    var showRecapSelector by remember(id) { mutableStateOf(false) }
+    var recapError by remember(id) { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(recapError) {
+        recapError?.let {
+            snackbarHostState.showSnackbar(it)
+            recapError = null
+        }
+    }
 
     LaunchedEffect(id, attempt) {
         state = LoadState.Loading
@@ -158,6 +179,25 @@ fun DetailScreen(
                     onWatch = { episode ->
                         onWatch(current.value, episode, settings?.expServerSelectionAvailability == true)
                     },
+                    onRecapClick = {
+                        if (!isLoadingRecap) {
+                            scope.launch {
+                                isLoadingRecap = true
+                                recapError = null
+                                try {
+                                    recapVideos = RecapFinder.find(current.value.title)
+                                    showRecapSelector = true
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    recapError = "Failed to search for recaps. Check your connection."
+                                } finally {
+                                    isLoadingRecap = false
+                                }
+                            }
+                        }
+                    },
+                    recapLoading = isLoadingRecap,
                     inLibrary = if (aniListUser != null) {
                         aniListEntries.any { it.anime.id == current.value.id }
                     } else {
@@ -255,6 +295,30 @@ fun DetailScreen(
         CompositionLocalProvider(LocalGlassBackdrop provides glassSource) {
             BackButton(onBack, Modifier.align(Alignment.TopStart).padding(16.dp))
         }
+        SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(24.dp))
+    }
+    if (showRecapSelector) {
+        RecapSelectorDialog(
+            videos = recapVideos,
+            onDismiss = { showRecapSelector = false },
+            onVideoSelected = { video ->
+                showRecapSelector = false
+                scope.launch {
+                    val stream = try {
+                        RecapFinder.resolveStream(video.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (stream == null) {
+                        recapError = "Couldn't play that recap. Try another video."
+                    } else {
+                        onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
+                    }
+                }
+            },
+        )
     }
     if (showDownloadDialog && queueManager != null && loadedDetail != null) {
         val d = loadedDetail!!
@@ -365,6 +429,8 @@ private fun DetailContent(
     providers: AnimeVideoProviders,
     onOpen: (Long) -> Unit,
     onWatch: (Double?) -> Unit,
+    onRecapClick: () -> Unit,
+    recapLoading: Boolean,
     inLibrary: Boolean,
     libraryUsesAniList: Boolean,
     libraryActionError: String?,
@@ -553,6 +619,27 @@ private fun DetailContent(
                                     Spacer(Modifier.width(8.dp))
                                     Text("Download", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                                 }
+                            }
+                            Button(
+                                onClick = onRecapClick,
+                                enabled = !recapLoading,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.height(44.dp),
+                                contentPadding = PaddingValues(horizontal = 20.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AniLifeColors.Secondary,
+                                    contentColor = AniLifeColors.Foreground,
+                                    disabledContainerColor = AniLifeColors.Secondary,
+                                    disabledContentColor = AniLifeColors.MutedForeground,
+                                ),
+                            ) {
+                                if (recapLoading) {
+                                    CircularProgressIndicator(Modifier.size(18.dp), color = AniLifeColors.Foreground, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Text(if (recapLoading) "Searching…" else "Recap", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         if (libraryActionPending) {

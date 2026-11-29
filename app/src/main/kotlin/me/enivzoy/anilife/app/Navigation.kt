@@ -23,6 +23,7 @@ sealed interface Screen {
         val title: String,
         val url: String? = null,
         val headers: Map<String, String> = emptyMap(),
+        val audioUrl: String? = null,
         val alternatives: List<AnimeVideoSource> = emptyList(),
         val audioTrack: String = "Sub",
         val audioResolving: Boolean = false,
