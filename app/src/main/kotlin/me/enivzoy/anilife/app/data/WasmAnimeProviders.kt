@@ -7,14 +7,23 @@ import ai.tegmentum.wasmtime4j.component.ComponentHostFunction
 import ai.tegmentum.wasmtime4j.component.ComponentInstance
 import ai.tegmentum.wasmtime4j.component.ComponentLinker
 import ai.tegmentum.wasmtime4j.component.ComponentVal
+import ai.tegmentum.wasmtime4j.config.EngineConfig
 import ai.tegmentum.wasmtime4j.factory.WasmRuntimeFactory
+import ai.tegmentum.wasmtime4j.wasi.WasiPreview2Config
+import ai.tegmentum.wasmtime4j.wit.WitBool
+import ai.tegmentum.wasmtime4j.wit.WitFloat64
+import ai.tegmentum.wasmtime4j.wit.WitList
+import ai.tegmentum.wasmtime4j.wit.WitOption
+import ai.tegmentum.wasmtime4j.wit.WitRecord
+import ai.tegmentum.wasmtime4j.wit.WitString
+import ai.tegmentum.wasmtime4j.wit.WitType
+import ai.tegmentum.wasmtime4j.wit.WitU32
 import kotlinx.coroutines.CancellationException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
-import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
@@ -28,11 +37,35 @@ internal data class WasmAnimeTitle(
     val titles: List<String>,
 )
 
+internal data class WasmProviderLimits(
+    val fuel: Long = 100_000_000L,
+    val memoryBytes: Long = 64L * 1024 * 1024,
+    val timeoutMillis: Long = 45_000L,
+)
+
+private const val UINT32_MAX = 4_294_967_295L
+
+internal fun wasmServerQuery(title: WasmAnimeTitle, episode: Double, dub: Boolean): WitRecord {
+    val malId = title.malId?.let { WitU32.ofUnsigned(it.coerceIn(0, UINT32_MAX)) }
+    val malType = WitType.option(WitType.createU32())
+    val titles = title.titles.distinct().map { WitString.of(it) }
+    return WitRecord.of(linkedMapOf(
+        "anilist-id" to WitU32.ofUnsigned(title.anilistId.coerceIn(0, UINT32_MAX)),
+        "mal-id" to if (malId != null) WitOption.some(malType, malId) else WitOption.none(malType),
+        "titles" to if (titles.isEmpty()) WitList.empty(WitType.createString()) else WitList.of(titles),
+        "episode" to WitFloat64.of(episode),
+        "dub" to WitBool.of(dub),
+    ))
+}
+
 internal class WasmAnimeProviders(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
+    private val providerFiles: List<String> = PROVIDER_FILES,
+    private val limits: WasmProviderLimits = WasmProviderLimits(),
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
+    private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true)) }
     private val bundled: List<BundledModule> by lazy { loadProviders() }
     private val compiled: List<LoadedProvider> get() = bundled.mapNotNull { it.provider }
 
@@ -73,7 +106,7 @@ internal class WasmAnimeProviders(
 
     private inner class BundledModule(val file: String, val provider: LoadedProvider?)
 
-    private fun loadProviders(): List<BundledModule> = PROVIDER_FILES.map { file ->
+    private fun loadProviders(): List<BundledModule> = providerFiles.map { file ->
         val provider = runCatching {
             val bytes = javaClass.getResourceAsStream("/providers/$file")?.use { it.readBytes() }
                 ?: error("Bundled provider $file is missing.")
@@ -85,8 +118,13 @@ internal class WasmAnimeProviders(
 
     private fun loadModule(label: String, bytes: ByteArray): LoadedProvider {
         val component = engine.compileComponent(bytes, label)
-        val info = invokeInfo(component)
-        return LoadedProvider(component, info.first, info.second)
+        try {
+            val info = invokeInfo(component)
+            return LoadedProvider(component, info.first, info.second)
+        } catch (failure: Throwable) {
+            component.close()
+            throw failure
+        }
     }
 
     private val importedCache = ConcurrentHashMap<String, Pair<Long, LoadedProvider?>>()
@@ -119,22 +157,26 @@ internal class WasmAnimeProviders(
         return modules.mapNotNull(::loadImported)
     }
 
-    private fun invokeInfo(component: Component): Pair<String, Set<String>> {
-        val linker = linker(emptySet(), ConcurrentHashMap())
-        val store = runtime.createStore(engine.engine, FUEL_LIMIT, MEMORY_LIMIT_BYTES, CALL_TIMEOUT_SECONDS)
-        return try {
-            val instance = linker.instantiate(store, component)
-            try {
-                val info = instance.invoke("info") as? Map<*, *> ?: error("Provider info was not a record.")
-                val name = info["name"] as? String ?: info["id"] as? String ?: "Video provider"
-                val hosts = (info["hosts"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
-                name to hosts
-            } finally {
-                instance.close()
+    private fun invokeInfo(component: Component): Pair<String, Set<String>> =
+        withInstance(component, emptySet(), ConcurrentHashMap()) { instance ->
+            val info = instance.invoke("info") as? Map<*, *> ?: error("Provider info was not a record.")
+            val name = info["name"] as? String ?: info["id"] as? String ?: "Video provider"
+            val hosts = (info["hosts"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
+            name to hosts
+        }
+
+    private fun <T> withInstance(
+        component: Component,
+        hosts: Set<String>,
+        cache: ConcurrentHashMap<String, CacheValue>,
+        block: (ComponentInstance) -> T,
+    ): T = synchronized(COMPONENT_LOCK) {
+        runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, 0).use { store ->
+            check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
+            runtime.createComponentLinker<Any>(storeEngine).use { linker ->
+                configureLinker(linker, hosts, cache)
+                linker.instantiate(store, component).use(block)
             }
-        } finally {
-            store.close()
-            linker.close()
         }
     }
 
@@ -147,47 +189,26 @@ internal class WasmAnimeProviders(
 
         fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean): List<AnimeVideoSource> {
             if (refresh) cache.clear()
-            val linker = linker(hosts, cache)
-            val store = runtime.createStore(engine.engine, FUEL_LIMIT, MEMORY_LIMIT_BYTES, CALL_TIMEOUT_SECONDS)
-            try {
-                val instance = linker.instantiate(store, component)
-                try {
-                    val malId: Optional<Long> = title.malId
-                        ?.coerceIn(0, UINT32_MAX)
-                        ?.let { Optional.of<Long>(it) }
-                        ?: Optional.empty<Long>()
-                    val query = mapOf<String, Any>(
-                        "anilist-id" to title.anilistId.coerceIn(0, UINT32_MAX),
-                        "mal-id" to malId,
-                        "titles" to title.titles.distinct(),
-                        "episode" to episode,
-                        "dub" to dub,
-                    )
-                    val result = instance.invoke("servers", query) as? Map<*, *>
-                        ?: error("Provider servers response was not a result record.")
-                    if (result["isOk"] != true) {
-                        ProviderLog.warn("Provider $name returned an error for episode=$episode dub=$dub: ${result["err"]}")
-                        return emptyList()
-                    }
-                    val servers = result["ok"] as? List<*> ?: error("Provider servers response did not contain a server list.")
-                    val sources = servers.flatMap { value -> ProviderServerParser.parse(value, name, dub) }
-                    ProviderLog.info("Provider $name resolved episode=$episode dub=$dub servers=${servers.size} streams=${sources.size}")
-                    return sources
-                } finally {
-                    instance.close()
+            return withInstance(component, hosts, cache) { instance ->
+                val result = instance.invoke("servers", wasmServerQuery(title, episode, dub)) as? Map<*, *>
+                    ?: error("Provider servers response was not a result record.")
+                if (result["isOk"] != true) {
+                    ProviderLog.warn("Provider $name returned an error for episode=$episode dub=$dub: ${result["err"]}")
+                    return@withInstance emptyList()
                 }
-            } finally {
-                store.close()
-                linker.close()
+                val servers = result["ok"] as? List<*> ?: error("Provider servers response did not contain a server list.")
+                val sources = servers.flatMap { value -> ProviderServerParser.parse(value, name, dub) }
+                ProviderLog.info("Provider $name resolved episode=$episode dub=$dub servers=${servers.size} streams=${sources.size}")
+                sources
             }
         }
     }
 
     private data class CacheValue(val value: String, val expiresAt: Long)
 
-    private fun linker(hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>): ComponentLinker<Any> {
-        val linker: ComponentLinker<Any> = runtime.createComponentLinker<Any>(engine.engine)
-        linker.enableWasiPreview2()
+    private fun configureLinker(linker: ComponentLinker<Any>, hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>) {
+        linker.enableWasiPreview2(WasiPreview2Config.minimal())
+        linker.setComponentResourceLimits(limits.memoryBytes, limits.timeoutMillis)
         for (hostName in WIT_HOSTS) {
             linker.defineFunction("$hostName#http", ComponentHostFunction.create { args ->
                 val request = args[0].asRecord()
@@ -223,7 +244,6 @@ internal class WasmAnimeProviders(
                 emptyList()
             })
         }
-        return linker
     }
 
     private fun providerRequest(
@@ -305,12 +325,10 @@ internal class WasmAnimeProviders(
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10)).build()
 
     private companion object {
+        // Wasmtime4j replays a process-global callback registry into each bounded WASI instance.
+        val COMPONENT_LOCK = Any()
         val PROVIDER_FILES = listOf("zoko.wasm", "megaplay.wasm", "animeonsen.wasm", "rift.wasm", "uniquestream.wasm", "anipm.wasm", "animeheaven.wasm", "animepahe.wasm", "anizone.wasm")
         val WIT_HOSTS = listOf("anilili:provider/host@1.0.0", "AniLife:provider/host@1.0.0")
-        const val FUEL_LIMIT = 100_000_000L
-        const val MEMORY_LIMIT_BYTES = 64L * 1024 * 1024
-        const val CALL_TIMEOUT_SECONDS = 45L
-        const val UINT32_MAX = 4_294_967_295L
         const val MAX_CACHE_TTL_SECONDS = 2_592_000L
         const val MAX_CACHE_ENTRIES = 4096
         const val MAX_CACHE_KEY_CHARS = 512

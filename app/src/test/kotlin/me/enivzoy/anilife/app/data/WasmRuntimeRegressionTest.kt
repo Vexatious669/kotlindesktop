@@ -1,0 +1,132 @@
+package me.enivzoy.anilife.app.data
+
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.runBlocking
+import org.slf4j.LoggerFactory
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class WasmRuntimeRegressionTest {
+	@Test
+	fun allBundledProvidersInitialize() = runBlocking {
+		val modules = ProviderCatalog().bundled().drop(1)
+		assertEquals(9, modules.size)
+		modules.forEach { assertFalse(it.source.contains("Failed"), "${it.name}: ${it.source}") }
+	}
+
+	@Test
+	fun bundledModuleInitializesAsImported() = runBlocking {
+		val root = Files.createTempDirectory("valid-imported-provider")
+		try {
+			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, root.resolve("zoko.wasm")) }
+			assertTrue(ProviderCatalog(WasmProviderFileStore(root)).importedWithStatus().single().initialized)
+		} finally {
+			Files.deleteIfExists(root.resolve("zoko.wasm"))
+			Files.deleteIfExists(root)
+		}
+	}
+
+	@Test
+	fun importedProviderRunsServersWithoutNetwork() {
+		val root = Files.createTempDirectory("provider-servers")
+		val path = root.resolve("zoko.wasm")
+		val logger = LoggerFactory.getLogger("AniLife.providers") as Logger
+		val events = ListAppender<ILoggingEvent>().apply { start() }
+		logger.addAppender(events)
+		try {
+			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, path) }
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
+			assertEquals(1, events.list.count { it.formattedMessage.contains("Provider zoko resolved episode=1.0") })
+		} finally {
+			logger.detachAppender(events)
+			events.stop()
+			Files.deleteIfExists(path)
+			Files.deleteIfExists(root)
+		}
+	}
+
+	@Test
+	fun serverQueryPreservesTypedOptionalIdsAndTitles() {
+		val query = wasmServerQuery(WasmAnimeTitle(42, 123, listOf("First", "First", "Second")), 1.5, true).toJava()
+		assertEquals(42, query["anilist-id"])
+		assertEquals(123, (query["mal-id"] as java.util.Optional<*>).get())
+		assertEquals(listOf("First", "Second"), query["titles"])
+		assertEquals(1.5, query["episode"])
+		assertEquals(true, query["dub"])
+		val withoutMal = wasmServerQuery(WasmAnimeTitle(0, null, emptyList()), 1.0, false).toJava()
+		assertFalse((withoutMal["mal-id"] as java.util.Optional<*>).isPresent)
+		assertEquals(emptyList<String>(), withoutMal["titles"])
+	}
+
+	@Test
+	fun concurrentCatalogsInitializeWithoutCallbackMixing() = runBlocking {
+		val catalogs = (1..3).map { async(Dispatchers.IO) { ProviderCatalog().bundled().drop(1) } }.awaitAll()
+		catalogs.forEach { providers ->
+			assertEquals(9, providers.size)
+			providers.forEach { assertFalse(it.source.contains("Failed"), "${it.name}: ${it.source}") }
+		}
+	}
+
+	@Test
+	fun infiniteGuestExhaustsFuel() = verifyRejected(
+		"""(component
+		  (core module ${'$'}m (func (export "info") (result i32) (loop ${'$'}forever br ${'$'}forever) i32.const 0))
+		  (core instance ${'$'}i (instantiate ${'$'}m))
+		  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
+		)""", "fuel"
+	)
+
+	@Test
+	fun infiniteGuestHitsEpochDeadline() = verifyRejected(
+		"""(component
+		  (core module ${'$'}m (func (export "info") (result i32) (loop ${'$'}forever br ${'$'}forever) i32.const 0))
+		  (core instance ${'$'}i (instantiate ${'$'}m))
+		  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
+		)""", "interrupt", WasmProviderLimits(fuel = Long.MAX_VALUE, timeoutMillis = 100)
+	)
+
+	@Test
+	fun guestMemoryAtLimitCanInstantiate() = verifyRejected(
+		"""(component
+		  (core module ${'$'}m (memory 1024) (func (export "info") (result i32) i32.const 0))
+		  (core instance ${'$'}i (instantiate ${'$'}m))
+		  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
+		)""", "Provider info was not a record"
+	)
+
+	@Test
+	fun oversizedGuestMemoryIsRejected() = verifyRejected(
+		"""(component
+		  (core module ${'$'}m (memory 1025) (func (export "info") (result i32) i32.const 0))
+		  (core instance ${'$'}i (instantiate ${'$'}m))
+		  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
+		)""", "memory"
+	)
+
+	private fun verifyRejected(wat: String, expected: String, limits: WasmProviderLimits = WasmProviderLimits()) {
+		val root = Files.createTempDirectory("provider-limits")
+		val path = root.resolve("probe.wasm")
+		val logger = LoggerFactory.getLogger("AniLife.providers") as Logger
+		val events = ListAppender<ILoggingEvent>().apply { start() }
+		logger.addAppender(events)
+		try {
+			Files.writeString(path, wat)
+			assertFalse(WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), limits).importedProviderStatus(path))
+			assertTrue(events.list.any { it.formattedMessage.contains(expected, ignoreCase = true) }, events.list.joinToString { it.formattedMessage })
+		} finally {
+			logger.detachAppender(events)
+			events.stop()
+			Files.deleteIfExists(path)
+			Files.deleteIfExists(root)
+		}
+	}
+}
