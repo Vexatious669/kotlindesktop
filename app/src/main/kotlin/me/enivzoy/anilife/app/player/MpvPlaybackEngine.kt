@@ -112,6 +112,7 @@ private val playbackBufferSize: String = "auto",
     /** Series metadata needed for Rich Presence; playback state is supplied by this engine. */
     private var presenceInfo: DiscordPlaybackInfo? = null,
     private val onPresence: (Presence?) -> Unit = {},
+    playbackContext: PlaybackContext = PlaybackContext(),
 ) : AutoCloseable {
 
     var positionSeconds by mutableStateOf(0.0)
@@ -157,6 +158,7 @@ private val playbackBufferSize: String = "auto",
     @Volatile private var sourceHeaders = headers
     @Volatile private var sourceSubtitles = serverSubtitles
     @Volatile private var sourceAudioLanguage = preferredAudioLanguage
+    @Volatile private var sourceContext = playbackContext
     @Volatile private var loadedUrl: String? = null
     @Volatile private var lastGoodSource: LoadedSource? = null
     @Volatile private var pendingRestore: PlaybackRestore? = null
@@ -167,6 +169,7 @@ private val playbackBufferSize: String = "auto",
         val headers: Map<String, String>,
         val subtitles: List<AnimeSubtitleSource>,
         val language: AudioLanguage?,
+        val context: PlaybackContext,
     )
     @Volatile private var activeSubtitleAppearance = subtitleAppearance
     @Volatile private var lastPresenceReportAt = 0L
@@ -183,10 +186,19 @@ private val playbackBufferSize: String = "auto",
 
     fun start() {
         if (worker != null || closed.get()) return
-        diagnostic("start source=${if (sourceUrl.startsWith("file:", ignoreCase = true)) "local" else "stream"} resume=$startPositionSeconds buffering=$experimentalBuffering gpu=$gpuAcceleration")
+        diagnostic("start source=${if (sourceUrl.startsWith("file:", ignoreCase = true)) "local" else "stream"} resume=$startPositionSeconds buffering=$experimentalBuffering gpu=$gpuAcceleration ${sourceContext.diagnosticFields()}")
         SillyMode.pause()
         transition("loading")
         worker = thread(name = "AniLife-playback", isDaemon = true) { runPlayback() }
+    }
+
+    fun updatePlaybackContext(url: String, context: PlaybackContext) {
+        synchronized(this) {
+            if (url != sourceUrl || context == sourceContext) return
+            sourceContext = context
+            lastGoodSource = lastGoodSource?.let { if (it.url == url) it.copy(context = context) else it }
+            diagnostic("context ${context.diagnosticFields()}")
+        }
     }
 
     private fun transition(next: String, detail: String = "") {
@@ -292,7 +304,7 @@ private val playbackBufferSize: String = "auto",
                 }
                 refreshTracks()
                 player?.let(::applyDefaultSubtitlesInternal)
-                lastGoodSource = LoadedSource(sourceUrl, sourceHeaders, sourceSubtitles, sourceAudioLanguage)
+                lastGoodSource = LoadedSource(sourceUrl, sourceHeaders, sourceSubtitles, sourceAudioLanguage, sourceContext)
                 loadedUrl = sourceUrl
                 pendingSwitchLabel = null
                 rollingBack = false
@@ -460,10 +472,11 @@ private val playbackBufferSize: String = "auto",
         subtitles: List<AnimeSubtitleSource>,
         audioLanguage: AudioLanguage?,
         label: String? = null,
+        context: PlaybackContext = PlaybackContext(),
     ) {
         if (url.isBlank() || url == sourceUrl) return
         synchronized(this) {
-            diagnostic("switch-source position=$positionSeconds")
+            diagnostic("switch-source position=$positionSeconds ${context.diagnosticFields()}")
             // An unlabelled dub keeps the stream's own default track instead of guessing.
             val wantedAudio = when {
                 audioLanguage == null -> currentAudioLanguage
@@ -482,6 +495,7 @@ private val playbackBufferSize: String = "auto",
             sourceHeaders = headers
             sourceSubtitles = subtitles
             sourceAudioLanguage = audioLanguage
+            sourceContext = context
             switchError = null
             rollingBack = false
             error = null
@@ -613,6 +627,8 @@ private val playbackBufferSize: String = "auto",
         sourceHeaders = good.headers
         sourceSubtitles = good.subtitles
         sourceAudioLanguage = good.language
+        sourceContext = good.context
+        diagnostic("switch-rollback ${good.context.diagnosticFields()}")
         pendingRestore = restore
         applyHeaders(mpv, good.headers)
         runCatching { mpv.command("sub-remove") }

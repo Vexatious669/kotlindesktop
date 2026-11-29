@@ -80,6 +80,7 @@ import me.enivzoy.anilife.app.player.MpvPlaybackEngine
 import me.enivzoy.anilife.app.player.PlayerAudioChoice
 import me.enivzoy.anilife.app.player.WakeLock
 import me.enivzoy.anilife.app.player.buildAudioChoices
+import me.enivzoy.anilife.app.player.playbackContext
 import me.enivzoy.anilife.app.ui.appTween
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
@@ -149,6 +150,9 @@ fun PlayerScreen(
         ((durationMinutes ?: 24).coerceAtLeast(1) * 60).toDouble()
     }
     val selectedSource = remember(alternatives, url) { alternatives.firstOrNull { it.url == url } ?: alternatives.firstOrNull() }
+    val diagnosticContext = remember(detail?.title, episode, url, alternatives) {
+        playbackContext(detail?.title, episode, url, alternatives)
+    }
 
     val aniskip = remember { AniSkipClient() }
     var skipTimes by remember(title, episode) { mutableStateOf<SkipTimes?>(null) }
@@ -200,13 +204,17 @@ fun PlayerScreen(
                 preferredAudioLanguage = selectedSource?.audioLanguage,
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
+                playbackContext = diagnosticContext,
             )
         }
     }
-    LaunchedEffect(engine, url, headers) {
+    LaunchedEffect(engine, url, headers, diagnosticContext) {
         val player = engine ?: return@LaunchedEffect
         val targetUrl = url?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
-        if (targetUrl == player.currentUrl) return@LaunchedEffect
+        if (targetUrl == player.currentUrl) {
+            player.updatePlaybackContext(targetUrl, diagnosticContext)
+            return@LaunchedEffect
+        }
         player.switchSource(
             url = targetUrl,
             headers = headers,
@@ -215,6 +223,7 @@ fun PlayerScreen(
             label = selectedSource?.let { source ->
                 listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · ")
             },
+            context = diagnosticContext,
         )
     }
     val audioChoices = remember(engine?.audioTracks, alternatives, url) {

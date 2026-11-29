@@ -3,6 +3,7 @@ package me.enivzoy.anilife.app.player
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -16,6 +17,8 @@ class StreamTimingIntegrationTest {
 			return
 		}
 		val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+		val executor = Executors.newCachedThreadPool()
+		server.executor = executor
 		server.createContext("/") { exchange ->
 			val name = exchange.requestURI.path.substringAfterLast('/')
 			val file = File(directory, name)
@@ -49,6 +52,7 @@ class StreamTimingIntegrationTest {
 		} finally {
 			engine.close()
 			server.stop(0)
+			executor.shutdownNow()
 		}
 	}
 }
