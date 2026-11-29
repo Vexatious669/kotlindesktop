@@ -297,7 +297,7 @@ fun DetailScreen(
                                     dub,
                                     refresh = exclusions.urls.isNotEmpty(),
                                 )
-                                me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions)
+                                me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions, settings?.serverPriority.orEmpty())
                             }
                             queueManager.enqueue(
                                 title = d.title,

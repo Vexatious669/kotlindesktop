@@ -73,6 +73,7 @@ fun AnimeWatchScreen(
     providers: AnimeVideoProviders,
     initialEpisode: Double? = null,
     serverSelectionEnabled: Boolean = false,
+    serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
     onBack: () -> Unit,
     onPlay: (String, String, Map<String, String>, List<AnimeVideoSource>, Double, String?, List<Double>, Map<Double, String>, Map<Double, String>) -> Unit,
 ) {
@@ -222,7 +223,7 @@ fun AnimeWatchScreen(
                 error = null
                 if (playWhenResolved == activeEpisode) {
                     playWhenResolved = null
-                    playSource(activeEpisode, resolved.first(), resolved)
+                    playSource(activeEpisode, me.enivzoy.anilife.app.data.prioritizeServers(resolved, serverPriority).first(), resolved)
                 }
             }
         } catch (cancelled: CancellationException) {

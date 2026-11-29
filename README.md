@@ -24,6 +24,8 @@ Homepage rows show up to three pages of 21 titles where available. Click an arro
 
 Drag the handle beside a homepage row title onto another row to save a new order. A translucent copy follows the pointer, and a line marks the insertion point. Hold near the top or bottom to scroll while dragging. **Arrange Home** also lets you reorder or hide rows.
 
+In **Settings > Servers**, set up to three provider/server pairs for automatic playback and downloads. Resolve an episode to discover choices for the current session, or enter the names shown in the server list. The first available pair is used; if none is available, the normal automatic selection applies. Manual server selections and local playback are unaffected. This is an availability preference, not an automatic retry when a stream fails after selection.
+
 ## Install
 
 Builds are on the [Releases](../../releases) page. There are two kinds, each as an `.msi` and an `.exe`:

@@ -61,6 +61,7 @@ data class SubtitleAppearance(
 
 data class AppSettings(
     val audio: String = "sub",
+    val serverPriority: List<ServerPreference> = List(3) { ServerPreference() },
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
@@ -171,6 +172,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.inputStream().use(properties::load)
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
+            serverPriority = (1..3).map { ServerPreference(properties.getProperty("serverPriority${it}Provider", ""), properties.getProperty("serverPriority${it}Server", "")) },
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
             autoplayNextEpisode = properties.getProperty("autoplayNextEpisode", "true").toBooleanStrictOrNull() ?: true,
@@ -257,6 +259,11 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.parentFile?.mkdirs()
         val properties = Properties().apply {
             setProperty("audio", settings.audio)
+            (1..3).forEach { index ->
+                val preference = settings.serverPriority.getOrNull(index - 1) ?: ServerPreference()
+                setProperty("serverPriority${index}Provider", preference.provider)
+                setProperty("serverPriority${index}Server", preference.server)
+            }
             setProperty("subtitleLanguage", settings.subtitleLanguage)
             setProperty("subtitlesByDefault", settings.subtitlesByDefault.toString())
             setProperty("autoplayNextEpisode", settings.autoplayNextEpisode.toString())

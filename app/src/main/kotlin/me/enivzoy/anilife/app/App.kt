@@ -463,7 +463,7 @@ fun AniLifeApp(
             dub = onlineAudio.equals("Dub", ignoreCase = true),
         )
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-        val selected = resolved.firstOrNull()
+        val selected = me.enivzoy.anilife.app.data.prioritizeServers(resolved, settings.serverPriority).firstOrNull()
         if (selected == null) {
             logger.warn { "stream resolution found no servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
             return
@@ -522,6 +522,7 @@ fun AniLifeApp(
                 val source = me.enivzoy.anilife.app.data.pickDownloadSource(
                     sources,
                     me.enivzoy.anilife.app.data.DownloadTarget(resolution = 1080, server = "Auto"),
+                    serverPriority = settings.serverPriority,
                 )
                 if (source == null) {
                     smartDownloaded -= key
@@ -551,6 +552,7 @@ fun AniLifeApp(
                             fresh,
                             me.enivzoy.anilife.app.data.DownloadTarget(resolution = 1080, server = "Auto"),
                             exclusions,
+                            settings.serverPriority,
                         )
                     },
                 )
@@ -774,6 +776,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         providers = animeVideoProviders,
                         initialEpisode = target.initialEpisode,
                         serverSelectionEnabled = target.serverSelectionEnabled,
+                        serverPriority = settings.serverPriority,
                         onBack = ::goBack,
                         onPlay = { title, url, headers, alternatives, episode, episodeTitle, episodes, episodeTitles, episodeThumbnails ->
                             navigateTo(

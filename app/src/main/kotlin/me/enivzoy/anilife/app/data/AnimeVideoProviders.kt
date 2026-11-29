@@ -227,6 +227,7 @@ class AnimeVideoProviders(
             emptyList()
         }
         val combined = mergeVideoSources(result.filter { it.audio == if (dub) "Dub" else "Sub" } + extra)
+        AvailableServers.record(combined)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
         if (combined.isNotEmpty()) {

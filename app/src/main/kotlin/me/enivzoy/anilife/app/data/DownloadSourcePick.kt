@@ -25,13 +25,14 @@ internal fun pickDownloadSource(
     sources: List<AnimeVideoSource>,
     target: DownloadTarget,
     exclusions: DownloadSourceExclusions = DownloadSourceExclusions(),
+    serverPriority: List<ServerPreference> = emptyList(),
 ): AnimeVideoSource? {
     val pool = sources.filter {
         downloadableSource(it) && it.url !in exclusions.urls && downloadServerIdentity(it) !in exclusions.servers
     }
     if (pool.isEmpty()) return null
     val preferred = if (target.server.equals("Auto", ignoreCase = true)) {
-        pool
+        serverPriority.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
     } else {
         pool.filter {
             it.server.contains(target.server, ignoreCase = true) || it.provider.contains(target.server, ignoreCase = true)
