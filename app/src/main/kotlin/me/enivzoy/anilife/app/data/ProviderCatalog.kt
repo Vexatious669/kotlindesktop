@@ -15,11 +15,10 @@ import java.nio.file.Path
 class ProviderCatalog(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
 ) {
-    /** The bundled providers, by the name their module reports. */
+    /** The built-in catalog integration and bundled modules, including initialization failures. */
     suspend fun bundled(): List<ProviderInfo> = withContext(Dispatchers.IO) {
-        WasmAnimeProviders().bundledProviderNames().map { name ->
-            ProviderInfo(name = name, source = "Bundled", sizeBytes = 0)
-        }
+        listOf(ProviderInfo(name = "Miruro", source = "Built-in · Kotlin catalog integration")) +
+            WasmAnimeProviders().bundledProviderInfo()
     }
 
     /** The providers the viewer added from disk. */

@@ -12,7 +12,7 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 ## What it does
 
 - Browses and searches AniList, with a weekly airing schedule and a library of what you are watching.
-- Finds streams through the Miruro catalog API and through seven bundled WebAssembly provider modules: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay and rift. The modules run in wasmtime.
+- Finds streams through the built-in Kotlin Miruro catalog integration and nine bundled WebAssembly modules: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko. The modules run in wasmtime when they initialize successfully; the Providers page reports initialization failures.
 - Plays video with libmpv, with subtitle tracks, subtitle delay, speed control and keyboard shortcuts.
 - Skips intros, outros and recaps using AniSkip data when it exists for an episode.
 - Syncs your list with MyAnimeList.

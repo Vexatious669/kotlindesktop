@@ -170,7 +170,7 @@ fun ProvidersScreen(
         if (!loading) {
             ProviderGroup(
                 title = "Bundled",
-                note = "These ship with AniLife and are always available.",
+                note = "Built-in catalog integration and bundled WebAssembly modules. Availability depends on initialization and the source.",
                 rows = bundled.map { info -> ProviderRowData(info.name, info.source, null) },
             )
 
@@ -226,8 +226,8 @@ fun ProvidersScreen(
             }
 
             Text(
-                "Providers are sandboxed WebAssembly modules. They run with no access to your files " +
-                    "beyond the video they fetch.",
+                "Bundled and imported WebAssembly providers are sandboxed. Miruro is a built-in catalog integration. " +
+                    "JSON imports contain an encoded WebAssembly module.",
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,

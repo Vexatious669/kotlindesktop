@@ -8,6 +8,7 @@ import ai.tegmentum.wasmtime4j.component.ComponentInstance
 import ai.tegmentum.wasmtime4j.component.ComponentLinker
 import ai.tegmentum.wasmtime4j.component.ComponentVal
 import ai.tegmentum.wasmtime4j.factory.WasmRuntimeFactory
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import java.net.URI
 import java.net.http.HttpClient
@@ -22,6 +23,8 @@ import java.nio.file.Path
 import java.util.zip.GZIPInputStream
 import me.enivzoy.anilife.core.diagnostics.ResourceTracker
 
+private val logger = KotlinLogging.logger {}
+
 internal data class WasmAnimeTitle(
     val anilistId: Long,
     val malId: Long?,
@@ -33,7 +36,8 @@ internal class WasmAnimeProviders(
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
-    private val compiled: List<LoadedProvider> by lazy { loadProviders() }
+    private val bundled: List<BundledModule> by lazy { loadProviders() }
+    private val compiled: List<LoadedProvider> get() = bundled.mapNotNull { it.provider }
 
     fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false): List<AnimeVideoSource> {
         val owner = title.titles.firstOrNull() ?: "video provider"
@@ -63,14 +67,22 @@ internal class WasmAnimeProviders(
         }
     }
 
-    fun bundledProviderNames(): List<String> = compiled.map { provider -> provider.name }
+    fun bundledProviderInfo(): List<ProviderInfo> = bundled.map { module ->
+        ProviderInfo(
+            name = module.provider?.name ?: module.file.removeSuffix(".wasm"),
+            source = if (module.provider != null) "Bundled · ${module.file}" else "Bundled · ${module.file} · Failed to initialize; see logs",
+        )
+    }
 
-    private fun loadProviders(): List<LoadedProvider> = PROVIDER_FILES.mapNotNull { file ->
-        runCatching {
+    private inner class BundledModule(val file: String, val provider: LoadedProvider?)
+
+    private fun loadProviders(): List<BundledModule> = PROVIDER_FILES.map { file ->
+        val provider = runCatching {
             val bytes = javaClass.getResourceAsStream("/providers/$file")?.use { it.readBytes() }
                 ?: error("Bundled provider $file is missing.")
             loadModule(file, bytes)
-        }.getOrNull()
+        }.onFailure { failure -> logger.warn(failure) { "Could not initialize bundled provider $file" } }.getOrNull()
+        BundledModule(file, provider)
     }
 
     private fun loadModule(label: String, bytes: ByteArray): LoadedProvider {
