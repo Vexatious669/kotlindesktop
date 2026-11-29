@@ -181,6 +181,7 @@ fun PlayerScreen(
     // Keep the callback stable so the engine (created once per stream) never captures a stale one.
     val presenceReporter = rememberUpdatedState(onPresence)
     val reportPresence = remember { { p: Presence? -> presenceReporter.value(p) } }
+    val currentAlternatives = rememberUpdatedState(alternatives)
 
     val hasStream = url?.takeIf(String::isNotBlank) != null
     val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream) {
@@ -200,6 +201,11 @@ fun PlayerScreen(
                 preferredAudioLanguage = selectedSource?.audioLanguage,
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
+                onSourceFailure = { failedUrl, reason ->
+                    currentAlternatives.value.firstOrNull { it.url == failedUrl }?.let { source ->
+                        me.enivzoy.anilife.app.data.ServerLog.warn("Playback failed ${me.enivzoy.anilife.app.data.ServerLog.label(source)} $reason")
+                    }
+                },
             )
         }
     }

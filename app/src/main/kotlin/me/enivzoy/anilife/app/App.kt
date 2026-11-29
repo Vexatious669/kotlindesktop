@@ -151,7 +151,13 @@ fun AniLifeApp(
         AnimeVideoProviders(onSourcesDiscovered = { sources ->
             val current = settingsStore.settings.value.serverPriority
             if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
-                settingsStore.update { it.copy(serverPriority = me.enivzoy.anilife.app.data.mergeDiscoveredServers(it.serverPriority, sources)) }
+                settingsStore.update { settings ->
+                    val merged = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.serverPriority, sources)
+                    merged.drop(settings.serverPriority.size).forEach { server ->
+                        me.enivzoy.anilife.app.data.ServerLog.info("Discovered provider=${server.provider} server=${server.server}")
+                    }
+                    settings.copy(serverPriority = merged)
+                }
             }
         })
     }
@@ -473,11 +479,13 @@ fun AniLifeApp(
         val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, settingsStore.settings.value.serverPriority)
         val selected = enabled.firstOrNull()
         if (selected == null) {
+            me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$episode resolved=${resolved.size}")
             logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
             screen = current.copy(audioError = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No streams are available for this episode.")
             return
         }
         val fallback = !target.url.isNullOrBlank() && resolved.none { it.url == target.url }
+        me.enivzoy.anilife.app.data.ServerLog.info("Playback selected episode=$episode ${me.enivzoy.anilife.app.data.ServerLog.label(selected)}")
         logger.info {
             "stream resolved episode=$episode audio=$audio servers=${resolved.size} elapsedMs=$elapsedMs " +
                 "fallback=$fallback selected=${selected.provider}/${selected.server}"
@@ -876,6 +884,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             onSourceSelect = { source ->
                                 val serverName = source.server.takeIf(String::isNotBlank) ?: source.provider
                                 ActionBreadcrumbs.record("Clicked server: $serverName")
+                                me.enivzoy.anilife.app.data.ServerLog.info("Playback manually selected ${me.enivzoy.anilife.app.data.ServerLog.label(source)}")
                                 logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality} url=${source.url}" }
                                 screen = target.copy(
                                     title = "${target.detail?.title ?: target.title.substringBefore(" · Episode ")} · Episode ${formatPlayerEpisode(target.episode ?: 1.0)} · ${source.provider} ${source.quality ?: source.format.uppercase()}",

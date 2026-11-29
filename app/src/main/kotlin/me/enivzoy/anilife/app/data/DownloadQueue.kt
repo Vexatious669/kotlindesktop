@@ -180,6 +180,7 @@ class DownloadQueueManager(
             } catch (failure: Throwable) {
                 val sourceFailure = failure.sourceException()
                 val retryable = sourceFailure?.reason?.retryWithFreshSource == true
+                if (source != null) ServerLog.warn("Download failed ${ServerLog.label(source)} attempt=$attempt reason=${sourceFailure?.reason ?: failure.javaClass.simpleName} http=${sourceFailure?.status ?: "n/a"} retryable=$retryable")
                 if (resolve == null || attempt >= MAX_SOURCE_ATTEMPTS || !retryable) throw failure
                 if (sourceFailure?.reason == SourceFailure.RateLimited) {
                     sourceFailure.retryAfterMillis?.takeIf { it > 0L }?.let { waitMillis ->

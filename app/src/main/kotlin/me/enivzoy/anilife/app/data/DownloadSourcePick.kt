@@ -31,7 +31,10 @@ internal fun pickDownloadSource(
         downloadableSource(it) && it.url !in exclusions.urls && downloadServerIdentity(it) !in exclusions.servers &&
             serverPriority.none { preference -> !preference.enabled && preference.matches(it) }
     }
-    if (pool.isEmpty()) return null
+    if (pool.isEmpty()) {
+        ServerLog.warn("No eligible download server sources=${sources.size} excludedServers=${exclusions.servers.size}")
+        return null
+    }
     val preferred = if (target.server.equals("Auto", ignoreCase = true)) {
         serverPriority.filter { it.enabled }.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
     } else {
@@ -40,9 +43,11 @@ internal fun pickDownloadSource(
         }
     }
     val eligible = preferred.filter { sourceHeight(it.quality) <= target.resolution }
-    return eligible.maxByOrNull { sourceHeight(it.quality) }
+    val selected = eligible.maxByOrNull { sourceHeight(it.quality) }
         ?: preferred.minByOrNull { sourceHeight(it.quality) }
         ?: pool.minByOrNull { sourceHeight(it.quality) }
+    if (selected != null) ServerLog.info("Download selected ${ServerLog.label(selected)} quality=${selected.quality ?: "unknown"}")
+    return selected
 }
 
 internal fun downloadableSource(source: AnimeVideoSource): Boolean =

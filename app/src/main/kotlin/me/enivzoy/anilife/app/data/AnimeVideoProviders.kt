@@ -232,6 +232,8 @@ class AnimeVideoProviders(
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
         ProviderLog.info("Lookup completed episode=$episode dub=$dub miruro=${result.size} wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
+        ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
+        if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
         if (combined.isNotEmpty()) {
             if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
                 val now = System.currentTimeMillis()

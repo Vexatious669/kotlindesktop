@@ -47,6 +47,19 @@
         <appender-ref ref="PROVIDER_FILE" />
     </logger>
 
+    <appender name="SERVER_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/servers.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/servers.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>2MB</maxFileSize>
+            <maxHistory>3</maxHistory>
+        </rollingPolicy>
+        <encoder><pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %msg%n</pattern></encoder>
+        <immediateFlush>true</immediateFlush>
+    </appender>
+    <logger name="AniLife.servers" level="DEBUG" additivity="false">
+        <appender-ref ref="SERVER_FILE" />
+    </logger>
     <root level="DEBUG">
         <appender-ref ref="FILE" />
     </root>

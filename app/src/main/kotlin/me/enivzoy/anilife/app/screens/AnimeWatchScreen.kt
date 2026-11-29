@@ -144,6 +144,7 @@ fun AnimeWatchScreen(
     fun playSource(episodeValue: Double, source: AnimeVideoSource, availableSources: List<AnimeVideoSource>) {
         val episode = episodes.firstOrNull { it.number == episodeValue }
         val number = episodeNumber(episodeValue)
+        me.enivzoy.anilife.app.data.ServerLog.info("Playback selected episode=$episodeValue ${me.enivzoy.anilife.app.data.ServerLog.label(source)}")
         onPlay(
             "$title · Episode $number · ${source.provider} ${source.quality ?: source.format.uppercase()}",
             source.url,
@@ -218,6 +219,7 @@ fun AnimeWatchScreen(
             sources = enabled
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
             if (enabled.isEmpty()) {
+                me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$activeEpisode resolved=${resolved.size}")
                 logger.warn { "stream resolution found no enabled servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
                 playWhenResolved = null
                 error = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
