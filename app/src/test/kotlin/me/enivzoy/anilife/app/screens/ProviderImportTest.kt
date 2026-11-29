@@ -6,8 +6,19 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import javax.swing.JFileChooser
 
 class ProviderImportTest {
+	@Test
+	fun chooserAllowsMultipleProviderFiles() {
+		val chooser = providerFileChooser()
+		assertTrue(chooser.isMultiSelectionEnabled)
+		assertEquals(JFileChooser.FILES_ONLY, chooser.fileSelectionMode)
+		assertTrue(chooser.fileFilter.accept(File("one.wasm")))
+		assertTrue(chooser.fileFilter.accept(File("two.json")))
+	}
+
 	@Test
 	fun importsEverySelectedFileAndReportsEachFailure() = runBlocking {
 		val files = listOf(File("one.wasm"), File("bad.json"), File("two.wasm"), File("bad.wasm"))
