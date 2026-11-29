@@ -822,6 +822,15 @@ onWatch = { detail, episode, serverSelectionEnabled ->
         navigateTo(Screen.Watch(detail, wanted, serverSelectionEnabled = serverSelectionEnabled))
     }
                         },
+                        onPlayRecap = { title, stream ->
+                            navigateTo(
+                                Screen.Player(
+                                    title = title,
+                                    url = stream.videoUrl,
+                                    audioUrl = stream.audioUrl,
+                                ),
+                            )
+                        },
                         queueManager = downloadQueue,
                         settings = settings,
                         currentServerPriority = { settingsStore.settings.value.serverPriority },
@@ -901,6 +910,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             showTitle = target.detail?.title?.takeIf(String::isNotBlank) ?: target.title.substringBefore(" · Episode "),
                             url = target.url,
                             headers = target.headers,
+                            audioUrl = target.audioUrl,
                             alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives, settings.serverPriority),
                             audioResolving = target.audioResolving,
                             audioError = target.audioError,
