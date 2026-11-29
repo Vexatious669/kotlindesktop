@@ -20,6 +20,8 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - Queues episode downloads, plays local files, and posts a notification when a new episode of a show in your library has aired.
 - Has a command palette for jumping between screens.
 
+Homepage rows show up to three pages of 21 titles where available. Click an arrow to move a screenful, or hold it to scroll smoothly. In **Settings > App > Experimental**, enable **Infinite homepage rows** to load more as you scroll instead of using numbered pages. Local and recommendation rows can have fewer items; online results depend on AniList availability.
+
 ## Install
 
 Builds are on the [Releases](../../releases) page. There are two kinds, each as an `.msi` and an `.exe`:

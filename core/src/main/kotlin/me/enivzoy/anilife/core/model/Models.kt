@@ -87,6 +87,8 @@ data class Home(
 
 data class HomeRowPage(val cards: List<AnimeCard> = emptyList(), val hasMore: Boolean = false)
 
+enum class HomeCategory { NEWEST, TRENDING, SEASONAL, POPULAR, TOP_RATED, MOVIES, UPCOMING, RECOMMENDED }
+
 data class SearchFilters(
     val query: String? = null,
     val genres: List<String>? = null,

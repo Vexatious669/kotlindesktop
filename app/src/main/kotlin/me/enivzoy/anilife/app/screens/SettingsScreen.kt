@@ -2148,6 +2148,11 @@ private fun AppSettingsPage(
             checked = settings.expPagination,
         ) { enabled -> onSettingsChange { it.copy(expPagination = enabled) } }
         ExperimentalRow(
+            title = "Infinite homepage rows",
+            description = "Replace numbered homepage pages with continuous rows that load more titles as you scroll.",
+            checked = settings.expInfiniteHome,
+        ) { enabled -> onSettingsChange { it.copy(expInfiniteHome = enabled) } }
+        ExperimentalRow(
             title = "Screen fade transitions",
             description = "Animate screen changes. Turn off for instant cuts and less GPU work.",
             checked = settings.expFadeTransitions,

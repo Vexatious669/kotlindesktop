@@ -127,6 +127,7 @@ data class AppSettings(
     val expImageCaching: Boolean = true,
     val expAsyncFetching: Boolean = false,
     val expPagination: Boolean = false,
+    val expInfiniteHome: Boolean = false,
     val expFadeTransitions: Boolean = true,
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
@@ -237,6 +238,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expImageCaching = properties.getProperty("expImageCaching", "true").toBooleanStrictOrNull() ?: true,
             expAsyncFetching = properties.getProperty("expAsyncFetching", "false").toBooleanStrictOrNull() ?: false,
             expPagination = properties.getProperty("expPagination", "false").toBooleanStrictOrNull() ?: false,
+            expInfiniteHome = properties.getProperty("expInfiniteHome", "false").toBooleanStrictOrNull() ?: false,
             expFadeTransitions = properties.getProperty("expFadeTransitions", "true").toBooleanStrictOrNull() ?: true,
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
@@ -320,6 +322,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expImageCaching", settings.expImageCaching.toString())
             setProperty("expAsyncFetching", settings.expAsyncFetching.toString())
             setProperty("expPagination", settings.expPagination.toString())
+            setProperty("expInfiniteHome", settings.expInfiniteHome.toString())
             setProperty("expFadeTransitions", settings.expFadeTransitions.toString())
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())

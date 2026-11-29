@@ -351,6 +351,7 @@ class AppSettingsTest {
                     expImageCaching = false,
                     expAsyncFetching = true,
                     expPagination = true,
+                    expInfiniteHome = true,
                     expFadeTransitions = false,
                     expHardwareScrolling = false,
                     expMpvBuffering = false,
@@ -365,6 +366,7 @@ class AppSettingsTest {
             assertEquals(false, persisted.expImageCaching)
             assertEquals(true, persisted.expAsyncFetching)
             assertEquals(true, persisted.expPagination)
+            assertEquals(true, persisted.expInfiniteHome)
             assertEquals(false, persisted.expFadeTransitions)
             assertEquals(false, persisted.expHardwareScrolling)
             assertEquals(false, persisted.expMpvBuffering)

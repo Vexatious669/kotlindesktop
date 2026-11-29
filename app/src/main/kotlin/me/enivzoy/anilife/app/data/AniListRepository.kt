@@ -80,6 +80,9 @@ class AniListRepository(
     suspend fun search(query: String, genre: String? = null, page: Int = 1): SearchPage =
         client.search(query = query, genre = genre, page = page, showAdult = onlyAdult)
 
+    suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null) =
+        client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
+
     suspend fun detail(id: Long): AnimeDetail = client.detail(id)
 
     suspend fun schedule(): List<me.enivzoy.anilife.core.model.AiringEntry> =
