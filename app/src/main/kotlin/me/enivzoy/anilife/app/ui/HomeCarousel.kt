@@ -61,6 +61,9 @@ internal fun <T> HomeCarousel(
 	availablePages: Int,
 	onPage: (Int) -> Unit,
 	onItemVisible: (Int) -> Unit = {},
+	handleModifier: Modifier = Modifier,
+	dragSource: Boolean = false,
+	dropTarget: Boolean = false,
 	itemContent: @Composable (T) -> Unit,
 ) {
 	val scope = rememberCoroutineScope()
@@ -74,8 +77,10 @@ internal fun <T> HomeCarousel(
 		scope.launch { controller.scrollBy(state, direction * viewport * 0.85f) }
 	}
 	Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-		Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-			Icon(Icons.Rounded.DragHandle, null, tint = AniLifeColors.MutedForeground.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+		Row(Modifier.fillMaxWidth().background(if (dropTarget) AniLifeColors.Primary.copy(alpha = 0.18f) else AniLifeColors.Background.copy(alpha = 0f)).padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+			Box(handleModifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand), contentAlignment = Alignment.Center) {
+				Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = if (dragSource || dropTarget) AniLifeColors.Primary else AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+			}
 			Spacer(Modifier.size(6.dp))
 			Text(title, color = AniLifeColors.Foreground, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
 			HomeArrow(Icons.Rounded.ChevronLeft, "Scroll left", state, -1) { jump(-1) }

@@ -22,6 +22,8 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 Homepage rows show up to three pages of 21 titles where available. Click an arrow to move a screenful, or hold it to scroll smoothly. In **Settings > App > Experimental**, enable **Infinite homepage rows** to load more as you scroll instead of using numbered pages. Local and recommendation rows can have fewer items; online results depend on AniList availability.
 
+Drag the handle beside a homepage row title onto another row to save a new order. Hold near the top or bottom to scroll while dragging. **Arrange Home** also lets you reorder or hide rows.
+
 ## Install
 
 Builds are on the [Releases](../../releases) page. There are two kinds, each as an `.msi` and an `.exe`:

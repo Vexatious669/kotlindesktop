@@ -165,12 +165,15 @@ private fun HomeContent(
     }
 
     val listState = rememberLazyListState()
+    val drag = rememberHomeDragState(listState)
     var showArrangementDialog by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().homeReorderInput(drag) { from, to ->
+                if (from != to) onSettingsChange { it.copy(homeSectionOrder = moveHomeSection(it.homeSectionOrder, from, to)) }
+            },
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
             val heroItems = heroAnime?.let { listOf(it) } ?: featured.take(1)
@@ -190,8 +193,8 @@ private fun HomeContent(
                 if (section in settings.hiddenHomeSections) return@forEach
                 when (section) {
                     HomeSection.CONTINUE_WATCHING -> if (continueEntries.isNotEmpty()) {
-                        item(key = "continue") {
-                            LocalHomeRow(section.label, continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome) { entry ->
+                        item(key = section.name) {
+                            LocalHomeRow(section.label, continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
                                 ContinueCard(
                                     entry = entry,
                                     onResume = { e -> onContinue(e) },
@@ -205,27 +208,27 @@ private fun HomeContent(
                     }
 
                     HomeSection.BECAUSE_YOU_WATCHED -> if (becauseSeed != null && becauseItems.isNotEmpty()) {
-                        item(key = "because") {
+                        item(key = section.name) {
                             HomeCategoryRow(
                                 title = "Because you watched ${becauseSeed!!.title}", initial = becauseItems,
                                 category = HomeCategory.RECOMMENDED, repository = repository,
                                 infinite = settings.expInfiniteHome, upscaledIds = upscaledIds,
-                                onOpen = onOpen, seedId = becauseSeed!!.id,
+                                onOpen = onOpen, section = section, drag = drag, seedId = becauseSeed!!.id,
                             )
                             Spacer(Modifier.height(38.dp))
                         }
                     }
 
-                    HomeSection.NEW_EPISODES -> addHomeRow(section, HomeCategory.NEWEST, home.newest, repository, settings.expInfiniteHome, onOpen, upscaledIds)
-                    HomeSection.TRENDING_NOW -> addHomeRow(section, HomeCategory.TRENDING, spotlightItems, repository, settings.expInfiniteHome, onOpen, upscaledIds) { heroAnime = it }
-                    HomeSection.THIS_SEASON -> addHomeRow(section, HomeCategory.SEASONAL, home.seasonal, repository, settings.expInfiniteHome, onOpen, upscaledIds)
-                    HomeSection.ALL_TIME_POPULAR -> addHomeRow(section, HomeCategory.POPULAR, home.popular, repository, settings.expInfiniteHome, onOpen, upscaledIds)
-                    HomeSection.TOP_RATED -> addHomeRow(section, HomeCategory.TOP_RATED, home.topRated, repository, settings.expInfiniteHome, onOpen, upscaledIds)
-                    HomeSection.MOVIES -> addHomeRow(section, HomeCategory.MOVIES, home.movies, repository, settings.expInfiniteHome, onOpen, upscaledIds)
-                    HomeSection.COMING_SOON -> addHomeRow(section, HomeCategory.UPCOMING, home.upcoming, repository, settings.expInfiniteHome, onOpen, upscaledIds)
+                    HomeSection.NEW_EPISODES -> addHomeRow(section, HomeCategory.NEWEST, home.newest, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.TRENDING_NOW -> addHomeRow(section, HomeCategory.TRENDING, spotlightItems, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag) { heroAnime = it }
+                    HomeSection.THIS_SEASON -> addHomeRow(section, HomeCategory.SEASONAL, home.seasonal, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.ALL_TIME_POPULAR -> addHomeRow(section, HomeCategory.POPULAR, home.popular, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.TOP_RATED -> addHomeRow(section, HomeCategory.TOP_RATED, home.topRated, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.MOVIES -> addHomeRow(section, HomeCategory.MOVIES, home.movies, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.COMING_SOON -> addHomeRow(section, HomeCategory.UPCOMING, home.upcoming, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
                     HomeSection.MY_LIBRARY -> if (libraryEntries.isNotEmpty()) {
-                        item(key = "library") {
-                            LocalHomeRow(section.label, libraryEntries, { it.id }, settings.expInfiniteHome) { anime ->
+                        item(key = section.name) {
+                            LocalHomeRow(section.label, libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
                                 AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
                             }
                             Spacer(Modifier.height(38.dp))
@@ -277,10 +280,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.addHomeRow(
     infinite: Boolean,
     onOpen: (Long) -> Unit,
     upscaledIds: Set<Long>,
+    drag: HomeDragState,
     onVisible: (AnimeCard) -> Unit = {},
 ) {
     item(key = section.name) {
-        HomeCategoryRow(section.label, items, category, repository, infinite, upscaledIds, onOpen, onVisible)
+        HomeCategoryRow(section.label, items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
         Spacer(Modifier.height(38.dp))
     }
 }

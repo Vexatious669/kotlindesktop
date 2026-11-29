@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.AniListRepository
+import me.enivzoy.anilife.app.data.HomeSection
 import me.enivzoy.anilife.app.ui.AnimePosterCard
 import me.enivzoy.anilife.app.ui.HOME_PAGE_LIMIT
 import me.enivzoy.anilife.app.ui.HOME_PAGE_SIZE
@@ -36,6 +37,8 @@ internal fun HomeCategoryRow(
 	infinite: Boolean,
 	upscaledIds: Set<Long>,
 	onOpen: (Long) -> Unit,
+	section: HomeSection,
+	drag: HomeDragState,
 	onVisible: (AnimeCard) -> Unit = {},
 	seedId: Long? = null,
 ) {
@@ -94,7 +97,10 @@ internal fun HomeCategoryRow(
 			page = target
 			desiredCount = maxOf(desiredCount, target * HOME_PAGE_SIZE)
 			scope.launch { listState.scrollToItem(0) }
-		}, onItemVisible = { index -> visible.getOrNull(index)?.let(onVisible) }) { anime ->
+		}, onItemVisible = { index -> visible.getOrNull(index)?.let(onVisible) },
+			handleModifier = homeHandleModifier(drag, section), dragSource = drag.source == section,
+			dropTarget = drag.source != null && drag.target == section,
+		) { anime ->
 			AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
 		}
 		if (loading) Text("Loading more titles…", modifier = Modifier.padding(start = 32.dp, top = 4.dp))
@@ -110,6 +116,8 @@ internal fun <T> LocalHomeRow(
 	items: List<T>,
 	itemKey: (T) -> Any,
 	infinite: Boolean,
+	section: HomeSection,
+	drag: HomeDragState,
 	content: @Composable (T) -> Unit,
 ) {
 	var page by remember(title, items.size) { mutableIntStateOf(1) }
@@ -121,5 +129,6 @@ internal fun <T> LocalHomeRow(
 	HomeCarousel(title, visible, itemKey, state, infinite, page, count, onPage = {
 		page = it
 		scope.launch { state.scrollToItem(0) }
-	}, itemContent = content)
+	}, handleModifier = homeHandleModifier(drag, section), dragSource = drag.source == section,
+		dropTarget = drag.source != null && drag.target == section, itemContent = content)
 }
