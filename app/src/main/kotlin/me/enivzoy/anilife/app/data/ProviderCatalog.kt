@@ -15,11 +15,13 @@ import java.nio.file.Path
 class ProviderCatalog(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
 ) {
+    private val loader by lazy { WasmAnimeProviders(files) }
+
     /** The built-in catalog integration and bundled modules, including initialization failures. */
     suspend fun bundled(): List<ProviderInfo> = withContext(Dispatchers.IO) {
         try {
             listOf(ProviderInfo(name = "Miruro", source = "Built-in · Kotlin catalog integration")) +
-                WasmAnimeProviders().bundledProviderInfo()
+                loader.bundledProviderInfo()
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -40,8 +42,8 @@ class ProviderCatalog(
 
     suspend fun importedWithStatus(): List<ImportedProviderStatus> = withContext(Dispatchers.IO) {
         val modules = imported()
-        val loader = WasmAnimeProviders(files)
-        modules.map { ImportedProviderStatus(it, loader.importedProviderStatus(it.path)) }
+        val statuses = loader.importedProviderStatuses(modules.map { it.path })
+        modules.zip(statuses) { module, initialized -> ImportedProviderStatus(module, initialized) }
     }
 
     /** Where extra provider modules are kept. */

@@ -9,6 +9,7 @@ import ai.tegmentum.wasmtime4j.component.ComponentLinker
 import ai.tegmentum.wasmtime4j.component.ComponentVal
 import ai.tegmentum.wasmtime4j.config.EngineConfig
 import ai.tegmentum.wasmtime4j.factory.WasmRuntimeFactory
+import ai.tegmentum.wasmtime4j.jni.ProviderInstanceCleanup
 import ai.tegmentum.wasmtime4j.wasi.WasiPreview2Config
 import ai.tegmentum.wasmtime4j.wit.WitBool
 import ai.tegmentum.wasmtime4j.wit.WitFloat64
@@ -69,11 +70,11 @@ internal class WasmAnimeProviders(
     private val bundled: List<BundledModule> by lazy { loadProviders() }
     private val compiled: List<LoadedProvider> get() = bundled.mapNotNull { it.provider }
 
-    fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false): List<AnimeVideoSource> {
+    fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
         val owner = title.titles.firstOrNull() ?: "video provider"
         // wasm provider stores are browser sandboxes; close them after each lookup
         ResourceTracker.webViewCreated(owner)
-        return try {
+        try {
             val providers = try {
                 compiled + importedProviders()
             } catch (cancelled: CancellationException) {
@@ -131,7 +132,14 @@ internal class WasmAnimeProviders(
 
     private val importedCache = ConcurrentHashMap<String, Pair<Long, LoadedProvider?>>()
 
-    internal fun importedProviderStatus(path: Path): Boolean = loadImported(path) != null
+    internal fun importedProviderStatuses(paths: List<Path>): List<Boolean> = synchronized(COMPONENT_LOCK) {
+        pruneImported(paths)
+        paths.map { loadImported(it) != null }
+    }
+
+    internal fun importedProviderStatus(path: Path): Boolean = synchronized(COMPONENT_LOCK) { loadImported(path) != null }
+
+    internal fun activeInstanceCount(): Int = synchronized(COMPONENT_LOCK) { ProviderInstanceCleanup.activeInstances(engine) }
 
     private fun loadImported(path: Path): LoadedProvider? {
         val key = path.toString()
@@ -142,20 +150,28 @@ internal class WasmAnimeProviders(
             .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
             .getOrNull()
         if (loaded != null) ProviderLog.info("Initialized imported provider ${path.fileName} as ${loaded.name}")
-        importedCache[key] = stamp to loaded
+        importedCache.put(key, stamp to loaded)?.second?.close()
         return loaded
+    }
+
+    private fun pruneImported(paths: List<Path>) {
+        val retained = paths.map { it.toString() }.toSet()
+        importedCache.keys.filterNot { it in retained }.forEach { importedCache.remove(it)?.second?.close() }
     }
 
     private fun importedProviders(): List<LoadedProvider> {
         val directory = files.directory()
-        if (!Files.isDirectory(directory)) return emptyList()
+        if (!Files.isDirectory(directory)) {
+            pruneImported(emptyList())
+            return emptyList()
+        }
         val modules: List<Path> = Files.list(directory).use { paths ->
             paths.filter { path ->
                 val name = path.fileName.toString()
                 Files.isRegularFile(path) && name.endsWith(".wasm", ignoreCase = true) && !name.startsWith(".")
             }.sorted(compareBy(String.CASE_INSENSITIVE_ORDER) { it.fileName.toString() }).toList()
         }
-        importedCache.keys.retainAll(modules.map { it.toString() }.toSet())
+        pruneImported(modules)
         return modules.mapNotNull(::loadImported)
     }
 
@@ -178,7 +194,12 @@ internal class WasmAnimeProviders(
             check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
             runtime.createComponentLinker<Any>(storeEngine).use { linker ->
                 configureLinker(linker, hosts, cache, wasiHttp)
-                linker.instantiate(store, component).use(block)
+                val instance = linker.instantiate(store, component)
+                try {
+                    block(instance)
+                } finally {
+                    ProviderInstanceCleanup.close(instance)
+                }
             }
         }
     }
@@ -190,6 +211,8 @@ internal class WasmAnimeProviders(
         private val wasiHttp: Boolean,
     ) {
         private val cache = ConcurrentHashMap<String, CacheValue>()
+
+        fun close() = component.close()
 
         fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean): List<AnimeVideoSource> {
             if (refresh) cache.clear()
