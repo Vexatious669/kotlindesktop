@@ -3,7 +3,6 @@ package me.enivzoy.anilife.app.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -93,7 +92,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -224,7 +222,15 @@ internal fun SettingsScreen(
                         },
                     )
                     val settingsScrollState = rememberScrollState()
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
+                        onSettingsChange { current ->
+                            val rows = moveServerPriority(current.serverPriority, source, target)
+                            if (rows === current.serverPriority) current else current.copy(serverPriority = rows)
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().then(
+                        if (page == SettingsPage.Servers && query.isBlank()) Modifier.serverPriorityDragInput(serverDrag) else Modifier,
+                    )) {
                         Column(
                             Modifier.fillMaxSize()
                                 .padding(start = 4.dp, end = 8.dp)
@@ -258,7 +264,7 @@ internal fun SettingsScreen(
                                         autoDetectRunning = autoDetectRunning,
                                         autoDetectStatus = autoDetectStatus,
                                     )
-                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, onSettingsChange)
+                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, serverDrag, onSettingsChange)
                                     SettingsPage.Accounts -> AccountSettings(
                                         settings = settings,
                                         discordState = discordState,
@@ -1510,6 +1516,7 @@ private fun AutoDetectRow(
 private fun ServerSettings(
     settings: AppSettings,
     providers: me.enivzoy.anilife.app.data.AnimeVideoProviders,
+    dragState: ServerPriorityDragState,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1539,9 +1546,8 @@ private fun ServerSettings(
         }
     }
     LaunchedEffect(Unit) { if (settings.serverPriority.isEmpty()) discover() }
-    val rowHeight = with(LocalDensity.current) { 54.dp.toPx() }
     SettingsSection("Server Priority") {
-        SettingsNote("Drag the handle to set the order. The first three active servers are primary, secondary and tertiary; other active servers follow. Click a server to enable or disable it for playback and downloads.")
+        SettingsNote("Drag the handle to set the order; hold near the top or bottom to scroll. The first three active servers are primary, secondary and tertiary; other active servers follow. Click a server to enable or disable it for playback and downloads.")
         SettingsNote("Servers depend on the episode. Discovery samples a few shows and adds other servers as you open episodes; the list cannot guarantee every server. Disabling a server does not stop a stream already playing.")
         SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
         discoveryMessage?.let { SettingsNote(it) }
@@ -1552,7 +1558,7 @@ private fun ServerSettings(
                 key(item.provider, item.server) {
                     val activeIndex = settings.serverPriority.filter { it.enabled }.indexOf(item)
                     val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
-                    var drag by remember { mutableStateOf(0f) }
+                    val serverKey = ServerKey(item.provider, item.server)
                     fun move(direction: Int) {
                         onSettingsChange { current ->
                             val rows = current.serverPriority.toMutableList()
@@ -1564,18 +1570,8 @@ private fun ServerSettings(
                             } else current
                         }
                     }
-                    Row(Modifier.fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("☰", color = AniLifeColors.MutedForeground, modifier = Modifier.pointerInput(item.provider, item.server, rowHeight) {
-                            detectDragGestures(onDragStart = { drag = 0f }, onDrag = { change, amount ->
-                                change.consume()
-                                drag += amount.y
-                                while (kotlin.math.abs(drag) >= rowHeight) {
-                                    val direction = if (drag > 0) 1 else -1
-                                    move(direction)
-                                    drag -= direction * rowHeight
-                                }
-                            })
-                        }.padding(8.dp))
+                    Row(serverPriorityRowModifier(dragState, serverKey).fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("☰", color = AniLifeColors.MutedForeground, modifier = Modifier.serverPriorityHandle(dragState, serverKey).padding(8.dp))
                         Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
                             .background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Background)
                             .border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
