@@ -215,14 +215,11 @@ private val playbackBufferSize: String = "auto",
 
             while (!closed.get()) {
                 if (target.needsRender()) {
-                    // Limit frame rate to ~30fps to reduce memory pressure from ImageBitmap allocation.
+                    // Every mpv update must be rendered; only publish up to 30 frames per second.
                     val now = System.currentTimeMillis()
-                    if (now - lastFrameAt < 33L) {
-                        Thread.sleep(33L - (now - lastFrameAt))
-                        continue
-                    }
+                    val publish = now - lastFrameAt >= 33L
+                    val bytes = target.render(copyFrame = publish) ?: continue
                     lastFrameAt = now
-                    val bytes = target.render() ?: continue
                     videoFrame = SkiaImage.makeRaster(
                         ImageInfo(renderWidth, renderHeight, ColorType.BGRA_8888, ColorAlphaType.OPAQUE),
                         bytes,
@@ -253,7 +250,7 @@ private val playbackBufferSize: String = "auto",
                     val position = it.coerceAtLeast(0.0)
                     positionSampler.offer(position, observedSpeed)?.let { sample ->
                         val mpv = player
-                        diagnostic("position=${sample.position} delta=${sample.delta} elapsed=${sample.elapsedSeconds} jump=${sample.jump} displayed=$positionSeconds playing=$isPlaying speed=$observedSpeed videoPts=${mpv?.getDoubleProperty("video-pts")} avsync=${mpv?.getDoubleProperty("avsync")} cacheSeconds=${mpv?.getDoubleProperty("demuxer-cache-duration")} buffering=${mpv?.getFlagProperty("paused-for-cache")}")
+                        diagnostic("position=${sample.position} rawPosition=$it delta=${sample.delta} elapsed=${sample.elapsedSeconds} jump=${sample.jump} displayed=$positionSeconds playing=$isPlaying speed=$observedSpeed audioPts=${mpv?.getDoubleProperty("audio-pts")} videoPts=${mpv?.getDoubleProperty("video-pts")} avsync=${mpv?.getDoubleProperty("avsync")} cacheSeconds=${mpv?.getDoubleProperty("demuxer-cache-duration")} buffering=${mpv?.getFlagProperty("paused-for-cache")}")
                     }
                     if (positionClock.offer(position)) positionSeconds = position
                     reportPresence()

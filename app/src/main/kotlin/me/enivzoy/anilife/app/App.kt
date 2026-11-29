@@ -647,6 +647,7 @@ fun AniLifeApp(
                     if (settings.expFadeTransitions) screenTransition
                     else EnterTransition.None togetherWith ExitTransition.None
                 },
+                contentKey = ::screenTransitionKey,
                 label = "screen",
             ) { target ->
                 Box(Modifier.fillMaxSize().appEnter()) {

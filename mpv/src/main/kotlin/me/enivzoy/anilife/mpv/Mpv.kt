@@ -39,6 +39,7 @@ const val MPV_FORMAT_DOUBLE: Int = 5
 
 const val MPV_RENDER_PARAM_INVALID: Int = 0
 const val MPV_RENDER_PARAM_API_TYPE: Int = 1
+const val MPV_RENDER_PARAM_SKIP_RENDERING: Int = 13
 const val MPV_RENDER_PARAM_SW_SIZE: Int = 17
 const val MPV_RENDER_PARAM_SW_FORMAT: Int = 18
 const val MPV_RENDER_PARAM_SW_STRIDE: Int = 19
@@ -282,6 +283,12 @@ class Mpv(
         private val strideMemory = Memory(8L).apply { setLong(0, stride.toLong()) }
         private val formatMemory = Memory(format.length + 1L).apply { setString(0, format, "UTF-8") }
         private val apiTypeMemory = cstr("sw")
+        private val skipFlag = Memory(4L).apply { setInt(0, 1) }
+        private val skipParams = Memory(32L).apply {
+            setInt(0, MPV_RENDER_PARAM_SKIP_RENDERING)
+            setPointer(8, skipFlag)
+            setInt(16, MPV_RENDER_PARAM_INVALID)
+        }
         private val renderParams: Memory
         private val context: Pointer
 
@@ -321,13 +328,14 @@ class Mpv(
         }
 
         /**
-         * Paints the current frame and copies it into [frameBytes]. The returned array is reused
-         * by the next call, so callers must consume it before rendering again.
+         * Renders or skips the current frame. The returned array is reused by the next call,
+         * so callers must consume it before rendering again.
          */
-        fun render(): ByteArray? {
+        fun render(copyFrame: Boolean = true): ByteArray? {
             if (closed) return null
-            val code = callInt(mpvRenderContextRender, arrayOf<Any?>(context, renderParams))
-            if (code != MPV_ERROR_NONE) return null
+            val code = callInt(mpvRenderContextRender, arrayOf<Any?>(context, if (copyFrame) renderParams else skipParams))
+            check(code == MPV_ERROR_NONE) { "mpv_render_context_render failed with code $code" }
+            if (!copyFrame) return null
             pixels.read(0, frameBytes, 0, frameBytes.size)
             return frameBytes
         }

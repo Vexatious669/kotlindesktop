@@ -36,3 +36,6 @@ sealed interface Screen {
     ) : Screen
 }
 
+internal fun screenTransitionKey(screen: Screen): Any =
+    if (screen is Screen.Player) Screen.Player::class else screen
+
