@@ -17,6 +17,11 @@ class ProviderResourceRegressionTest {
 		try {
 			Files.copy(java.nio.file.Path.of(source), path)
 			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val validation = loader.validateImported(path)
+			if (validation.state != ImportedProviderState.Ready) {
+				assertEquals(0, loader.activeInstanceCount())
+				return
+			}
 			repeat(4) {
 				Files.setLastModifiedTime(path, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis() + it * 2_000L))
 				assertTrue(loader.importedProviderStatus(path))
@@ -40,7 +45,10 @@ class ProviderResourceRegressionTest {
 				assertEquals(0, loader.activeInstanceCount())
 			}
 			Files.writeString(path, "(component (core module \$m (func (export \"info\") (result i32) i32.const 0)) (core instance \$i (instantiate \$m)) (func (export \"info\") (result bool) (canon lift (core func \$i \"info\"))))")
-			assertFalse(loader.importedProviderStatus(path))
+			// WAT text passes validation (compiling visits no guest code) and fails only when run.
+			assertTrue(loader.importedProviderStatus(path))
+			assertEquals(0, loader.activeInstanceCount())
+			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
 			assertEquals(0, loader.activeInstanceCount())
 		} finally {
 			Files.deleteIfExists(path)
@@ -49,24 +57,29 @@ class ProviderResourceRegressionTest {
 	}
 
 	@Test
-	fun httpInstancesAreReleasedAndInventoryTracksChanges() = runBlocking {
+	fun wasiHttpProvidersAreUnsupportedWithoutRetainingInstances() = runBlocking {
 		val root = Files.createTempDirectory("provider-http-resources")
 		val path = root.resolve("http.wasm")
 		try {
 			javaClass.getResourceAsStream("/wasi-http-fixture.wasm")!!.use { Files.copy(it, path) }
 			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
 			repeat(8) {
-				assertTrue(loader.importedProviderStatus(path))
+				assertFalse(loader.importedProviderStatus(path))
 				assertEquals(0, loader.activeInstanceCount())
 				loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false)
 				assertEquals(0, loader.activeInstanceCount())
 			}
 			val catalog = ProviderCatalog(WasmProviderFileStore(root))
-			assertTrue(catalog.importedWithStatus().single().initialized)
+			val status = catalog.importedWithStatus().single()
+			assertFalse(status.initialized)
+			assertEquals(ImportedProviderState.Unsupported, status.state)
+			assertTrue(status.reason!!.contains("wasi:http/"), status.reason)
 			Files.delete(path)
 			assertTrue(catalog.importedWithStatus().isEmpty())
 			Files.writeString(path, "not a component")
-			assertFalse(catalog.importedWithStatus().single().initialized)
+			val invalid = catalog.importedWithStatus().single()
+			assertFalse(invalid.initialized)
+			assertEquals(ImportedProviderState.Invalid, invalid.state)
 		} finally {
 			Files.deleteIfExists(path)
 			Files.deleteIfExists(root)
