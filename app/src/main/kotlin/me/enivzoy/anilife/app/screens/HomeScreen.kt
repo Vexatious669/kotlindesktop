@@ -3,6 +3,8 @@
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,17 +48,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.flow.distinctUntilChanged
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AniListListStatus
@@ -69,7 +73,6 @@ import me.enivzoy.anilife.app.ui.AnimePosterCard
 import me.enivzoy.anilife.app.ui.adaptiveGlass
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.appTween
-import me.enivzoy.anilife.app.ui.AnimeRow
 import me.enivzoy.anilife.app.ui.ContinueCard
 import me.enivzoy.anilife.app.ui.ErrorPanel
 import me.enivzoy.anilife.app.ui.Hero
@@ -81,6 +84,7 @@ import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.Home
+import me.enivzoy.anilife.core.model.HomeCategory
 
 @Composable
 fun HomeScreen(
@@ -145,17 +149,8 @@ private fun HomeContent(
             .ifEmpty { home.trending }
             .take(6)
     }
-    val spotlightItems = remember(home) { home.trending.take(12).ifEmpty { home.newest.take(12) } }
+    val spotlightItems = remember(home) { home.trending.ifEmpty { home.newest } }
     var heroAnime by remember { mutableStateOf<AnimeCard?>(spotlightItems.firstOrNull() ?: featured.firstOrNull()) }
-    val spotlightState = rememberLazyListState()
-    LaunchedEffect(spotlightState, spotlightItems) {
-        snapshotFlow { spotlightState.firstVisibleItemIndex }
-            .distinctUntilChanged()
-            .collect { index ->
-                val item = spotlightItems.getOrNull(index)
-                if (item != null) heroAnime = item
-            }
-    }
 
     var heroDetail by remember { mutableStateOf<AnimeDetail?>(null) }
     LaunchedEffect(heroAnime) {
@@ -176,12 +171,15 @@ private fun HomeContent(
     }
 
     val listState = rememberLazyListState()
+    val drag = rememberHomeDragState(listState)
     var showArrangementDialog by remember { mutableStateOf(false) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().homeReorderInput(drag) { from, to ->
+                if (from != to) onSettingsChange { it.copy(homeSectionOrder = moveHomeSection(it.homeSectionOrder, from, to)) }
+            },
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
             val heroItems = heroAnime?.let { listOf(it) } ?: featured.take(1)
@@ -201,96 +199,44 @@ private fun HomeContent(
                 if (section in settings.hiddenHomeSections) return@forEach
                 when (section) {
                     HomeSection.CONTINUE_WATCHING -> if (continueEntries.isNotEmpty()) {
-                        item(key = "continue") {
-                            Text(
-                                text = section.label,
-                                color = AniLifeColors.Foreground,
-                                fontSize = 18.sp,
-                                lineHeight = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 32.dp),
-                            )
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = 32.dp),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                modifier = Modifier.padding(top = 12.dp),
-                            ) {
-                                items(continueEntries, key = { "${it.anime.id}-${it.updatedAt}" }) { entry ->
-                                    ContinueCard(
-                                        entry = entry,
-                                        onResume = { e -> onContinue(e) },
-                                        onDetails = onOpen,
-                                        onRemove = { id -> ContinueStoreInstance.remove(id) },
-                                        upscaled = entry.anime.id in upscaledIds,
-                                    )
-                                }
+                        item(key = section.name) {
+                            LocalHomeRow(section.label, continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
+                                ContinueCard(
+                                    entry = entry,
+                                    onResume = { e -> onContinue(e) },
+                                    onDetails = onOpen,
+                                    onRemove = { id -> ContinueStoreInstance.remove(id) },
+                                    upscaled = entry.anime.id in upscaledIds,
+                                )
                             }
                             Spacer(Modifier.height(38.dp))
                         }
                     }
 
                     HomeSection.BECAUSE_YOU_WATCHED -> if (becauseSeed != null && becauseItems.isNotEmpty()) {
-                        item(key = "because") {
-                            AnimeRow(
-                                title = "Because you watched ${becauseSeed!!.title}",
-                                items = becauseItems,
-                                onOpen = onOpen,
-                                upscaledIds = upscaledIds,
+                        item(key = section.name) {
+                            HomeCategoryRow(
+                                title = "Because you watched ${becauseSeed!!.title}", initial = becauseItems,
+                                category = HomeCategory.RECOMMENDED, repository = repository,
+                                infinite = settings.expInfiniteHome, upscaledIds = upscaledIds,
+                                onOpen = onOpen, section = section, drag = drag, seedId = becauseSeed!!.id,
                             )
                             Spacer(Modifier.height(38.dp))
                         }
                     }
 
-                    HomeSection.NEW_EPISODES -> addHomeRow(section, home.newest, onOpen, upscaledIds)
-                    HomeSection.TRENDING_NOW -> if (spotlightItems.isNotEmpty()) {
-                        item(key = "spotlight") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.DragHandle,
-                                        contentDescription = null,
-                                        tint = AniLifeColors.MutedForeground.copy(alpha = 0.5f),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        section.label,
-                                        color = AniLifeColors.Foreground,
-                                        fontSize = 18.sp,
-                                        lineHeight = 24.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                    Spacer(Modifier.weight(1f))
-                                }
-                                LazyRow(
-                                    state = spotlightState,
-                                    contentPadding = PaddingValues(horizontal = 32.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    items(spotlightItems, key = { it.id }) { anime ->
-                                        AnimePosterCard(
-                                            anime = anime,
-                                            onClick = { onOpen(anime.id); heroAnime = anime },
-                                            upscaled = anime.id in upscaledIds,
-                                        )
-                                    }
-                                }
-                            }
-                            Spacer(Modifier.height(38.dp))
-                        }
-                    }
-
-                    HomeSection.THIS_SEASON -> addHomeRow(section, home.seasonal, onOpen, upscaledIds)
-                    HomeSection.ALL_TIME_POPULAR -> addHomeRow(section, home.popular, onOpen, upscaledIds)
-                    HomeSection.TOP_RATED -> addHomeRow(section, home.topRated, onOpen, upscaledIds)
-                    HomeSection.MOVIES -> addHomeRow(section, home.movies, onOpen, upscaledIds)
-                    HomeSection.COMING_SOON -> addHomeRow(section, home.upcoming, onOpen, upscaledIds)
+                    HomeSection.NEW_EPISODES -> addHomeRow(section, HomeCategory.NEWEST, home.newest, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.TRENDING_NOW -> addHomeRow(section, HomeCategory.TRENDING, spotlightItems, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag) { heroAnime = it }
+                    HomeSection.THIS_SEASON -> addHomeRow(section, HomeCategory.SEASONAL, home.seasonal, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.ALL_TIME_POPULAR -> addHomeRow(section, HomeCategory.POPULAR, home.popular, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.TOP_RATED -> addHomeRow(section, HomeCategory.TOP_RATED, home.topRated, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.MOVIES -> addHomeRow(section, HomeCategory.MOVIES, home.movies, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
+                    HomeSection.COMING_SOON -> addHomeRow(section, HomeCategory.UPCOMING, home.upcoming, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
                     HomeSection.MY_LIBRARY -> if (libraryEntries.isNotEmpty()) {
-                        item(key = "library") {
-                            AnimeRow(title = section.label, items = libraryEntries, onOpen = onOpen, upscaledIds = upscaledIds)
+                        item(key = section.name) {
+                            LocalHomeRow(section.label, libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
+                                AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
+                            }
                             Spacer(Modifier.height(38.dp))
                         }
                     }
@@ -315,6 +261,31 @@ private fun HomeContent(
             }
         }
         PageScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd))
+        val source = drag.source
+        val target = drag.target
+        if (source != null && target != null && source != target) {
+            val targetItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == target.name }
+            val sourceIndex = settings.homeSectionOrder.indexOf(source)
+            val targetIndex = settings.homeSectionOrder.indexOf(target)
+            if (targetItem != null && sourceIndex >= 0 && targetIndex >= 0) {
+                val lineY = homeInsertionOffset(sourceIndex, targetIndex, targetItem.offset, targetItem.size)
+                val lineColor = AniLifeColors.Primary
+                Canvas(Modifier.fillMaxSize()) {
+                    drawLine(lineColor.copy(alpha = 0.75f), Offset(32.dp.toPx(), lineY), Offset(size.width - 32.dp.toPx(), lineY), strokeWidth = 2.dp.toPx())
+                }
+            }
+        }
+        drag.preview?.let { image ->
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.graphicsLayer {
+                    translationY = drag.pointerY - drag.listBounds.top - drag.grabOffset
+                    alpha = 0.88f
+                }.shadow(14.dp, RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp))
+                    .background(AniLifeColors.Card),
+            )
+        }
     }
 
     if (showArrangementDialog) {
@@ -334,13 +305,17 @@ private fun HomeContent(
 
 private fun androidx.compose.foundation.lazy.LazyListScope.addHomeRow(
     section: HomeSection,
+    category: HomeCategory,
     items: List<AnimeCard>,
+    repository: AniListRepository,
+    infinite: Boolean,
     onOpen: (Long) -> Unit,
     upscaledIds: Set<Long>,
+    drag: HomeDragState,
+    onVisible: (AnimeCard) -> Unit = {},
 ) {
-    if (items.isEmpty()) return
     item(key = section.name) {
-        AnimeRow(title = section.label, items = items, onOpen = onOpen, upscaledIds = upscaledIds)
+        HomeCategoryRow(section.label, items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
         Spacer(Modifier.height(38.dp))
     }
 }

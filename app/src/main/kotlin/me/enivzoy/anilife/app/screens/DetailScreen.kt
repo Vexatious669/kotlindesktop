@@ -114,9 +114,10 @@ fun DetailScreen(
     id: Long,
     onBack: () -> Unit,
     onOpen: (Long) -> Unit,
-    onWatch: (AnimeDetail, Double?) -> Unit,
+    onWatch: (AnimeDetail, Double?, Boolean) -> Unit,
     queueManager: me.enivzoy.anilife.app.data.DownloadQueueManager? = null,
     settings: AppSettings? = null,
+    currentServerPriority: () -> List<me.enivzoy.anilife.app.data.ServerPreference> = { settings?.serverPriority.orEmpty() },
 ) {
     var attempt by remember(id) { mutableIntStateOf(0) }
     var state by remember(id) { mutableStateOf<LoadState<AnimeDetail>>(LoadState.Loading) }
@@ -154,7 +155,9 @@ fun DetailScreen(
                     detail = current.value,
                     providers = providers,
                     onOpen = onOpen,
-                    onWatch = { episode -> onWatch(current.value, episode) },
+                    onWatch = { episode ->
+                        onWatch(current.value, episode, settings?.expServerSelectionAvailability == true)
+                    },
                     inLibrary = if (aniListUser != null) {
                         aniListEntries.any { it.anime.id == current.value.id }
                     } else {
@@ -295,7 +298,7 @@ fun DetailScreen(
                                     dub,
                                     refresh = exclusions.urls.isNotEmpty(),
                                 )
-                                me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions)
+                                me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions, currentServerPriority())
                             }
                             queueManager.enqueue(
                                 title = d.title,

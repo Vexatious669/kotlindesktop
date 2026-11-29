@@ -97,8 +97,9 @@ class ThemeCssTest {
     }
 
     @Test
-    fun theSettingsWindowSharesTheAppPalette() {
+    fun settingsAndDownloadsReuseTheSharedAppPalette() {
         assertTrue(ThemeCss.tokens.none { it.name.startsWith("settings-") })
+        assertTrue(ThemeCss.tokens.none { it.name.startsWith("download-") })
     }
 
     @Test

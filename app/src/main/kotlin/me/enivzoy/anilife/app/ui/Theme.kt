@@ -75,7 +75,7 @@ object AniLifeColors {
     val SidebarIconsJoined get() = appearance.sidebarIconsJoined
     val CheckboxColor get() = themed("checkbox", appearance.checkboxColor, 0xFF87D66A)
     val CheckboxTickColor get() = themed("checkbox-tick", appearance.checkboxTickColor, 0xFF0A0F0A)
-    val DownloadProgress get() = themed("download-progress", appearance.downloadProgressColor, 0xFF87D66A)
+    val DownloadProgress get() = Primary
     val Ring get() = Primary
     val Score get() = token("score", 0xFF87D66A)
     val Success get() = token("success", 0xFF57F287)
@@ -91,13 +91,13 @@ object AniLifeColors {
     val Shadow get() = token("shadow", 0x4D000000)
     val SeekBarTop get() = token("seekbar-top", 0xFF333333)
     val SeekBarBottom get() = token("seekbar-bottom", 0xFF111111)
-    val DownloadSurface get() = token("download-surface", 0xFF1E2024)
-    val DownloadSurfaceRaised get() = token("download-surface-raised", 0xFF25272C)
-    val DownloadOutline get() = token("download-outline", 0xFF3A3D43)
-    val DownloadText get() = token("download-text", 0xFFE8E9EC)
-    val DownloadMuted get() = token("download-muted", 0xFFA2A5AC)
-    val DownloadAccent get() = token("download-accent", 0xFFFF8FC9)
-    val DownloadAccentForeground get() = token("download-accent-foreground", 0xFF291522)
+    val DownloadSurface get() = Card
+    val DownloadSurfaceRaised get() = CardHover
+    val DownloadOutline get() = Border
+    val DownloadText get() = Foreground
+    val DownloadMuted get() = MutedForeground
+    val DownloadAccent get() = Primary
+    val DownloadAccentForeground get() = PrimaryForeground
     // The settings window shares the app's palette, so it recolours with everything else.
     val SettingsBackground get() = Background
     val SettingsPanel get() = Card

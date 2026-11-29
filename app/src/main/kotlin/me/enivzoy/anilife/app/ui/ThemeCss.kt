@@ -53,16 +53,8 @@ object ThemeCss {
         Token("shadow", "Soft shadow", "#0000004D"),
         Token("checkbox", "Checkboxes", "#87D66A"),
         Token("checkbox-tick", "Checkbox tick", "#0A0F0A"),
-        Token("download-progress", "Download progress", "#87D66A"),
         Token("seekbar-top", "Seek bar top", "#333333"),
         Token("seekbar-bottom", "Seek bar bottom", "#111111"),
-        Token("download-surface", "Downloads surface", "#1E2024"),
-        Token("download-surface-raised", "Downloads raised", "#25272C"),
-        Token("download-outline", "Downloads outline", "#3A3D43"),
-        Token("download-text", "Downloads text", "#E8E9EC"),
-        Token("download-muted", "Downloads muted text", "#A2A5AC"),
-        Token("download-accent", "Downloads accent", "#FF8FC9"),
-        Token("download-accent-foreground", "Downloads accent text", "#291522"),
     )
 
     @kotlinx.serialization.Serializable

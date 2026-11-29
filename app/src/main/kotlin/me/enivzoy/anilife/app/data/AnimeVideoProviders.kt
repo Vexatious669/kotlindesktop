@@ -80,6 +80,7 @@ private fun resolutionOf(quality: String?): Int =
 /** Miruro's public catalog API, following the same AniList-id → episode → provider flow as AniLife. */
 class AnimeVideoProviders(
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(),
+    private val onSourcesDiscovered: (List<AnimeVideoSource>) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
@@ -210,7 +211,7 @@ class AnimeVideoProviders(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println("Miruro source lookup failed: ${failure.message}")
+            ProviderLog.warn("Miruro lookup failed episode=$episode dub=$dub", failure)
             emptyList()
         }
         val extra = try {
@@ -223,12 +224,16 @@ class AnimeVideoProviders(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println("WASM provider lookup failed: ${failure.message}")
+            ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
             emptyList()
         }
         val combined = mergeVideoSources(result.filter { it.audio == if (dub) "Dub" else "Sub" } + extra)
+        onSourcesDiscovered(combined)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
+        ProviderLog.info("Lookup completed episode=$episode dub=$dub miruro=${result.size} wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
+        ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
+        if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
         if (combined.isNotEmpty()) {
             if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
                 val now = System.currentTimeMillis()

@@ -71,9 +71,20 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
         if (episodes.isEmpty()) return@synchronized
         val updated = mutableEntries.value.associateBy(::entryKey).toMutableMap()
         episodes.forEach { updated[entryKey(it)] = it }
-        val sorted = updated.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode }))
-        writeEntries(sorted)
-        mutableEntries.value = sorted
+        writeIfChanged(updated.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode })))
+    }
+
+    fun addMissing(episodes: List<LocalEpisode>) = synchronized(lock) {
+        val updated = mutableEntries.value.associateBy(::entryKey).toMutableMap()
+        episodes.forEach { updated.putIfAbsent(entryKey(it), it) }
+        writeIfChanged(updated.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode })))
+    }
+
+    private fun writeIfChanged(updated: List<LocalEpisode>) {
+        if (updated != mutableEntries.value) {
+            writeEntries(updated)
+            mutableEntries.value = updated
+        }
     }
 
     fun setTitleLanguage(language: String) = synchronized(lock) {
@@ -197,6 +208,48 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
 }
 
 internal fun entryKey(entry: LocalEpisode): String = "${entry.anime.id}|${entry.episode}|${entry.audio}"
+
+object LocalDownloadDiscovery {
+    private val videoExtensions = setOf(".ts", ".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov")
+
+    fun scan(root: Path): List<LocalEpisode> {
+        if (!Files.isDirectory(root)) return emptyList()
+        val seriesDirectories = Files.list(root).use { paths ->
+            paths.filter(Files::isDirectory).sorted().toList()
+        }
+        return seriesDirectories.flatMap { directory ->
+            val infoPath = directory.resolve("Resources").resolve("info.json")
+            if (!Files.isRegularFile(infoPath)) return@flatMap emptyList()
+            val info = Json.parseToJsonElement(Files.readString(infoPath)).jsonObject
+            val id = info["animeId"]?.jsonPrimitive?.content?.toLongOrNull() ?: return@flatMap emptyList()
+            val title = info["title"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank) ?: return@flatMap emptyList()
+            val anime = AnimeCard(
+                id = id,
+                title = title,
+                cover = info["coverUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
+                banner = info["bannerUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
+            )
+            val audio = info["audio"]?.jsonPrimitive?.content?.takeIf { it == "dub" } ?: "sub"
+            val metadataFileName = info["fileName"]?.jsonPrimitive?.content
+            val metadataEpisodeTitle = info["episodeTitle"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)
+            Files.list(directory).use { paths ->
+                paths.filter { path ->
+                    Files.isRegularFile(path) && path.fileName.toString().substringAfterLast('.', "").let { ".$it".lowercase() in videoExtensions }
+                }.sorted().toList().mapNotNull { path ->
+                    val episode = MediaAutoDetector.episodeNumber(path.fileName.toString()) ?: return@mapNotNull null
+                    LocalEpisode(
+                        anime = anime,
+                        episode = episode,
+                        audio = audio,
+                        path = path.toAbsolutePath().normalize(),
+                        bytes = Files.size(path),
+                        episodeTitle = metadataEpisodeTitle.takeIf { path.fileName.toString() == metadataFileName },
+                    )
+                }
+            }
+        }
+    }
+}
 
 object MediaAutoDetector {
     private val videoExtensions = setOf(".ts", ".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov")
@@ -746,14 +799,14 @@ object DirectMediaDownloader {
         val infoJson = buildString {
             append("{\n")
             append("  \"animeId\": $stableId,\n")
-            append("  \"title\": \"${animeTitle.trim().replace("\"", "\\\\\"")}\",\n")
+            append("  \"title\": ${JsonPrimitive(animeTitle.trim())},\n")
             append("  \"episode\": $episode,\n")
-            append("  \"episodeTitle\": \"${(episodeTitle ?: "").replace("\"", "\\\\\"")}\",\n")
-            append("  \"audio\": \"${if (audio == "dub") "dub" else "sub"}\",\n")
-            append("  \"fileName\": \"${destination.name}\",\n")
+            append("  \"episodeTitle\": ${JsonPrimitive(episodeTitle ?: "")},\n")
+            append("  \"audio\": ${JsonPrimitive(if (audio == "dub") "dub" else "sub")},\n")
+            append("  \"fileName\": ${JsonPrimitive(destination.name)},\n")
             append("  \"bytes\": ${Files.size(destination.toPath())},\n")
-            append("  \"coverUrl\": \"${anime?.cover ?: ""}\",\n")
-            append("  \"bannerUrl\": \"${anime?.banner ?: ""}\"\n")
+            append("  \"coverUrl\": ${JsonPrimitive(anime?.cover ?: "")},\n")
+            append("  \"bannerUrl\": ${JsonPrimitive(anime?.banner ?: "")}\n")
             append("}\n")
         }
         File(resourcesDir, "info.json").writeText(infoJson)

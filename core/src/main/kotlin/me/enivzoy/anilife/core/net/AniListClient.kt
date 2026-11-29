@@ -4,6 +4,8 @@ import me.enivzoy.anilife.core.model.AiringEntry
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.Home
+import me.enivzoy.anilife.core.model.HomeCategory
+import me.enivzoy.anilife.core.model.HomeRowPage
 import me.enivzoy.anilife.core.model.NextAiring
 import me.enivzoy.anilife.core.model.SearchPage
 import me.enivzoy.anilife.core.model.plainDescription
@@ -134,6 +136,88 @@ class AniListClient(
      
 
 
+
+    suspend fun homeCategory(
+        category: HomeCategory,
+        page: Int,
+        airedBefore: Long,
+        showAdult: Boolean = false,
+        season: String = seasonOf(),
+        year: Int = seasonYearOf(),
+        seedId: Long? = null,
+    ): HomeRowPage {
+        require(page > 0) { "Page must be positive" }
+        if (category == HomeCategory.RECOMMENDED) {
+            requireNotNull(seedId) { "A recommendation seed is required" }
+            val query = """
+                query (${'$'}id: Int, ${'$'}page: Int) {
+                  Media(id: ${'$'}id, type: ANIME) {
+                    recommendations(page: ${'$'}page, perPage: 50, sort: RATING_DESC) {
+                      pageInfo { hasNextPage }
+                      nodes { mediaRecommendation { type $CARD_FIELDS } }
+                    }
+                  }
+                }
+            """.trimIndent()
+            val data = execute(query, buildJsonObject { put("id", seedId); put("page", page) }, maxAgeSeconds = 600)
+            val result = ((data["Media"] as? JsonObject)?.get("recommendations") as? JsonObject)
+                ?: throw AniListException("Missing recommendations page")
+            val nodes = result["nodes"].asArray() ?: throw AniListException("Missing recommendations")
+            val cards = nodes.mapNotNull { item ->
+                val media = (item as? JsonObject)?.get("mediaRecommendation") as? JsonObject ?: return@mapNotNull null
+                if (media.string("type") != "ANIME") return@mapNotNull null
+                parseCard(media, titleLanguage)
+            }.filter { if (showAdult) it.isAdult else !it.isAdult }.distinctBy { it.id }
+            val hasMore = ((result["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull
+                ?: throw AniListException("Missing recommendations page information")
+            return HomeRowPage(cards, hasMore)
+        }
+        val adult = if (showAdult) "true" else "false"
+        val fields = when (category) {
+            HomeCategory.NEWEST -> "airingSchedules(airingAt_lesser: ${'$'}airedBefore, sort: TIME_DESC) { media { $CARD_FIELDS } }"
+            else -> {
+                val filter = when (category) {
+                    HomeCategory.TRENDING -> "sort: TRENDING_DESC"
+                    HomeCategory.SEASONAL -> "season: ${'$'}season, seasonYear: ${'$'}year, sort: POPULARITY_DESC"
+                    HomeCategory.POPULAR -> "sort: POPULARITY_DESC"
+                    HomeCategory.TOP_RATED -> "sort: SCORE_DESC"
+                    HomeCategory.MOVIES -> "format: MOVIE, sort: POPULARITY_DESC"
+                    HomeCategory.UPCOMING -> "status: NOT_YET_RELEASED, sort: POPULARITY_DESC"
+                    HomeCategory.NEWEST, HomeCategory.RECOMMENDED -> error("Handled above")
+                }
+                "media(type: ANIME, isAdult: $adult, $filter) { $CARD_FIELDS }"
+            }
+        }
+        val extraVariables = when (category) {
+            HomeCategory.NEWEST -> ", ${'$'}airedBefore: Int"
+            HomeCategory.SEASONAL -> ", ${'$'}season: MediaSeason, ${'$'}year: Int"
+            else -> ""
+        }
+        val query = """
+            query (${'$'}page: Int$extraVariables) {
+              Page(page: ${'$'}page, perPage: 50) { pageInfo { hasNextPage } $fields }
+            }
+        """.trimIndent()
+        val data = execute(query, buildJsonObject {
+            put("page", page)
+            if (category == HomeCategory.NEWEST) put("airedBefore", airedBefore)
+            if (category == HomeCategory.SEASONAL) {
+                put("season", season)
+                put("year", year)
+            }
+        }, maxAgeSeconds = 600)
+        val result = data["Page"] as? JsonObject ?: throw AniListException("Missing homepage category page")
+        val values = result[if (category == HomeCategory.NEWEST) "airingSchedules" else "media"].asArray()
+            ?: throw AniListException("Missing homepage category results")
+        val cards = values.mapNotNull { item ->
+            val entry = item as? JsonObject ?: return@mapNotNull null
+            val media = if (category == HomeCategory.NEWEST) entry["media"] as? JsonObject else entry
+            media?.let { parseCard(it, titleLanguage) }
+        }.filter { if (showAdult) it.isAdult else !it.isAdult }.distinctBy { it.id }
+        val hasMore = ((result["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull
+            ?: throw AniListException("Missing homepage category page information")
+        return HomeRowPage(cards, hasMore)
+    }
 
     suspend fun search(
         query: String,

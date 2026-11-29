@@ -12,13 +12,23 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 ## What it does
 
 - Browses and searches AniList, with a weekly airing schedule and a library of what you are watching.
-- Finds streams through the Miruro catalog API and through seven bundled WebAssembly provider modules: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay and rift. The modules run in wasmtime.
+- Finds streams through the built-in Kotlin Miruro catalog integration and nine bundled WebAssembly modules: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko. The modules run in wasmtime when they initialize successfully; the Providers page reports initialization failures.
 - Plays video with libmpv, with subtitle tracks, subtitle delay, speed control and keyboard shortcuts.
 - Skips intros, outros and recaps using AniSkip data when it exists for an episode.
 - Syncs your list with MyAnimeList.
 - Shows what you are watching in Discord, if the Discord desktop client is running.
 - Queues episode downloads, plays local files, and posts a notification when a new episode of a show in your library has aired.
 - Has a command palette for jumping between screens.
+
+Homepage rows show up to three pages of 21 titles where available. Click an arrow to move a screenful, or hold it to scroll smoothly. In **Settings > App > Experimental**, enable **Infinite homepage rows** to load more as you scroll instead of using numbered pages. Local and recommendation rows can have fewer items; online results depend on AniList availability.
+
+Drag the handle beside a homepage row title onto another row to save a new order. A translucent copy follows the pointer, and a line marks the insertion point. Hold near the top or bottom to scroll while dragging. **Arrange Home** also lets you reorder or hide rows.
+
+In **Settings > Servers**, drag server handles (or use the arrow buttons) to change their order, and click a server to enable or disable it. Hold a dragged handle near the top or bottom of the settings panel to scroll the list. The first three active servers are primary, secondary and tertiary; the remaining active servers follow. Disabled servers are excluded from playback and downloads, including manual choices. Already playing streams and local playback are not interrupted. The app discovers server names from sample episodes and adds more as episodes are resolved, retaining the list and choices across restarts. Providers do not expose a complete catalogue, so the list may not include every server. A server that becomes unavailable is skipped, but playback does not automatically retry after a stream fails.
+
+The Providers page checks whether imported modules initialize and displays the result; initialization alone does not guarantee that a site or stream is working. Bundled modules and imports without WASI HTTP use fuel, memory and execution-time limits. Imported modules requiring WASI HTTP use a compatibility mode without those limits, and their WASI HTTP requests can access arbitrary hosts, including local network services. A faulty or malicious provider can hang the app or exhaust memory. Only import providers you trust. No filesystem directories or process execution capabilities are directly granted to these modules, but network services they contact could themselves access files or run commands. Other provider HTTP requests remain restricted to declared hosts. Calls are serialized to keep provider callbacks isolated, so concurrent lookups may wait for one another.
+
+Diagnostic logging is off by default. To troubleshoot, enable **Settings > App > Experimental > Diagnostic logging**, then reproduce the issue. App, updater, provider and server logs are in `%USERPROFILE%\AppData\Roaming\AniLife\logs`; Discord diagnostics are in `%LOCALAPPDATA%\AniLife\discord-presence.log`. Logs may include private information; redaction is best-effort, so review them before sharing. Turning logging off stops new diagnostic entries but does not delete existing files. Update status markers and JVM crash dumps may still be created independently.
 
 ## Install
 

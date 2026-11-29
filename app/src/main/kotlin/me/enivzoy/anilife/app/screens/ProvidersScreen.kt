@@ -49,7 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import me.enivzoy.anilife.app.data.ImportedWasmProvider
+import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.data.ProviderInfo
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -71,7 +71,7 @@ fun ProvidersScreen(
     modifier: Modifier = Modifier,
 ) {
     var bundled by remember { mutableStateOf<List<ProviderInfo>>(emptyList()) }
-    var imported by remember { mutableStateOf<List<ImportedWasmProvider>>(emptyList()) }
+    var imported by remember { mutableStateOf<List<ImportedProviderStatus>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -82,7 +82,7 @@ fun ProvidersScreen(
             error = null
             try {
                 bundled = catalog.bundled()
-                imported = catalog.imported()
+                imported = catalog.importedWithStatus()
             } catch (failure: Exception) {
                 error = failure.message ?: "Couldn't read the providers."
             } finally {
@@ -170,17 +170,18 @@ fun ProvidersScreen(
         if (!loading) {
             ProviderGroup(
                 title = "Bundled",
-                note = "These ship with AniLife and are always available.",
+                note = "Built-in catalog integration and bundled WebAssembly modules. Availability depends on initialization and the source.",
                 rows = bundled.map { info -> ProviderRowData(info.name, info.source, null) },
             )
 
             ProviderGroup(
                 title = "Added",
-                note = "Provider modules dropped in from disk.",
-                rows = imported.map { module ->
+                note = "Initialization does not guarantee streams work. Imported WASI HTTP providers run without execution limits or network host restrictions; only import providers you trust.",
+                rows = imported.map { status ->
+                    val module = status.module
                     ProviderRowData(
                         name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB",
+                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; enable diagnostic logging and restart for details",
                         onRemove = {
                             scope.launch {
                                 runCatching { catalog.remove(module) }
@@ -226,8 +227,8 @@ fun ProvidersScreen(
             }
 
             Text(
-                "Providers are sandboxed WebAssembly modules. They run with no access to your files " +
-                    "beyond the video they fetch.",
+                "Bundled and imported WebAssembly providers are sandboxed. Miruro is a built-in catalog integration. " +
+                    "JSON imports contain an encoded WebAssembly module.",
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,

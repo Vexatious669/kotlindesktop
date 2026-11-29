@@ -109,6 +109,7 @@ private val playbackBufferSize: String = "auto",
     /** Series metadata needed for Rich Presence; playback state is supplied by this engine. */
     private var presenceInfo: DiscordPlaybackInfo? = null,
     private val onPresence: (Presence?) -> Unit = {},
+    private val onSourceFailure: (String, String) -> Unit = { _, _ -> },
 ) : AutoCloseable {
 
     var positionSeconds by mutableStateOf(0.0)
@@ -225,6 +226,7 @@ private val playbackBufferSize: String = "auto",
                 ?: failure::class.simpleName
                 ?: "Playback failed"
             val code = (failure as? MpvError)?.code
+            onSourceFailure(sourceUrl, "engine=${failure.javaClass.simpleName} code=$code")
             transition("error", listOfNotNull(code?.let { "code=$it" }, error).joinToString(" ").ifBlank { "playback failed" })
             logger.error(failure) { "mpv playback failed code=$code" }
             isLoading = false
@@ -299,6 +301,7 @@ private val playbackBufferSize: String = "auto",
                     hasEnded = true
                     transition("idle")
                 } else if (event.reason == EndReason.ERROR) {
+                    onSourceFailure(sourceUrl, "mpv end-file error code=${event.code}")
                     if (rollBackAfterFailedSwitch()) {
                         isLoading = true
                     } else {

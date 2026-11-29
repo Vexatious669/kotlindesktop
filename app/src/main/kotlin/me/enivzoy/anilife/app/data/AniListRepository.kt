@@ -80,6 +80,9 @@ class AniListRepository(
     suspend fun search(query: String, genre: String? = null, page: Int = 1): SearchPage =
         client.search(query = query, genre = genre, page = page, showAdult = onlyAdult)
 
+    suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null) =
+        client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
+
     suspend fun detail(id: Long): AnimeDetail = client.detail(id)
 
     suspend fun schedule(): List<me.enivzoy.anilife.core.model.AiringEntry> =
@@ -93,6 +96,12 @@ class AniListRepository(
         client.schedule(days = 1, since = System.currentTimeMillis() / 1000 - hours * 3600L)
 
     suspend fun random(): AnimeCard? = client.random(showAdult = onlyAdult)
+
+    suspend fun discoverDownloadedMedia(root: java.nio.file.Path): Int = withContext(Dispatchers.IO) {
+        val discovered = LocalDownloadDiscovery.scan(root)
+        downloads.addMissing(discovered)
+        discovered.size
+    }
 
     suspend fun detectLocalMedia(root: java.nio.file.Path, audio: String, onProgress: (String, String) -> Unit = { _, _ -> }): AutoDetectResult {
         val result = MediaAutoDetector.scan(root, audio, { query -> search(query).results }, onProgress)

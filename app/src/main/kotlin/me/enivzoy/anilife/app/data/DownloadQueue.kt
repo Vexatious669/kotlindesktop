@@ -156,8 +156,8 @@ class DownloadQueueManager(
         val resolve = job.resolve
         var exclusions = DownloadSourceExclusions()
         var source = resolve?.invoke(exclusions)
-        if (source == null && job.url.isBlank()) {
-            error("No downloadable video source was found for this episode.")
+        if (source == null && (resolve != null || job.url.isBlank())) {
+            error("No enabled downloadable video source was found for this episode. Check Settings > Servers.")
         }
         var attempt = 0
         while (true) {
@@ -196,6 +196,7 @@ class DownloadQueueManager(
             } catch (failure: Throwable) {
                 val sourceFailure = failure.sourceException()
                 val retryable = sourceFailure?.reason?.retryWithFreshSource == true
+                if (source != null) ServerLog.warn("Download failed ${ServerLog.label(source)} attempt=$attempt reason=${sourceFailure?.reason ?: failure.javaClass.simpleName} http=${sourceFailure?.status ?: "n/a"} retryable=$retryable")
                 if (resolve == null || attempt >= MAX_SOURCE_ATTEMPTS || !retryable) throw failure
                 if (sourceFailure?.reason == SourceFailure.RateLimited) {
                     sourceFailure.retryAfterMillis?.takeIf { it > 0L }?.let { waitMillis ->

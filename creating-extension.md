@@ -2,7 +2,7 @@
 
 Providers in AniLife are sandboxed WebAssembly (`.wasm`) modules, one per anime site. AniLife sends a show's IDs, titles, episode number, and sub/dub preference; your module queries the site and returns playable stream links.
 
-Because modules run in a Wasmtime Component Model sandbox, they have no direct filesystem or socket access. Everything goes through a small host interface: allowlisted HTTP requests, stderr logging, and an in-memory cache.
+Modules are not granted filesystem directories or process execution capabilities. The provider host interface offers allowlisted HTTP requests, logging, and an in-memory cache. Imported modules that require WASI HTTP use a less-restricted compatibility mode: WASI HTTP can contact arbitrary hosts, including local services, and execution-time, fuel and memory limits do not apply. This can indirectly affect local files through other services; only import trusted modules.
 
 ## How imported providers are loaded
 

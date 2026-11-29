@@ -66,6 +66,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -150,6 +152,7 @@ import javax.swing.filechooser.FileNameExtensionFilter
 internal fun SettingsScreen(
     settings: AppSettings,
     repository: AniListRepository,
+    videoProviders: me.enivzoy.anilife.app.data.AnimeVideoProviders,
     discordState: DiscordPresenceState,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onDiscordConnect: () -> Unit,
@@ -219,7 +222,15 @@ internal fun SettingsScreen(
                         },
                     )
                     val settingsScrollState = rememberScrollState()
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                    val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
+                        onSettingsChange { current ->
+                            val rows = moveServerPriority(current.serverPriority, source, target)
+                            if (rows === current.serverPriority) current else current.copy(serverPriority = rows)
+                        }
+                    }
+                    Box(Modifier.weight(1f).fillMaxWidth().then(
+                        if (page == SettingsPage.Servers && query.isBlank()) Modifier.serverPriorityDragInput(serverDrag) else Modifier,
+                    )) {
                         Column(
                             Modifier.fillMaxSize()
                                 .padding(start = 4.dp, end = 8.dp)
@@ -253,7 +264,7 @@ internal fun SettingsScreen(
                                         autoDetectRunning = autoDetectRunning,
                                         autoDetectStatus = autoDetectStatus,
                                     )
-                                    SettingsPage.Servers -> ServerSettings()
+                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, serverDrag, onSettingsChange)
                                     SettingsPage.Accounts -> AccountSettings(
                                         settings = settings,
                                         discordState = discordState,
@@ -332,6 +343,7 @@ private data class SettingSearchEntry(
 private val settingSearchEntries = listOf(
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
+    SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
     SettingSearchEntry("Autoplay next episode", SettingsPage.Player, "next episode countdown autoplay"),
     SettingSearchEntry("Skip button", SettingsPage.Player, "opening ending intro outro forward"),
     SettingSearchEntry("Skip button length", SettingsPage.Player, "seconds duration skip"),
@@ -538,6 +550,12 @@ private fun PlayerSettings(
         "Start unfinished episodes from the saved position.",
     ) {
         SettingsSwitch(settings.resumePlayback) { enabled -> onSettingsChange { it.copy(resumePlayback = enabled) } }
+    }
+    SettingsRow(
+        "Start playback in fullscreen",
+        "Open the player fullscreen; turn off to keep the app window and its border.",
+    ) {
+        SettingsSwitch(settings.fullscreenOnPlayback) { enabled -> onSettingsChange { it.copy(fullscreenOnPlayback = enabled) } }
     }
     SettingsRow(
         "Autoplay next episode",
@@ -1495,11 +1513,81 @@ private fun AutoDetectRow(
 }
 
 @Composable
-private fun ServerSettings() {
-    SettingsNote(
-        "The video providers AniLife plays through are listed on the Providers screen in the sidebar. " +
-            "Extra provider modules can be added there.",
-    )
+private fun ServerSettings(
+    settings: AppSettings,
+    providers: me.enivzoy.anilife.app.data.AnimeVideoProviders,
+    dragState: ServerPriorityDragState,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var discovering by remember { mutableStateOf(false) }
+    var discoveryMessage by remember { mutableStateOf<String?>(null) }
+    fun discover() {
+        if (discovering) return
+        discovering = true
+        discoveryMessage = null
+        scope.launch {
+            try {
+                val samples = listOf(Triple(20L, 20L, "Naruto"), Triple(21L, 21L, "One Piece"), Triple(1535L, 1535L, "Death Note"))
+                var found = 0
+                for ((id, mal, title) in samples) {
+                    for (dub in listOf(false, true)) {
+                        found += providers.sources(id, mal, listOf(title), 1.0, dub).size
+                    }
+                }
+                discoveryMessage = if (found == 0) "No servers were found. Check your connection and try again, or open an episode to discover its servers." else "Discovery complete. More servers may appear as you open episodes."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                discoveryMessage = "Server discovery failed: ${failure.message ?: "unknown error"}"
+            } finally {
+                discovering = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) { if (settings.serverPriority.isEmpty()) discover() }
+    SettingsSection("Server Priority") {
+        SettingsNote("Drag the handle to set the order; hold near the top or bottom to scroll. The first three active servers are primary, secondary and tertiary; other active servers follow. Click a server to enable or disable it for playback and downloads.")
+        SettingsNote("Servers depend on the episode. Discovery samples a few shows and adds other servers as you open episodes; the list cannot guarantee every server. Disabling a server does not stop a stream already playing.")
+        SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
+        discoveryMessage?.let { SettingsNote(it) }
+        Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp))
+            .background(AniLifeColors.Card).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(12.dp)).padding(8.dp)) {
+            if (settings.serverPriority.isEmpty()) SettingsNote(if (discovering) "Discovering available servers..." else "No servers discovered yet.")
+            settings.serverPriority.forEach { item ->
+                key(item.provider, item.server) {
+                    val activeIndex = settings.serverPriority.filter { it.enabled }.indexOf(item)
+                    val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
+                    val serverKey = ServerKey(item.provider, item.server)
+                    fun move(direction: Int) {
+                        onSettingsChange { current ->
+                            val rows = current.serverPriority.toMutableList()
+                            val from = rows.indexOfFirst { it.provider == item.provider && it.server == item.server }
+                            val to = from + direction
+                            if (from >= 0 && to in rows.indices) {
+                                rows.add(to, rows.removeAt(from))
+                                current.copy(serverPriority = rows)
+                            } else current
+                        }
+                    }
+                    Row(serverPriorityRowModifier(dragState, serverKey).fillMaxWidth().height(54.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("☰", color = AniLifeColors.MutedForeground, modifier = Modifier.serverPriorityHandle(dragState, serverKey).padding(8.dp))
+                        Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
+                            .background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Background)
+                            .border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
+                            .clickable { onSettingsChange { current -> current.copy(serverPriority = current.serverPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = !it.enabled) else it }) } }
+                            .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${item.provider} / ${item.server}", color = if (item.enabled) AniLifeColors.Foreground else AniLifeColors.MutedForeground, fontSize = 12.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(rank, color = if (item.enabled) AniLifeColors.Primary else AniLifeColors.MutedForeground, fontSize = 12.sp)
+                        }
+                        SettingsButton("↑") { move(-1) }
+                        SettingsButton("↓") { move(1) }
+                    }
+                }
+            }
+        }
+        SettingsNote("Playback does not automatically retry another server if the selected stream fails to play. Providers and modules can be managed on the Providers screen.")
+    }
 }
 
 @Composable
@@ -2141,6 +2229,11 @@ private fun AppSettingsPage(
             checked = settings.expPagination,
         ) { enabled -> onSettingsChange { it.copy(expPagination = enabled) } }
         ExperimentalRow(
+            title = "Infinite homepage rows",
+            description = "Replace numbered homepage pages with continuous rows that load more titles as you scroll.",
+            checked = settings.expInfiniteHome,
+        ) { enabled -> onSettingsChange { it.copy(expInfiniteHome = enabled) } }
+        ExperimentalRow(
             title = "Screen fade transitions",
             description = "Animate screen changes. Turn off for instant cuts and less GPU work.",
             checked = settings.expFadeTransitions,
@@ -2155,6 +2248,16 @@ private fun AppSettingsPage(
             description = "Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.",
             checked = settings.expMpvBuffering,
         ) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
+        ExperimentalRow(
+            title = "Diagnostic logging",
+            description = "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created.",
+            checked = settings.expDiagnosticLogging,
+        ) { enabled -> onSettingsChange { it.copy(expDiagnosticLogging = enabled) } }
+        ExperimentalRow(
+            title = "Server Selection Availability",
+            description = "When enabled, selecting an episode opens the server list. When off, it plays immediately using the best available server.",
+            checked = settings.expServerSelectionAvailability,
+        ) { enabled -> onSettingsChange { it.copy(expServerSelectionAvailability = enabled) } }
         ExperimentalRow(
             title = "Smart downloads",
             description = "Queue the next episode at the halfway point and remove the episodes you have moved past.",

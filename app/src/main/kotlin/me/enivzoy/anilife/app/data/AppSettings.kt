@@ -61,10 +61,12 @@ data class SubtitleAppearance(
 
 data class AppSettings(
     val audio: String = "sub",
+    val serverPriority: List<ServerPreference> = emptyList(),
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
     val resumePlayback: Boolean = true,
+    val fullscreenOnPlayback: Boolean = true,
     val playbackBufferSize: String = "auto",
     val gpuAcceleration: String = "auto",
     val contentScale: String = "fit",
@@ -126,9 +128,12 @@ data class AppSettings(
     val expImageCaching: Boolean = true,
     val expAsyncFetching: Boolean = false,
     val expPagination: Boolean = false,
+    val expInfiniteHome: Boolean = false,
     val expFadeTransitions: Boolean = true,
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
+    val expDiagnosticLogging: Boolean = false,
+    val expServerSelectionAvailability: Boolean = false,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -169,6 +174,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.inputStream().use(properties::load)
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
+            serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
+                ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
+            }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
             autoplayNextEpisode = properties.getProperty("autoplayNextEpisode", "true").toBooleanStrictOrNull() ?: true,
@@ -176,6 +184,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 .toIntOrNull()?.coerceIn(1, 100) ?: 80,
             syncSavedToAccount = properties.getProperty("syncSavedToAccount", "true").toBooleanStrictOrNull() ?: true,
             resumePlayback = properties.getProperty("resumePlayback", "true").toBooleanStrictOrNull() ?: true,
+            fullscreenOnPlayback = properties.getProperty("fullscreenOnPlayback", "true").toBooleanStrictOrNull() ?: true,
             playbackBufferSize = properties.getProperty("playbackBufferSize", "auto"),
             gpuAcceleration = properties.getProperty("gpuAcceleration")
                 ?: if (properties.getProperty("hardwareDecoding") == "false") "off" else "auto",
@@ -235,9 +244,12 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expImageCaching = properties.getProperty("expImageCaching", "true").toBooleanStrictOrNull() ?: true,
             expAsyncFetching = properties.getProperty("expAsyncFetching", "false").toBooleanStrictOrNull() ?: false,
             expPagination = properties.getProperty("expPagination", "false").toBooleanStrictOrNull() ?: false,
+            expInfiniteHome = properties.getProperty("expInfiniteHome", "false").toBooleanStrictOrNull() ?: false,
             expFadeTransitions = properties.getProperty("expFadeTransitions", "true").toBooleanStrictOrNull() ?: true,
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
+            expDiagnosticLogging = properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull() ?: false,
+            expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -253,12 +265,19 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.parentFile?.mkdirs()
         val properties = Properties().apply {
             setProperty("audio", settings.audio)
+            setProperty("serverPriorityCount", settings.serverPriority.size.toString())
+            settings.serverPriority.forEachIndexed { index, preference ->
+                setProperty("serverPriority${index + 1}Provider", preference.provider)
+                setProperty("serverPriority${index + 1}Server", preference.server)
+                setProperty("serverPriority${index + 1}Enabled", preference.enabled.toString())
+            }
             setProperty("subtitleLanguage", settings.subtitleLanguage)
             setProperty("subtitlesByDefault", settings.subtitlesByDefault.toString())
             setProperty("autoplayNextEpisode", settings.autoplayNextEpisode.toString())
             setProperty("aniListSubmitPercent", settings.aniListSubmitPercent.toString())
             setProperty("syncSavedToAccount", settings.syncSavedToAccount.toString())
             setProperty("resumePlayback", settings.resumePlayback.toString())
+            setProperty("fullscreenOnPlayback", settings.fullscreenOnPlayback.toString())
             setProperty("playbackBufferSize", settings.playbackBufferSize)
             setProperty("gpuAcceleration", settings.gpuAcceleration)
             setProperty("contentScale", settings.contentScale)
@@ -317,9 +336,12 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expImageCaching", settings.expImageCaching.toString())
             setProperty("expAsyncFetching", settings.expAsyncFetching.toString())
             setProperty("expPagination", settings.expPagination.toString())
+            setProperty("expInfiniteHome", settings.expInfiniteHome.toString())
             setProperty("expFadeTransitions", settings.expFadeTransitions.toString())
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
+            setProperty("expDiagnosticLogging", settings.expDiagnosticLogging.toString())
+            setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())

@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,11 +73,14 @@ fun AnimeWatchScreen(
     repository: AniListRepository,
     providers: AnimeVideoProviders,
     initialEpisode: Double? = null,
+    serverSelectionEnabled: Boolean = false,
+    serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
     onBack: () -> Unit,
     onPlay: (String, String, Map<String, String>, List<AnimeVideoSource>, Double, String?, List<Double>, Map<Double, String>, Map<Double, String>) -> Unit,
 ) {
     val anilistId = detail.id
     val title = detail.title
+    val currentServerPriority by rememberUpdatedState(serverPriority)
     val aniListEntries by AniListSync.entries.collectAsState()
     val continueEntries by ContinueStoreInstance.entries.collectAsState()
     val watchedEpisodes = aniListEntries.firstOrNull { it.anime.id == anilistId }?.progress ?: 0
@@ -88,7 +92,9 @@ fun AnimeWatchScreen(
     var selectedEpisode by remember(anilistId) { mutableStateOf(initialEpisode) }
     var sources by remember(anilistId) { mutableStateOf<List<AnimeVideoSource>>(emptyList()) }
     var resolveAttempt by remember(anilistId) { mutableStateOf(0) }
-    var playWhenResolved by remember(anilistId) { mutableStateOf<Double?>(null) }
+    var playWhenResolved by remember(anilistId, initialEpisode, serverSelectionEnabled) {
+        mutableStateOf(initialEpisode.takeUnless { serverSelectionEnabled })
+    }
     var dub by remember(anilistId) { mutableStateOf(false) }
     val localEntries by repository.localEpisodes.collectAsState()
     var onlineOverride by remember(anilistId, selectedEpisode) { mutableStateOf(false) }
@@ -138,6 +144,7 @@ fun AnimeWatchScreen(
     fun playSource(episodeValue: Double, source: AnimeVideoSource, availableSources: List<AnimeVideoSource>) {
         val episode = episodes.firstOrNull { it.number == episodeValue }
         val number = episodeNumber(episodeValue)
+        me.enivzoy.anilife.app.data.ServerLog.info("Playback selected episode=$episodeValue ${me.enivzoy.anilife.app.data.ServerLog.label(source)}")
         onPlay(
             "$title · Episode $number · ${source.provider} ${source.quality ?: source.format.uppercase()}",
             source.url,
@@ -208,18 +215,20 @@ fun AnimeWatchScreen(
                 episode = activeEpisode,
                 dub = dub,
             )
-            sources = resolved
+            val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
+            sources = enabled
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-            if (resolved.isEmpty()) {
-                logger.warn { "stream resolution found no servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
+            if (enabled.isEmpty()) {
+                me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$activeEpisode resolved=${resolved.size}")
+                logger.warn { "stream resolution found no enabled servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
                 playWhenResolved = null
-                error = "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
+                error = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
             } else {
                 logger.info { "stream resolved episode=$activeEpisode audio=$dub servers=${resolved.size} elapsedMs=$elapsedMs" }
                 error = null
                 if (playWhenResolved == activeEpisode) {
                     playWhenResolved = null
-                    playSource(activeEpisode, resolved.first(), resolved)
+                    playSource(activeEpisode, enabled.first(), enabled)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -239,9 +248,28 @@ fun AnimeWatchScreen(
     ) {
         WatchHero(detail = detail, onBack = onBack, episodeCount = episodes.size)
 
+        if (!serverSelectionEnabled && activeEpisode != null) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                when {
+                    loading -> LoadingState("Finding episodes")
+                    episodes.isEmpty() -> EmptyState(error ?: "No episodes are available.")
+                    resolving == activeEpisode || playWhenResolved == activeEpisode -> LoadingState("Finding the best available stream")
+                    else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(error ?: "Couldn't start this episode.")
+                        Button(onClick = {
+                            playWhenResolved = activeEpisode
+                            sources = emptyList()
+                            error = null
+                            resolving = activeEpisode
+                            resolveAttempt++
+                        }) { Text("Try again") }
+                    }
+                }
+            }
+        } else {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(
-                Modifier.weight(0.56f).fillMaxSize().clip(RoundedCornerShape(18.dp))
+                Modifier.weight(if (serverSelectionEnabled) 0.56f else 1f).fillMaxSize().clip(RoundedCornerShape(18.dp))
                     .background(AniLifeColors.Card).border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                     .padding(18.dp),
             ) {
@@ -276,7 +304,7 @@ fun AnimeWatchScreen(
                                         downloaded = local,
                                         onSelect = {
                                             selectedEpisode = episode.number
-                                            playWhenResolved = null
+                                            playWhenResolved = episode.number.takeUnless { serverSelectionEnabled }
                                             sources = emptyList()
                                             error = null
                                             resolving = episode.number
@@ -304,7 +332,7 @@ fun AnimeWatchScreen(
                 }
             }
 
-            Column(
+            if (serverSelectionEnabled) Column(
                 Modifier.weight(0.44f).fillMaxSize().clip(RoundedCornerShape(18.dp))
                     .background(AniLifeColors.Card).border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(18.dp))
                     .padding(18.dp),
@@ -425,6 +453,7 @@ fun AnimeWatchScreen(
                     }
                 }
             }
+        }
         }
     }
 }
