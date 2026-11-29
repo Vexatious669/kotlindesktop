@@ -65,7 +65,7 @@ internal class WasmAnimeProviders(
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
-    private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true)) }
+    private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true).wasmComponentModel(true)) }
     private val bundled: List<BundledModule> by lazy { loadProviders() }
     private val compiled: List<LoadedProvider> get() = bundled.mapNotNull { it.provider }
 
@@ -116,11 +116,13 @@ internal class WasmAnimeProviders(
         BundledModule(file, provider)
     }
 
-    private fun loadModule(label: String, bytes: ByteArray): LoadedProvider {
+    private fun loadModule(label: String, bytes: ByteArray, imported: Boolean = false): LoadedProvider {
         val component = engine.compileComponent(bytes, label)
         try {
-            val info = invokeInfo(component)
-            return LoadedProvider(component, info.first, info.second)
+            val wasiHttp = imported && component.componentType().imports().any { it.startsWith("wasi:http/") }
+            if (wasiHttp) ProviderLog.warn("Imported provider $label requires WASI HTTP: execution limits and HTTP host restrictions do not apply")
+            val info = invokeInfo(component, wasiHttp)
+            return LoadedProvider(component, info.first, info.second, wasiHttp)
         } catch (failure: Throwable) {
             component.close()
             throw failure
@@ -136,7 +138,7 @@ internal class WasmAnimeProviders(
         val stamp = Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path)
         val cached = importedCache[key]
         if (cached != null && cached.first == stamp) return cached.second
-        val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path)) }
+        val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path), imported = true) }
             .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
             .getOrNull()
         if (loaded != null) ProviderLog.info("Initialized imported provider ${path.fileName} as ${loaded.name}")
@@ -157,8 +159,8 @@ internal class WasmAnimeProviders(
         return modules.mapNotNull(::loadImported)
     }
 
-    private fun invokeInfo(component: Component): Pair<String, Set<String>> =
-        withInstance(component, emptySet(), ConcurrentHashMap()) { instance ->
+    private fun invokeInfo(component: Component, wasiHttp: Boolean): Pair<String, Set<String>> =
+        withInstance(component, emptySet(), ConcurrentHashMap(), wasiHttp) { instance ->
             val info = instance.invoke("info") as? Map<*, *> ?: error("Provider info was not a record.")
             val name = info["name"] as? String ?: info["id"] as? String ?: "Video provider"
             val hosts = (info["hosts"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
@@ -169,12 +171,13 @@ internal class WasmAnimeProviders(
         component: Component,
         hosts: Set<String>,
         cache: ConcurrentHashMap<String, CacheValue>,
+        wasiHttp: Boolean,
         block: (ComponentInstance) -> T,
     ): T = synchronized(COMPONENT_LOCK) {
         runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, 0).use { store ->
             check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
             runtime.createComponentLinker<Any>(storeEngine).use { linker ->
-                configureLinker(linker, hosts, cache)
+                configureLinker(linker, hosts, cache, wasiHttp)
                 linker.instantiate(store, component).use(block)
             }
         }
@@ -184,12 +187,13 @@ internal class WasmAnimeProviders(
         private val component: Component,
         val name: String,
         private val hosts: Set<String>,
+        private val wasiHttp: Boolean,
     ) {
         private val cache = ConcurrentHashMap<String, CacheValue>()
 
         fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean): List<AnimeVideoSource> {
             if (refresh) cache.clear()
-            return withInstance(component, hosts, cache) { instance ->
+            return withInstance(component, hosts, cache, wasiHttp) { instance ->
                 val result = instance.invoke("servers", wasmServerQuery(title, episode, dub)) as? Map<*, *>
                     ?: error("Provider servers response was not a result record.")
                 if (result["isOk"] != true) {
@@ -206,9 +210,14 @@ internal class WasmAnimeProviders(
 
     private data class CacheValue(val value: String, val expiresAt: Long)
 
-    private fun configureLinker(linker: ComponentLinker<Any>, hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>) {
-        linker.enableWasiPreview2(WasiPreview2Config.minimal())
-        linker.setComponentResourceLimits(limits.memoryBytes, limits.timeoutMillis)
+    private fun configureLinker(linker: ComponentLinker<Any>, hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>, wasiHttp: Boolean) {
+        if (wasiHttp) {
+            linker.enableWasiPreview2()
+            linker.enableWasiHttp()
+        } else {
+            linker.enableWasiPreview2(WasiPreview2Config.minimal())
+            linker.setComponentResourceLimits(limits.memoryBytes, limits.timeoutMillis)
+        }
         for (hostName in WIT_HOSTS) {
             linker.defineFunction("$hostName#http", ComponentHostFunction.create { args ->
                 val request = args[0].asRecord()

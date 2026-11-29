@@ -176,7 +176,7 @@ fun ProvidersScreen(
 
             ProviderGroup(
                 title = "Added",
-                note = "Initialization checks the module, not whether its remote site or streams work.",
+                note = "Initialization does not guarantee streams work. Imported WASI HTTP providers run without execution limits or network host restrictions; only import providers you trust.",
                 rows = imported.map { status ->
                     val module = status.module
                     ProviderRowData(
