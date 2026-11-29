@@ -211,7 +211,7 @@ class AnimeVideoProviders(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println("Miruro source lookup failed: ${failure.message}")
+            ProviderLog.warn("Miruro lookup failed episode=$episode dub=$dub", failure)
             emptyList()
         }
         val extra = try {
@@ -224,13 +224,14 @@ class AnimeVideoProviders(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println("WASM provider lookup failed: ${failure.message}")
+            ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
             emptyList()
         }
         val combined = mergeVideoSources(result.filter { it.audio == if (dub) "Dub" else "Sub" } + extra)
         onSourcesDiscovered(combined)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
+        ProviderLog.info("Lookup completed episode=$episode dub=$dub miruro=${result.size} wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
         if (combined.isNotEmpty()) {
             if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
                 val now = System.currentTimeMillis()

@@ -8,7 +8,6 @@ import ai.tegmentum.wasmtime4j.component.ComponentInstance
 import ai.tegmentum.wasmtime4j.component.ComponentLinker
 import ai.tegmentum.wasmtime4j.component.ComponentVal
 import ai.tegmentum.wasmtime4j.factory.WasmRuntimeFactory
-import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import java.net.URI
 import java.net.http.HttpClient
@@ -22,8 +21,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.GZIPInputStream
 import me.enivzoy.anilife.core.diagnostics.ResourceTracker
-
-private val logger = KotlinLogging.logger {}
 
 internal data class WasmAnimeTitle(
     val anilistId: Long,
@@ -49,7 +46,7 @@ internal class WasmAnimeProviders(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                System.err.println("Couldn't load imported video providers: ${failure.message}")
+                ProviderLog.warn("Could not load imported video providers", failure)
                 compiled
             }
             providers.flatMap { provider ->
@@ -58,7 +55,7 @@ internal class WasmAnimeProviders(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    System.err.println("Video provider ${provider.name} failed: ${failure.message}")
+                    ProviderLog.warn("Provider ${provider.name} failed resolving episode=$episode dub=$dub", failure)
                     emptyList()
                 }
             }
@@ -81,7 +78,8 @@ internal class WasmAnimeProviders(
             val bytes = javaClass.getResourceAsStream("/providers/$file")?.use { it.readBytes() }
                 ?: error("Bundled provider $file is missing.")
             loadModule(file, bytes)
-        }.onFailure { failure -> logger.warn(failure) { "Could not initialize bundled provider $file" } }.getOrNull()
+        }.onFailure { failure -> ProviderLog.warn("Could not initialize bundled provider $file", failure) }.getOrNull()
+        if (provider != null) ProviderLog.info("Initialized bundled provider $file as ${provider.name}")
         BundledModule(file, provider)
     }
 
@@ -111,8 +109,9 @@ internal class WasmAnimeProviders(
                 cached.second
             } else {
                 val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path)) }
-                    .onFailure { System.err.println("[provider] could not load ${path.fileName}: ${it.message}") }
+                    .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
                     .getOrNull()
+                if (loaded != null) ProviderLog.info("Initialized imported provider ${path.fileName} as ${loaded.name}")
                 importedCache[key] = stamp to loaded
                 loaded
             }
@@ -163,10 +162,16 @@ internal class WasmAnimeProviders(
                         "episode" to episode,
                         "dub" to dub,
                     )
-                    val result = instance.invoke("servers", query) as? Map<*, *> ?: return emptyList()
-                    if (result["isOk"] != true) return emptyList()
-                    val servers = result["ok"] as? List<*> ?: return emptyList()
-                    return servers.flatMap { value -> ProviderServerParser.parse(value, name, dub) }
+                    val result = instance.invoke("servers", query) as? Map<*, *>
+                        ?: error("Provider servers response was not a result record.")
+                    if (result["isOk"] != true) {
+                        ProviderLog.warn("Provider $name returned an error for episode=$episode dub=$dub: ${result["err"]}")
+                        return emptyList()
+                    }
+                    val servers = result["ok"] as? List<*> ?: error("Provider servers response did not contain a server list.")
+                    val sources = servers.flatMap { value -> ProviderServerParser.parse(value, name, dub) }
+                    ProviderLog.info("Provider $name resolved episode=$episode dub=$dub servers=${servers.size} streams=${sources.size}")
+                    return sources
                 } finally {
                     instance.close()
                 }
@@ -199,7 +204,7 @@ internal class WasmAnimeProviders(
                 ))
             })
             linker.defineFunction("$hostName#log", ComponentHostFunction.create { args ->
-                System.err.println("[provider] ${args.firstOrNull()?.asString().orEmpty()}")
+                ProviderLog.info("Module: ${args.firstOrNull()?.asString().orEmpty()}")
                 emptyList()
             })
             linker.defineFunction("$hostName#cache-get", ComponentHostFunction.create { args ->
@@ -267,6 +272,7 @@ internal class WasmAnimeProviders(
                 require(hop < MAX_REDIRECTS) { "Provider request exceeded the redirect limit." }
                 uri = uri.resolve(location)
             } else {
+                if (response.statusCode() !in 200..299) ProviderLog.warn("Provider HTTP request returned status=${response.statusCode()}")
                 val responseBytes = streamBody.use { input -> input.readNBytes(MAX_HTTP_BODY_BYTES + 1) }
                 require(responseBytes.size <= MAX_HTTP_BODY_BYTES) { "Provider response exceeded the size limit." }
                 val responseBody = responseBytes.let { bytes ->
@@ -283,7 +289,7 @@ internal class WasmAnimeProviders(
             }
         }
         error("Provider request exceeded the redirect limit.")
-    }
+    }.onFailure { ProviderLog.warn("Provider HTTP request failed", it) }
 
     private fun responseValue(response: ProviderHttpResponse): ComponentVal = ComponentVal.record(
         mapOf(
