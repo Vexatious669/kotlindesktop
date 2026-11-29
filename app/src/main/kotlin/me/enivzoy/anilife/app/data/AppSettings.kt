@@ -61,7 +61,7 @@ data class SubtitleAppearance(
 
 data class AppSettings(
     val audio: String = "sub",
-    val serverPriority: List<ServerPreference> = List(3) { ServerPreference() },
+    val serverPriority: List<ServerPreference> = emptyList(),
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
@@ -172,7 +172,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.inputStream().use(properties::load)
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
-            serverPriority = (1..3).map { ServerPreference(properties.getProperty("serverPriority${it}Provider", ""), properties.getProperty("serverPriority${it}Server", "")) },
+            serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
+                ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
+            }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
             autoplayNextEpisode = properties.getProperty("autoplayNextEpisode", "true").toBooleanStrictOrNull() ?: true,
@@ -259,10 +261,11 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.parentFile?.mkdirs()
         val properties = Properties().apply {
             setProperty("audio", settings.audio)
-            (1..3).forEach { index ->
-                val preference = settings.serverPriority.getOrNull(index - 1) ?: ServerPreference()
-                setProperty("serverPriority${index}Provider", preference.provider)
-                setProperty("serverPriority${index}Server", preference.server)
+            setProperty("serverPriorityCount", settings.serverPriority.size.toString())
+            settings.serverPriority.forEachIndexed { index, preference ->
+                setProperty("serverPriority${index + 1}Provider", preference.provider)
+                setProperty("serverPriority${index + 1}Server", preference.server)
+                setProperty("serverPriority${index + 1}Enabled", preference.enabled.toString())
             }
             setProperty("subtitleLanguage", settings.subtitleLanguage)
             setProperty("subtitlesByDefault", settings.subtitlesByDefault.toString())

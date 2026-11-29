@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,7 @@ fun AnimeWatchScreen(
 ) {
     val anilistId = detail.id
     val title = detail.title
+    val currentServerPriority by rememberUpdatedState(serverPriority)
     val aniListEntries by AniListSync.entries.collectAsState()
     val continueEntries by ContinueStoreInstance.entries.collectAsState()
     val watchedEpisodes = aniListEntries.firstOrNull { it.anime.id == anilistId }?.progress ?: 0
@@ -212,18 +214,19 @@ fun AnimeWatchScreen(
                 episode = activeEpisode,
                 dub = dub,
             )
-            sources = resolved
+            val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
+            sources = enabled
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-            if (resolved.isEmpty()) {
-                logger.warn { "stream resolution found no servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
+            if (enabled.isEmpty()) {
+                logger.warn { "stream resolution found no enabled servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
                 playWhenResolved = null
-                error = "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
+                error = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
             } else {
                 logger.info { "stream resolved episode=$activeEpisode audio=$dub servers=${resolved.size} elapsedMs=$elapsedMs" }
                 error = null
                 if (playWhenResolved == activeEpisode) {
                     playWhenResolved = null
-                    playSource(activeEpisode, me.enivzoy.anilife.app.data.prioritizeServers(resolved, serverPriority).first(), resolved)
+                    playSource(activeEpisode, enabled.first(), enabled)
                 }
             }
         } catch (cancelled: CancellationException) {

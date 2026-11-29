@@ -147,7 +147,14 @@ fun AniLifeApp(
     onPlayerPip: (Boolean) -> Unit = {},
     onExitApplication: () -> Unit = {},
 ) {
-    val animeVideoProviders = remember { AnimeVideoProviders() }
+    val animeVideoProviders = remember(settingsStore) {
+        AnimeVideoProviders(onSourcesDiscovered = { sources ->
+            val current = settingsStore.settings.value.serverPriority
+            if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
+                settingsStore.update { it.copy(serverPriority = me.enivzoy.anilife.app.data.mergeDiscoveredServers(it.serverPriority, sources)) }
+            }
+        })
+    }
     val repository = remember {
         AniListRepository(
             titleLanguage = settingsStore.settings.value.titleLanguage,
@@ -463,9 +470,11 @@ fun AniLifeApp(
             dub = onlineAudio.equals("Dub", ignoreCase = true),
         )
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-        val selected = me.enivzoy.anilife.app.data.prioritizeServers(resolved, settings.serverPriority).firstOrNull()
+        val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, settingsStore.settings.value.serverPriority)
+        val selected = enabled.firstOrNull()
         if (selected == null) {
-            logger.warn { "stream resolution found no servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
+            logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
+            screen = current.copy(audioError = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No streams are available for this episode.")
             return
         }
         val fallback = !target.url.isNullOrBlank() && resolved.none { it.url == target.url }
@@ -485,7 +494,7 @@ fun AniLifeApp(
             title = "${anime.title} · Episode $label · ${selected.provider} ${selected.quality ?: selected.format.uppercase()}",
             url = selected.url,
             headers = selected.headers,
-            alternatives = resolved,
+            alternatives = enabled,
             audioTrack = onlineAudio,
             audioResolving = false,
             audioError = null,
@@ -522,7 +531,7 @@ fun AniLifeApp(
                 val source = me.enivzoy.anilife.app.data.pickDownloadSource(
                     sources,
                     me.enivzoy.anilife.app.data.DownloadTarget(resolution = 1080, server = "Auto"),
-                    serverPriority = settings.serverPriority,
+                    serverPriority = settingsStore.settings.value.serverPriority,
                 )
                 if (source == null) {
                     smartDownloaded -= key
@@ -552,7 +561,7 @@ fun AniLifeApp(
                             fresh,
                             me.enivzoy.anilife.app.data.DownloadTarget(resolution = 1080, server = "Auto"),
                             exclusions,
-                            settings.serverPriority,
+                            settingsStore.settings.value.serverPriority,
                         )
                     },
                 )
@@ -696,6 +705,7 @@ fun AniLifeApp(
                     Screen.Settings -> SettingsScreen(
                         settings = settings,
                         repository = repository,
+                        videoProviders = animeVideoProviders,
                         discordState = discordState,
                         onSettingsChange = ::updateSettings,
                         onDiscordConnect = ::connectDiscord,
@@ -769,6 +779,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         },
                         queueManager = downloadQueue,
                         settings = settings,
+                        currentServerPriority = { settingsStore.settings.value.serverPriority },
                     )
                     is Screen.Watch -> AnimeWatchScreen(
                         detail = target.detail,
@@ -835,7 +846,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             val now = screen as? Screen.Player ?: return@LaunchedEffect
                             if (now.detail?.id != anime.id || now.episode != episodeNumber) return@LaunchedEffect
                             screen = now.copy(
-                                alternatives = mergeVideoSources(now.alternatives + others),
+                                alternatives = me.enivzoy.anilife.app.data.prioritizeServers(mergeVideoSources(now.alternatives + others), settingsStore.settings.value.serverPriority),
                                 audioResolving = false,
                                 audioError = if (failure) "Couldn't check the other audio tracks." else null,
                             )
@@ -845,7 +856,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             showTitle = target.detail?.title?.takeIf(String::isNotBlank) ?: target.title.substringBefore(" · Episode "),
                             url = target.url,
                             headers = target.headers,
-                            alternatives = target.alternatives,
+                            alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives, settings.serverPriority),
                             audioResolving = target.audioResolving,
                             audioError = target.audioError,
                             episode = target.episode,

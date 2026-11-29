@@ -28,11 +28,12 @@ internal fun pickDownloadSource(
     serverPriority: List<ServerPreference> = emptyList(),
 ): AnimeVideoSource? {
     val pool = sources.filter {
-        downloadableSource(it) && it.url !in exclusions.urls && downloadServerIdentity(it) !in exclusions.servers
+        downloadableSource(it) && it.url !in exclusions.urls && downloadServerIdentity(it) !in exclusions.servers &&
+            serverPriority.none { preference -> !preference.enabled && preference.matches(it) }
     }
     if (pool.isEmpty()) return null
     val preferred = if (target.server.equals("Auto", ignoreCase = true)) {
-        serverPriority.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
+        serverPriority.filter { it.enabled }.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
     } else {
         pool.filter {
             it.server.contains(target.server, ignoreCase = true) || it.provider.contains(target.server, ignoreCase = true)

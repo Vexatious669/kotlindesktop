@@ -64,6 +64,29 @@ class DownloadQueueRetryTest {
     }
 
     @Test
+    fun doesNotUseQueuedUrlWhenResolverFindsNoEnabledSource() = runBlocking {
+        var attempted = false
+        val queue = DownloadQueueManager(
+            repository = null,
+            scope = this,
+            concurrency = 1,
+            runner = { _, _, _, _ -> attempted = true; episode },
+        )
+        val id = queue.enqueue(
+            title = "Test",
+            episode = 1.0,
+            url = "https://stale.example/video.m3u8",
+            audio = "sub",
+            downloadRoot = Path.of("C:/anime"),
+            resolve = { null },
+        )
+        val job = awaitTerminal(queue, id)
+        assertEquals(DownloadStatus.Failed, job.status)
+        assertTrue(job.error.orEmpty().contains("No enabled downloadable"))
+        assertEquals(false, attempted)
+    }
+
+    @Test
     fun startsSourceResolutionAsSoonAsTheJobIsAddedToTheQueue() = runBlocking {
         val resolving = CompletableDeferred<Unit>()
         val finishResolution = CompletableDeferred<AnimeVideoSource?>()
@@ -272,7 +295,7 @@ class DownloadQueueRetryTest {
             url = "https://cdn.example/master.m3u8?token=x",
             audio = "sub",
             downloadRoot = Path.of("C:/anime"),
-            resolve = { null },
+            resolve = { exclusions -> if (exclusions.urls.isEmpty()) source("https://cdn.example/master.m3u8?token=x") else null },
         )
         val job = awaitTerminal(queue, id)
         assertEquals(DownloadStatus.Failed, job.status)

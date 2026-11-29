@@ -80,6 +80,7 @@ private fun resolutionOf(quality: String?): Int =
 /** Miruro's public catalog API, following the same AniList-id → episode → provider flow as AniLife. */
 class AnimeVideoProviders(
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(),
+    private val onSourcesDiscovered: (List<AnimeVideoSource>) -> Unit = {},
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
@@ -227,7 +228,7 @@ class AnimeVideoProviders(
             emptyList()
         }
         val combined = mergeVideoSources(result.filter { it.audio == if (dub) "Dub" else "Sub" } + extra)
-        AvailableServers.record(combined)
+        onSourcesDiscovered(combined)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
         if (combined.isNotEmpty()) {

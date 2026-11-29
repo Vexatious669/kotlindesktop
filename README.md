@@ -24,7 +24,7 @@ Homepage rows show up to three pages of 21 titles where available. Click an arro
 
 Drag the handle beside a homepage row title onto another row to save a new order. A translucent copy follows the pointer, and a line marks the insertion point. Hold near the top or bottom to scroll while dragging. **Arrange Home** also lets you reorder or hide rows.
 
-In **Settings > Servers**, set up to three provider/server pairs for automatic playback and downloads. Resolve an episode to discover choices for the current session, or enter the names shown in the server list. The first available pair is used; if none is available, the normal automatic selection applies. Manual server selections and local playback are unaffected. This is an availability preference, not an automatic retry when a stream fails after selection.
+In **Settings > Servers**, drag server handles (or use the arrow buttons) to change their order, and click a server to enable or disable it. The first three active servers are primary, secondary and tertiary; the remaining active servers follow. Disabled servers are excluded from playback and downloads, including manual choices. Already playing streams and local playback are not interrupted. The app discovers server names from sample episodes and adds more as episodes are resolved, retaining the list and choices across restarts. Providers do not expose a complete catalogue, so the list may not include every server. A server that becomes unavailable is skipped, but playback does not automatically retry after a stream fails.
 
 ## Install
 

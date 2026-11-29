@@ -140,8 +140,8 @@ class DownloadQueueManager(
         val resolve = job.resolve
         var exclusions = DownloadSourceExclusions()
         var source = resolve?.invoke(exclusions)
-        if (source == null && job.url.isBlank()) {
-            error("No downloadable video source was found for this episode.")
+        if (source == null && (resolve != null || job.url.isBlank())) {
+            error("No enabled downloadable video source was found for this episode. Check Settings > Servers.")
         }
         var attempt = 0
         while (true) {

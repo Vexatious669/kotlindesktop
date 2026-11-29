@@ -39,14 +39,43 @@ class ServerPriorityTest {
 	}
 
 	@Test
+	fun disabledServersStayExcludedAndDiscoveryPreservesChoices() {
+		val first = source("hop", "Vid", "1080p", "a")
+		val second = source("sun", "vault", "720p", "b")
+		val disabled = ServerPreference("HOP", "vid", false)
+		val merged = mergeDiscoveredServers(listOf(disabled), listOf(first, second, second))
+		assertEquals(listOf(disabled, ServerPreference("sun", "vault")), merged)
+		assertEquals(listOf(second), prioritizeServers(listOf(first, second), merged))
+		assertEquals(second, pickDownloadSource(listOf(first, second), DownloadTarget(1080, "Vid"), serverPriority = merged))
+		assertEquals(null, pickDownloadSource(listOf(first), DownloadTarget(1080, "Auto"), serverPriority = merged))
+		assertEquals(emptyList(), prioritizeServers(listOf(first), merged))
+	}
+
+	@Test
+	fun previousPrioritySlotsMigrateInOrder() {
+		val root = Files.createTempDirectory("server-priority-migration")
+		try {
+			val file = root.resolve("settings.properties").toFile()
+			file.writeText("serverPriority1Provider=sun\nserverPriority1Server=vault\nserverPriority3Provider=hop\nserverPriority3Server=Vid\n")
+			val store = AppSettingsStore(file)
+			val expected = listOf(ServerPreference("sun", "vault"), ServerPreference("hop", "Vid"))
+			assertEquals(expected, store.settings.value.serverPriority)
+			store.update { it }
+			assertEquals(expected, AppSettingsStore(file).settings.value.serverPriority)
+		} finally {
+			root.toFile().deleteRecursively()
+		}
+	}
+
+	@Test
 	fun preferencesPersistAndOlderSettingsDefaultToAutomatic() {
 		val root = Files.createTempDirectory("server-priority")
 		try {
 			val file = root.resolve("settings.properties").toFile()
 			file.writeText("audio=sub\n")
 			val store = AppSettingsStore(file)
-			assertEquals(List(3) { ServerPreference() }, store.settings.value.serverPriority)
-			val priorities = listOf(ServerPreference("sun", "vault-7-direct-1"), ServerPreference("hop", "Vid"), ServerPreference("custom/module", "server=1"))
+			assertEquals(emptyList(), store.settings.value.serverPriority)
+			val priorities = listOf(ServerPreference("sun", "vault-7-direct-1"), ServerPreference("hop", "Vid", false), ServerPreference("custom/module", "server=1"), ServerPreference("extra", "fourth"))
 			store.update { it.copy(serverPriority = priorities) }
 			assertEquals(priorities, AppSettingsStore(file).settings.value.serverPriority)
 		} finally {
