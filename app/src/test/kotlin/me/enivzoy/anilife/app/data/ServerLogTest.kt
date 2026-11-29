@@ -39,6 +39,7 @@ class ServerLogTest {
 		val context = LoggerContext()
 		context.mdcAdapter = org.slf4j.helpers.BasicMDCAdapter()
 		context.start()
+		DiagnosticLogging.enabled = true
 		try {
 			val xml = javaClass.getResourceAsStream("/logback.xml")!!.bufferedReader().use { it.readText() }
 				.replace("\${user.home}/AppData/Roaming/AniLife/logs", directory.toString().replace('\\', '/'))
@@ -50,6 +51,7 @@ class ServerLogTest {
 			assertFalse(Files.readString(directory.resolve("providers.log")).contains("server diagnostic test"))
 		} finally {
 			context.stop()
+			DiagnosticLogging.enabled = false
 			directory.toFile().deleteRecursively()
 		}
 	}

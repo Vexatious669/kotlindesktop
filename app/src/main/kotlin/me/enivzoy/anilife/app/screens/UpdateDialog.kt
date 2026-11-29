@@ -121,7 +121,7 @@ fun UpdateDialog(
                         if (shareNotice) {
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "Update logs copied to clipboard and folder opened.",
+                                text = "Diagnostic information copied to the clipboard. Review it before sharing; existing logs may be from an earlier session.",
                                 color = AniLifeColors.MutedForeground,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp,

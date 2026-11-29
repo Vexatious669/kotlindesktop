@@ -34,6 +34,7 @@ import me.enivzoy.anilife.app.ui.GlassShowcase
 import me.enivzoy.anilife.app.ui.ProvideHighRefresh
 import me.enivzoy.anilife.app.ui.FrameProbe
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.DiagnosticLogging
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.SavedWindow
@@ -78,6 +79,8 @@ private fun skipSetup(): Boolean =
         System.getenv("ANILIFE_SKIP_SETUP") == "1"
 
 fun main() {
+    val settingsStore = AppSettingsStore()
+    DiagnosticLogging.enabled = settingsStore.settings.value.expDiagnosticLogging
     runCatching { DiagnosticsPaths.ensure() }
     try {
         DirectMediaDownloader.ensureDownloadDirectory()
@@ -115,10 +118,11 @@ fun main() {
     application {
     val setupScope = rememberCoroutineScope()
     val dependencyManager = remember { DependencyManager(setupScope, dependencyDirectory()) }
-    val settingsStore = remember { AppSettingsStore() }
     val appSettings by settingsStore.settings.collectAsState()
-     
-     
+    LaunchedEffect(appSettings.expDiagnosticLogging) {
+        DiagnosticLogging.enabled = appSettings.expDiagnosticLogging
+    }
+
     val windowStateStore = remember { WindowStateStore() }
     val savedWindow = remember { windowStateStore.read() }
     val availableScreens = remember { screenBounds() }

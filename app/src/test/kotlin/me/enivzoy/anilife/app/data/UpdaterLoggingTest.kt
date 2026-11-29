@@ -28,6 +28,7 @@ class UpdaterLoggingTest {
                 installCommand(msi, log),
             )
             assertEquals("\"${exe}\" /quiet /norestart", installCommand(exe, log))
+            assertEquals("msiexec.exe /i \"${msi}\" /passive /norestart", installCommand(msi, null))
         } finally {
             root.toFile().deleteRecursively()
         }
