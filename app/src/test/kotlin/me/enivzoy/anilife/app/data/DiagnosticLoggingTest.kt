@@ -1,0 +1,65 @@
+package me.enivzoy.anilife.app.data
+
+import ch.qos.logback.classic.LoggerContext
+import ch.qos.logback.classic.joran.JoranConfigurator
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class DiagnosticLoggingTest {
+	@Test
+	fun preferenceDefaultsOffAndPersistsAcrossRestarts() {
+		val root = Files.createTempDirectory("logging-settings")
+		val file = root.resolve("settings.properties").toFile()
+		try {
+			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+			file.writeText("audio=sub\n")
+			val store = AppSettingsStore(file)
+			assertFalse(store.settings.value.expDiagnosticLogging)
+			store.update { it.copy(expDiagnosticLogging = true) }
+			assertTrue(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+			store.update { it.copy(expDiagnosticLogging = false) }
+			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+			file.writeText("expDiagnosticLogging=invalid\n")
+			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+		} finally {
+			Files.deleteIfExists(file.toPath())
+			Files.deleteIfExists(root)
+		}
+	}
+
+	@Test
+	fun allDiagnosticFilesRespondToLiveToggle() {
+		val directory = Files.createTempDirectory("diagnostic-logging")
+		val context = LoggerContext().apply {
+			mdcAdapter = org.slf4j.helpers.BasicMDCAdapter()
+			start()
+		}
+		try {
+			DiagnosticLogging.enabled = false
+			val xml = javaClass.getResourceAsStream("/logback.xml")!!.bufferedReader().use { it.readText() }
+				.replace("\${user.home}/AppData/Roaming/AniLife/logs", directory.toString().replace('\\', '/'))
+			JoranConfigurator().apply { setContext(context); doConfigure(xml.byteInputStream()) }
+			val names = mapOf("anilife.log" to "test.app", "updater.log" to "AniLife.updater", "providers.log" to "AniLife.providers", "servers.log" to "AniLife.servers")
+			fun emit(message: String) = names.values.forEach { context.getLogger(it).warn(message) }
+			emit("disabled-before")
+			names.keys.forEach { assertFalse(Files.readString(directory.resolve(it)).contains("disabled-before")) }
+			DiagnosticLogging.enabled = true
+			emit("enabled-entry")
+			names.keys.forEach { assertTrue(Files.readString(directory.resolve(it)).contains("enabled-entry"), it) }
+			val sizes = names.keys.associateWith { Files.size(directory.resolve(it)) }
+			DiagnosticLogging.enabled = false
+			emit("disabled-after")
+			names.keys.forEach {
+				assertFalse(Files.readString(directory.resolve(it)).contains("disabled-after"))
+				assertEquals(sizes.getValue(it), Files.size(directory.resolve(it)))
+			}
+		} finally {
+			DiagnosticLogging.enabled = false
+			context.stop()
+			directory.toFile().deleteRecursively()
+		}
+	}
+}

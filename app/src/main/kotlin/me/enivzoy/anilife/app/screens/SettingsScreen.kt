@@ -2253,6 +2253,11 @@ private fun AppSettingsPage(
             checked = settings.expMpvBuffering,
         ) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
         ExperimentalRow(
+            title = "Diagnostic logging",
+            description = "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created.",
+            checked = settings.expDiagnosticLogging,
+        ) { enabled -> onSettingsChange { it.copy(expDiagnosticLogging = enabled) } }
+        ExperimentalRow(
             title = "Server Selection Availability",
             description = "When enabled, selecting an episode opens the server list. When off, it plays immediately using the best available server.",
             checked = settings.expServerSelectionAvailability,

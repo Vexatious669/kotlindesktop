@@ -2,6 +2,7 @@
     <property name="LOG_DIR" value="${user.home}/AppData/Roaming/AniLife/logs" />
 
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="me.enivzoy.anilife.app.data.DiagnosticFileFilter" />
         <file>${LOG_DIR}/anilife.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/anilife.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
@@ -15,6 +16,7 @@
     </appender>
 
     <appender name="UPDATER_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="me.enivzoy.anilife.app.data.DiagnosticFileFilter" />
         <file>${LOG_DIR}/updater.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/updater.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
@@ -32,6 +34,7 @@
     </logger>
 
     <appender name="PROVIDER_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="me.enivzoy.anilife.app.data.DiagnosticFileFilter" />
         <file>${LOG_DIR}/providers.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/providers.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
@@ -48,6 +51,7 @@
     </logger>
 
     <appender name="SERVER_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="me.enivzoy.anilife.app.data.DiagnosticFileFilter" />
         <file>${LOG_DIR}/servers.log</file>
         <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
             <fileNamePattern>${LOG_DIR}/servers.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>

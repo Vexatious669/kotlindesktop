@@ -74,9 +74,10 @@ internal fun redactForLog(value: String): String {
     }
 }
 
-internal fun installCommand(installer: Path, msiLog: Path): String =
+internal fun installCommand(installer: Path, msiLog: Path?): String =
     if (installer.fileName.toString().endsWith(".msi", ignoreCase = true)) {
-        "msiexec.exe /i ${cmdQuote(installer.toString())} /passive /norestart /L*V ${cmdQuote(msiLog.toString())}"
+        "msiexec.exe /i ${cmdQuote(installer.toString())} /passive /norestart" +
+            (msiLog?.let { " /L*V ${cmdQuote(it.toString())}" } ?: "")
     } else {
         "${cmdQuote(installer.toString())} /quiet /norestart"
     }
@@ -89,7 +90,7 @@ internal fun restartCommand(executable: String, arguments: List<String>): String
 internal fun windowsInstallScript(
     appPid: Long,
     installer: Path,
-    msiLog: Path,
+    msiLog: Path?,
     marker: Path,
     appCommand: String,
 ): List<String> = buildList {
@@ -261,7 +262,7 @@ class Updater(
         if (!Files.isRegularFile(stagedInstaller)) {
             throw UpdateException("downloaded installer is missing: ${redactForLog(stagedInstaller.toString())}")
         }
-        val msiLog = logs.resolve("updater-msi.log")
+        val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.enabled }
         val marker = logs.resolve("updater-result.txt")
         val command = installCommand(stagedInstaller, msiLog)
         val processInfo = ProcessHandle.current().info()

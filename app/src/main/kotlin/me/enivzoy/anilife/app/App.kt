@@ -232,7 +232,9 @@ fun AniLifeApp(
     }
 
     fun shareUpdateLogs() {
-        val text = runCatching {
+        val text = if (!settings.expDiagnosticLogging) {
+            "Diagnostic logging is off. Enable it in Settings > App > Experimental and reproduce the issue. Existing logs may be from an earlier session."
+        } else runCatching {
             val bytes = Files.readAllBytes(Updater.logFile())
             val tail = if (bytes.size > UPDATE_LOG_TAIL_BYTES) {
                 bytes.copyOfRange(bytes.size - UPDATE_LOG_TAIL_BYTES, bytes.size)
@@ -298,12 +300,14 @@ fun AniLifeApp(
     }
 
     LaunchedEffect(Unit) {
-        MemoryProfiler.start(this)
         Updater.reportPreviousInstall()
         AniListSync.restore()
         MyAnimeListSync.configure()
         MyAnimeListSync.restore()
         DiscordOAuth.restore()
+    }
+    LaunchedEffect(settings.expDiagnosticLogging) {
+        if (settings.expDiagnosticLogging) MemoryProfiler.start(this) else MemoryProfiler.stop()
     }
     DisposableEffect(Unit) {
         onDispose { MemoryProfiler.stop() }

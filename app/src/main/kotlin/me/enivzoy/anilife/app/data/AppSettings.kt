@@ -132,6 +132,7 @@ data class AppSettings(
     val expFadeTransitions: Boolean = true,
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
+    val expDiagnosticLogging: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -246,6 +247,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expFadeTransitions = properties.getProperty("expFadeTransitions", "true").toBooleanStrictOrNull() ?: true,
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
+            expDiagnosticLogging = properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -336,6 +338,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expFadeTransitions", settings.expFadeTransitions.toString())
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
+            setProperty("expDiagnosticLogging", settings.expDiagnosticLogging.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())
