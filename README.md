@@ -9,43 +9,57 @@
 
 A Windows desktop client for watching anime, written in Kotlin with Compose Multiplatform. It is a port of AniLife to the JVM. Show data comes from AniList, and playback goes through libmpv.
 
-## What it does
+## Highlights
 
-- Browses and searches AniList, with a weekly airing schedule and a library of what you are watching.
-- Finds streams through the built-in Kotlin Miruro catalog integration and nine bundled WebAssembly modules: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko. The modules run in wasmtime when they initialize successfully; the Providers page reports initialization failures.
-- Plays video with libmpv, with subtitle tracks, subtitle delay, speed control and keyboard shortcuts.
-- Skips intros, outros and recaps using AniSkip data when it exists for an episode.
-- Syncs your list with MyAnimeList.
-- Shows what you are watching in Discord, if the Discord desktop client is running.
-- Queues episode downloads, plays local files, and posts a notification when a new episode of a show in your library has aired.
-- Has a command palette for jumping between screens.
+- **Discover anime:** Search AniList, browse seasonal and trending titles, and follow the weekly airing schedule.
+- **Make the homepage yours:** Reorder or hide rows, browse paginated categories, or try experimental infinite scrolling.
+- **Watch your way:** Play streams and local episodes with libmpv, picture-in-picture, configurable subtitles, speed controls and shortcuts.
+- **Skip and resume:** Use AniSkip timestamps where available and pick up episodes from your saved progress.
+- **Choose your servers:** Prioritise or disable discovered servers, and optionally choose one before playback.
+- **Download and upscale:** Queue episodes, detect existing downloads, and upscale to 4K with Fast 4K or AI Quality modes.
+- **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
+- **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
 
-Homepage rows show up to three pages of 21 titles where available. Click an arrow to move a screenful, or hold it to scroll smoothly. In **Settings > App > Experimental**, enable **Infinite homepage rows** to load more as you scroll instead of using numbered pages. Local and recommendation rows can have fewer items; online results depend on AniList availability.
+### Homepage and servers
 
-Drag the handle beside a homepage row title onto another row to save a new order. A translucent copy follows the pointer, and a line marks the insertion point. Hold near the top or bottom to scroll while dragging. **Arrange Home** also lets you reorder or hide rows.
+- Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.
+- Drag homepage or server handles near the panel edges to scroll while reordering. **Arrange Home** also lets you hide rows.
+- In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Disabled servers are excluded from playback and downloads, including manual selection.
+- Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream, and playback does not automatically retry another server after failure.
 
-In **Settings > Servers**, drag server handles (or use the arrow buttons) to change their order, and click a server to enable or disable it. Hold a dragged handle near the top or bottom of the settings panel to scroll the list. The first three active servers are primary, secondary and tertiary; the remaining active servers follow. Disabled servers are excluded from playback and downloads, including manual choices. Already playing streams and local playback are not interrupted. The app discovers server names from sample episodes and adds more as episodes are resolved, retaining the list and choices across restarts. Providers do not expose a complete catalogue, so the list may not include every server. A server that becomes unavailable is skipped, but playback does not automatically retry after a stream fails.
+### Providers and safety
 
-The Providers page checks whether imported modules initialize and displays the result; initialization alone does not guarantee that a site or stream is working. Bundled modules and imports without WASI HTTP use fuel, memory and execution-time limits. Imported modules requiring WASI HTTP use a compatibility mode without those limits, and their WASI HTTP requests can access arbitrary hosts, including local network services. A faulty or malicious provider can hang the app or exhaust memory. Only import providers you trust. No filesystem directories or process execution capabilities are directly granted to these modules, but network services they contact could themselves access files or run commands. Other provider HTTP requests remain restricted to declared hosts. Calls are serialized to keep provider callbacks isolated, so concurrent lookups may wait for one another.
+- Streams use the built-in Miruro integration and nine bundled WebAssembly providers: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko.
+- The Providers page supports imported modules and reports initialization failures. Successful initialization does not guarantee a working stream.
+- Bundled modules and imports without WASI HTTP have fuel, memory and execution-time limits. Other provider HTTP requests are restricted to declared hosts.
+- **Only import providers you trust.** WASI HTTP compatibility providers have no execution limits or HTTP host restrictions and can contact local network services. A faulty or malicious provider can hang the app or exhaust memory.
+- Providers are not directly granted filesystem or process execution access, but a network service they contact could access files or run commands. Provider calls are serialized, so concurrent lookups may wait.
 
-Diagnostic logging is off by default. To troubleshoot, enable **Settings > App > Experimental > Diagnostic logging**, then reproduce the issue. App, updater, provider and server logs are in `%USERPROFILE%\AppData\Roaming\AniLife\logs`; Discord diagnostics are in `%LOCALAPPDATA%\AniLife\discord-presence.log`. Logs may include private information; redaction is best-effort, so review them before sharing. Turning logging off stops new diagnostic entries but does not delete existing files. Update status markers and JVM crash dumps may still be created independently.
+### Diagnostic logging
+
+- Logging is **off by default**. Enable **Settings > App > Experimental > Diagnostic logging** and reproduce the issue to collect diagnostics.
+- App, updater, provider and server logs: `%USERPROFILE%\AppData\Roaming\AniLife\logs`. Discord log: `%LOCALAPPDATA%\AniLife\discord-presence.log`.
+- Review logs for private information before sharing; redaction is best-effort. Turning logging off retains existing logs; update status markers and JVM crash dumps may still be created.
 
 ## Install
 
-Builds are on the [Releases](../../releases) page. There are two kinds, each as an `.msi` and an `.exe`:
+Download a build from [Releases](../../releases):
 
-- The base build is a normal installer. It adds a Start Menu entry and a desktop shortcut, and you remove it from Windows Settings.
-- The portable build installs nothing system-wide. The portable `.msi` installs per user, with no shortcuts, into a folder you pick. The portable `.exe` is one file that unpacks to a temporary folder and starts the app.
-
-The latest release is the stable build. The latest beta is the newest successful run of the Build workflow on `main`. Open the run and scroll to Artifacts. Beta builds are untested, and GitHub asks you to sign in before it lets you download from Actions. The files download as plain files, not zips.
+- **Base MSI or EXE:** Normal installer with Start Menu and desktop shortcuts; uninstall through Windows Settings.
+- **Portable MSI:** Per-user installation in a folder you choose, without shortcuts.
+- **Portable EXE:** A single file that unpacks to a temporary folder and launches the app.
+- **Beta builds:** Download artifacts from the latest successful Build workflow on `main`. These builds are untested and require a GitHub sign-in to download.
 
 ## First launch
 
-AniLife checks only its managed runtime under `%APPDATA%\AniLife\runtime`. It migrates its known dependencies and markers from the previous `%APPDATA%\bin` location into the managed runtime when present, then downloads any missing dependencies from the internet into that folder. It does not search `PATH`, `JAVA_HOME`, or other system locations. To use your own libmpv copy, start the app with `-DAniLife.mpv.library=<path to libmpv>`. Settings, then About, shows which library is loaded.
+- AniLife manages its dependencies in `%APPDATA%\AniLife\runtime`, migrating known files from `%APPDATA%\bin` and downloading anything missing.
+- The managed runtime does not search `PATH`, `JAVA_HOME` or other system locations.
+- To use your own libmpv, launch with `-DAniLife.mpv.library=<path to libmpv>`. **Settings > About** shows the loaded library.
 
 ## MyAnimeList sign-in
 
-Sign-in needs a MAL API client ID. Copy `.env.example` to `.env` in the directory you launch the app from and set `MAL_CLIENT_ID`. The `MAL_CLIENT_ID` environment variable works too. Without it, the rest of the app is unaffected and the sign-in page says the ID is missing.
+- A default MAL client ID is provided. You can override it with the `MAL_CLIENT_ID` environment variable or in a `.env` file in the launch directory.
+- To use a `.env` file, copy `.env.example` to `.env` and set `MAL_CLIENT_ID`.
 
 ## Build from source
 
@@ -58,9 +72,10 @@ You need JDK 21. Gradle downloads everything else.
 ./gradlew :app:packageExe          # build the EXE installer
 ```
 
-Installers must be built on Windows. Tests that need libmpv skip themselves when it is not installed.
-
-CI lives in `.github/workflows/build.yml`. It builds the four Windows files on every push and attaches them to a GitHub release when you push a version tag. Tags must be `v<major>.<minor>.<patch>-<suffix>`, where the suffix is uppercase `HOTFIX`, `RELEASE`, `PRE` or `TESTING`, for example `v1.2.0-RELEASE`. The full version, suffix included, becomes the app version; the installer gets the three-number part. `HOTFIX` and `RELEASE` are stable releases, `PRE` and `TESTING` are published as GitHub prereleases.
+- Build installers on Windows. Tests requiring libmpv skip when it is not installed.
+- CI in `.github/workflows/build.yml` builds Windows installers on `main` and version tags; tags also create a GitHub release.
+- Use `v<major>.<minor>.<patch>-<suffix>`, for example `v1.2.0-RELEASE`. Suffixes must be uppercase: `HOTFIX` and `RELEASE` are stable; `PRE` and `TESTING` are prereleases.
+- The app version includes the suffix; the MSI/EXE package version uses the numeric part.
 
 ## Keyboard shortcuts in the player
 
@@ -114,6 +129,5 @@ sequenceDiagram
 
 ## Limitations
 
-Windows x86-64 only for now. The wasmtime native library is pinned to its Windows build, and the libmpv download fetches a Windows DLL. Linux support would mean changing both. macOS is untested.
-
-The app does not host any video. Streams come from third-party sites, and which ones work changes over time.
+- Windows x86-64 is the supported desktop target; macOS is untested.
+- The app does not host video. Streams come from third-party sites, and availability can change.
