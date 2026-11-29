@@ -6,13 +6,15 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
+internal fun providerFileChooser(): JFileChooser = JFileChooser().apply {
+	dialogTitle = "Choose provider modules"
+	fileSelectionMode = JFileChooser.FILES_ONLY
+	isMultiSelectionEnabled = true
+	fileFilter = FileNameExtensionFilter("Provider files (.wasm, .json)", "wasm", "json")
+}
+
 internal fun chooseProviderFiles(): List<File> {
-	val chooser = JFileChooser().apply {
-		dialogTitle = "Choose provider modules"
-		fileSelectionMode = JFileChooser.FILES_ONLY
-		isMultiSelectionEnabled = true
-		fileFilter = FileNameExtensionFilter("Provider files (.wasm, .json)", "wasm", "json")
-	}
+	val chooser = providerFileChooser()
 	return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFiles.toList() else emptyList()
 }
 
