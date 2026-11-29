@@ -101,7 +101,7 @@ internal class WasmAnimeProviders(
     fun bundledProviderInfo(): List<ProviderInfo> = bundled.map { module ->
         ProviderInfo(
             name = module.provider?.name ?: module.file.removeSuffix(".wasm"),
-            source = if (module.provider != null) "Bundled · ${module.file}" else "Bundled · ${module.file} · Failed to initialize; enable diagnostic logging and refresh for details",
+            source = if (module.provider != null) "Bundled · ${module.file}" else "Bundled · ${module.file} · Failed to initialize; enable diagnostic logging and restart for details",
         )
     }
 

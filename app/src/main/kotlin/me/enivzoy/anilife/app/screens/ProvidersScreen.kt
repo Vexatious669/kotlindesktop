@@ -181,7 +181,7 @@ fun ProvidersScreen(
                     val module = status.module
                     ProviderRowData(
                         name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; enable diagnostic logging and refresh for details",
+                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; enable diagnostic logging and restart for details",
                         onRemove = {
                             scope.launch {
                                 runCatching { catalog.remove(module) }
