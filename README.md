@@ -27,15 +27,6 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Disabled servers are excluded from playback and downloads, including manual selection.
 - Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream, and playback does not automatically retry another server after failure.
 
-### The Cave (work in progress)
-
-- The eye opens a separate adult catalogue, schedule and library. Cave settings offer independent disco and music controls and server priority.
-- Add providers to the Cave from a file or choose from providers already imported in the main area. Nothing is added automatically.
-- Cave continue-watching, saved titles and downloads are kept separate in AniLife. Downloads are saved in an `Anime Collection` subfolder and remain visible outside the app.
-- Incognito is off by default. When on, it suppresses playback progress, account submissions, Discord activity and diagnostic logging; logging remains paused until restart.
-- With incognito off, accounts and Discord can show Cave activity outside the app.
-- **Privacy is not yet verified:** do not rely on this work-in-progress build for private viewing. Existing logs and caches are not erased; browser search sends the title to Google when selected.
-
 ### Providers and safety
 
 - Streams use the built-in Miruro integration and nine bundled WebAssembly providers: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko.
@@ -65,7 +56,7 @@ Download a build from [Releases](../../releases):
 ## First launch
 
 - User settings, history and provider data are stored under `%APPDATA%\AniLife`. Machine-specific data, credentials, managed runtimes, caches and logs are stored under `%LOCALAPPDATA%\AniLife`; downloaded videos remain in `Videos\AniLife` by default. Update installers are staged separately under `%LOCALAPPDATA%\AniLifeUpdater`.
-- On first launch, AniLife copies eligible settings and provider files from Local to Roaming, and managed runtimes and disco files from Roaming to Local. It keeps the original copies and does not replace existing destination files. The migration runs once; restore an old backup before that first launch. Known dependencies from `%APPDATA%\bin` are also migrated and anything missing is downloaded.
+- On first launch, AniLife copies eligible settings and provider files from Local to Roaming, and managed runtimes from Roaming to Local. It keeps the original copies and does not replace existing destination files. The migration runs once; restore an old backup before that first launch. Known dependencies from `%APPDATA%\bin` are also migrated and anything missing is downloaded.
 - Roaming profiles must be enabled by Windows or an administrator to follow a user between computers. Saved absolute paths, including custom download folders, may not exist on another computer.
 - The managed runtime does not search `PATH`, `JAVA_HOME` or other system locations.
 - To use your own libmpv, launch with `-DAniLife.mpv.library=<path to libmpv>`. **Settings > About** shows the loaded library.
