@@ -116,7 +116,8 @@ object SillyMode {
     }
 
     private suspend fun play(current: Session) {
-        val appData = System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+        val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+            ?: System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File)
             ?: File(System.getProperty("user.home"))
         val root = File(appData, "AniLife")
         val available = discoTracks.toMutableList()

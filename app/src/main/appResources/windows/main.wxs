@@ -69,16 +69,29 @@
 
     <CustomAction Id="JpFindRelatedProducts" BinaryKey="JpCaDll" DllEntry="FindRelatedProductsEx" />
 
-    <Property Id="JP_LAUNCH_AFTER_INSTALL" Value="1" />
-    <CustomAction Id="JpLaunchApp" Directory="INSTALLDIR" ExeCommand="&quot;$(var.JpAppName).exe&quot;" Return="ignore" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="!(loc.ShortcutPromptDlgLaunchControlLabel)" />
+    <CustomAction Id="JpLaunchApp" Directory="INSTALLDIR" ExeCommand="&quot;[INSTALLDIR]$(var.JpAppName).exe&quot;" Return="asyncNoWait" />
+
+    <Property Id="INSTALLDIR" Secure="yes" />
+    <Property Id="PREVIOUSINSTALLDIR" Secure="yes">
+      <RegistrySearch Id="FindPreviousInstallDir" Root="HKCU" Key="Software\AniLife\Installer\$(var.JpProductUpgradeCode)" Name="InstallDirectory" Type="raw" Win64="yes" />
+    </Property>
+    <CustomAction Id="RestoreInstallDir" Property="INSTALLDIR" Value="[PREVIOUSINSTALLDIR]" />
 
     <!-- Standard required root -->
     <Directory Id="TARGETDIR" Name="SourceDir"/>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="RememberInstallDirectory" Guid="*" Win64="yes" Permanent="yes">
+        <RegistryValue Root="HKCU" Key="Software\AniLife\Installer\$(var.JpProductUpgradeCode)" Name="InstallDirectory" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
 
     <Feature Id="DefaultFeature" Title="!(loc.MainFeatureTitle)" Level="1">
       <ComponentGroupRef Id="Shortcuts"/>
       <ComponentGroupRef Id="Files"/>
       <ComponentGroupRef Id="FileAssociations"/>
+      <ComponentRef Id="RememberInstallDirectory"/>
     </Feature>
 
     <CustomAction Id="JpSetARPINSTALLLOCATION" Property="ARPINSTALLLOCATION" Value="[INSTALLDIR]" />
@@ -106,6 +119,8 @@
     <UIRef Id="JpUI"/>
 
     <InstallExecuteSequence>
+      <!-- Uninstall must resolve INSTALLDIR to the folder chosen at install time, not the default -->
+      <Custom Action="RestoreInstallDir" After="AppSearch">PREVIOUSINSTALLDIR AND NOT INSTALLDIR AND (NOT Installed OR REMOVE~="ALL")</Custom>
       <Custom Action="JpSetARPINSTALLLOCATION" After="CostFinalize">Not Installed</Custom>
       <Custom Action="JpSetARPCOMMENTS" After="CostFinalize">Not Installed</Custom>
       <Custom Action="JpSetARPCONTACT" After="CostFinalize">Not Installed</Custom>
@@ -126,12 +141,12 @@
       <?ifndef JpAllowDowngrades ?>
       <Custom Action="JpDisallowDowngrade" After="JpFindRelatedProducts">JP_DOWNGRADABLE_FOUND</Custom>
       <?endif?>
-      <RemoveExistingProducts Before="CostInitialize"/>
+      <RemoveExistingProducts After="InstallValidate"/>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
-      <Custom Action="JpLaunchApp" After="InstallFinalize">JP_LAUNCH_AFTER_INSTALL AND UILevel &gt; 2 AND NOT Installed AND NOT REMOVE</Custom>
     </InstallExecuteSequence>
 
     <InstallUISequence>
+      <Custom Action="RestoreInstallDir" After="AppSearch">PREVIOUSINSTALLDIR AND NOT INSTALLDIR AND NOT Installed</Custom>
       <Custom Action="JpFindRelatedProducts" After="FindRelatedProducts"/>
     </InstallUISequence>
 

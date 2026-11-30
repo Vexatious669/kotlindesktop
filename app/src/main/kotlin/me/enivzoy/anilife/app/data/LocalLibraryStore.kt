@@ -155,9 +155,7 @@ class LocalLibraryStore(private val file: File = libraryFile()) {
 
     private companion object {
         fun libraryFile(): File {
-            val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)
-            val base = appData?.let(::File) ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/library.properties")
+            return File(portableUserDataDirectory(), "library.properties")
         }
     }
 }

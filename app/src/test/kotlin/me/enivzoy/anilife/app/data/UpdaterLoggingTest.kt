@@ -44,19 +44,20 @@ class UpdaterLoggingTest {
     @Test
     fun installScriptWaitsForAppBeforeShowingMsiProgressAndRestarting() {
         val installer = Path.of("C:\\Users\\test\\AppData\\Local\\AniLifeUpdater\\updates\\anilife.msi")
-        val log = Path.of("C:\\Users\\test\\AppData\\Roaming\\AniLife\\logs\\updater-msi.log")
-        val marker = Path.of("C:\\Users\\test\\AppData\\Roaming\\AniLife\\logs\\updater-result.txt")
+        val log = Path.of("C:\\Users\\test\\AppData\\Local\\AniLife\\logs\\updater-msi.log")
+        val marker = Path.of("C:\\Users\\test\\AppData\\Local\\AniLife\\logs\\updater-result.txt")
+        val executable = "C:\\Users\\test\\AppData\\Local\\AniLifeApp\\AniLife.exe"
         val script = windowsInstallScript(
             appPid = 1234,
             installer = installer,
             msiLog = log,
             marker = marker,
-            appCommand = restartCommand("C:\\Program Files\\AniLife\\AniLife.exe", emptyList()),
+            appCommand = restartCommand(executable, emptyList()),
         )
 
         val waitIndex = script.indexOfFirst { it.contains("Wait-Process -Id 1234") }
         val installIndex = script.indexOf(installCommand(installer, log))
-        val restartIndex = script.indexOfFirst { it.contains("start \"\" \"C:\\Program Files\\AniLife\\AniLife.exe\"") }
+        val restartIndex = script.indexOfFirst { it.contains("start \"\" \"$executable\"") }
 
         assertTrue(waitIndex in script.indices)
         assertTrue(installIndex > waitIndex)
@@ -170,26 +171,16 @@ class UpdaterLoggingTest {
 
     @Test
     fun previousInstallMarkerIsReadAndRemovedFromTempHome() {
-        val originalHome = System.getProperty("user.home")
         val root = Files.createTempDirectory("updater-marker-test")
         try {
-            System.setProperty("user.home", root.toString())
-            val logs = Files.createDirectories(
-                root.resolve("AppData").resolve("Roaming").resolve("AniLife").resolve("logs"),
-            )
-            val marker = logs.resolve("updater-result.txt")
+            val marker = root.resolve("updater-result.txt")
             Files.writeString(marker, "3010")
-            Updater.reportPreviousInstall()
+            Updater.reportPreviousInstall(marker)
             assertFalse(Files.exists(marker))
             Files.writeString(marker, "invalid")
-            Updater.reportPreviousInstall()
+            Updater.reportPreviousInstall(marker)
             assertFalse(Files.exists(marker))
         } finally {
-            if (originalHome == null) {
-                System.clearProperty("user.home")
-            } else {
-                System.setProperty("user.home", originalHome)
-            }
             root.toFile().deleteRecursively()
         }
     }

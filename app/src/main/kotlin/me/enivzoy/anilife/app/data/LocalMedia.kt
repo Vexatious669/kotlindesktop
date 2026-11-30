@@ -200,9 +200,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
 
     private companion object {
         fun downloadsFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/downloads.properties")
+            return File(portableUserDataDirectory(), "downloads.properties")
         }
     }
 }

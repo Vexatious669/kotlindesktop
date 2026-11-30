@@ -1,5 +1,6 @@
 package me.enivzoy.anilife.app.screens
 
+import me.enivzoy.anilife.app.data.portableUserDataDirectory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -987,9 +988,7 @@ private val captionTextColors = listOf("#FFFFFF", "#FFEB3B", "#4DD0E1", "#81C784
 private val captionBackgroundColors = listOf("#000000", "#424242", "#0B2848", "#FFFFFF")
 
 private fun captionFontsDirectory(): File {
-    val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-        ?: File(System.getProperty("user.home"), ".local/share")
-    return File(base, "AniLife/fonts")
+    return File(portableUserDataDirectory(), "fonts")
 }
 
 private fun applyCaptionPreset(settings: AppSettings, preset: String): AppSettings = when (preset) {
