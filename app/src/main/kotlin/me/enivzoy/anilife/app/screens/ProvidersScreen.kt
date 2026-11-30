@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
+import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.data.ProviderInfo
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -176,12 +177,16 @@ fun ProvidersScreen(
 
             ProviderGroup(
                 title = "Added",
-                note = "Initialization does not guarantee streams work. Imported WASI HTTP providers run without execution limits or network host restrictions; only import providers you trust.",
+                note = "Imported providers are checked before running: modules over 4 MiB, or ones that import WASI HTTP/sockets (typically JavaScript providers), are unsupported. Status here means the module passed those checks; it does not guarantee streams work.",
                 rows = imported.map { status ->
                     val module = status.module
                     ProviderRowData(
                         name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; enable diagnostic logging and restart for details",
+                        note = "Imported · ${module.sizeBytes / 1024} KB · " + when (status.state) {
+                            ImportedProviderState.Ready -> "Ready"
+                            ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
+                            ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
+                        },
                         onRemove = {
                             scope.launch {
                                 runCatching { catalog.remove(module) }
@@ -289,7 +294,7 @@ private fun ProviderRow(name: String, note: String, onRemove: (() -> Unit)?) {
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

@@ -42,8 +42,10 @@ class ProviderCatalog(
 
     suspend fun importedWithStatus(): List<ImportedProviderStatus> = withContext(Dispatchers.IO) {
         val modules = imported()
-        val statuses = loader.importedProviderStatuses(modules.map { it.path })
-        modules.zip(statuses) { module, initialized -> ImportedProviderStatus(module, initialized) }
+        val validations = loader.validateImportedProviders(modules.map { it.path })
+        modules.zip(validations) { module, validation ->
+            ImportedProviderStatus(module, validation.state, validation.reason)
+        }
     }
 
     /** Where extra provider modules are kept. */
@@ -77,7 +79,15 @@ class ProviderCatalog(
     }
 }
 
-data class ImportedProviderStatus(val module: ImportedWasmProvider, val initialized: Boolean)
+data class ImportedProviderStatus(
+    val module: ImportedWasmProvider,
+    val state: ImportedProviderState,
+    val reason: String? = null,
+) {
+    val initialized: Boolean get() = state == ImportedProviderState.Ready
+}
+
+enum class ImportedProviderState { Ready, Unsupported, Invalid }
 
 /** One provider, as the providers page lists it. */
 data class ProviderInfo(

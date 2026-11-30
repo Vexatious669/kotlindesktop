@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ImportedProviderStatusTest {
 	@Test
@@ -16,6 +17,8 @@ class ImportedProviderStatusTest {
 			assertEquals(1, result.size)
 			assertEquals("broken.wasm", result.single().module.name)
 			assertFalse(result.single().initialized)
+			assertEquals(ImportedProviderState.Invalid, result.single().state)
+			assertTrue(result.single().reason!!.isNotBlank())
 		} finally {
 			root.toFile().deleteRecursively()
 		}

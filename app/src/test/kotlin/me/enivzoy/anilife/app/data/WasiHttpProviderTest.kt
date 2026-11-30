@@ -1,30 +1,34 @@
 package me.enivzoy.anilife.app.data
 
-import ch.qos.logback.classic.Logger
-import ch.qos.logback.classic.spi.ILoggingEvent
-import ch.qos.logback.core.read.ListAppender
-import org.slf4j.LoggerFactory
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WasiHttpProviderTest {
 	@Test
-	fun httpResourceImportInitializes() {
+	fun wasiHttpImportIsRejectedBeforeInstantiation() = runBlocking {
 		val root = Files.createTempDirectory("wasi-http-provider")
 		val path = root.resolve("http.wasm")
-		val logger = LoggerFactory.getLogger("AniLife.providers") as Logger
-		val events = ListAppender<ILoggingEvent>().apply { start() }
-		logger.addAppender(events)
 		try {
 			javaClass.getResourceAsStream("/wasi-http-fixture.wasm")!!.use { Files.copy(it, path) }
-			assertTrue(WasmAnimeProviders(WasmProviderFileStore(root), emptyList()).importedProviderStatus(path))
-			val messages = events.list.joinToString("\n") { it.formattedMessage }
-			assertTrue(messages.contains("requires WASI HTTP"), messages)
-			assertTrue(messages.contains("Initialized imported provider http.wasm as fixture"), messages)
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val validation = loader.validateImported(path)
+			assertEquals(ImportedProviderState.Unsupported, validation.state)
+			assertTrue(validation.reason!!.contains("wasi:http/types@0.2.10"), validation.reason)
+			assertFalse(loader.importedProviderStatus(path))
+			assertEquals(0, loader.activeInstanceCount())
+
+			val status = ProviderCatalog(WasmProviderFileStore(root)).importedWithStatus().single()
+			assertFalse(status.initialized)
+			assertEquals(ImportedProviderState.Unsupported, status.state)
+			assertTrue(status.reason!!.contains("wasi:http/"), status.reason)
+
+			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
+			assertEquals(0, loader.activeInstanceCount())
 		} finally {
-			logger.detachAppender(events)
-			events.stop()
 			Files.deleteIfExists(path)
 			Files.deleteIfExists(root)
 		}

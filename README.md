@@ -30,10 +30,10 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 ### Providers and safety
 
 - Streams use the built-in Miruro integration and nine bundled WebAssembly providers: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko.
-- The Providers page supports imported modules and reports initialization failures. Successful initialization does not guarantee a working stream.
-- Bundled modules and imports without WASI HTTP have fuel, memory and execution-time limits. Other provider HTTP requests are restricted to declared hosts.
-- **Only import providers you trust.** WASI HTTP compatibility providers have no execution limits or HTTP host restrictions and can contact local network services. A faulty or malicious provider can hang the app or exhaust memory.
-- Providers are not directly granted filesystem or process execution access, but a network service they contact could access files or run commands. Provider calls are serialized, so concurrent lookups may wait.
+- The Providers page checks imported modules without running guest code and reports Ready, Unsupported or Invalid. Ready does not guarantee a working stream.
+- Imported modules must be at most **4 MiB** and must not import `wasi:http/` or `wasi:sockets/`. JavaScript bundles from `componentize-js` are unsupported; build providers in Rust.
+- Bundled and supported imported providers use fuel, memory and execution-time limits. Provider HTTP requests are restricted to declared hosts; filesystem and process execution access are not directly granted.
+- **Only import providers you trust.** Calls are serialized to keep callbacks isolated, so concurrent lookups may wait.
 
 ### Diagnostic logging
 
