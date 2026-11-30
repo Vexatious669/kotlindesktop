@@ -93,6 +93,7 @@ internal fun bufferedPlayerOptions(experimental: Boolean): List<Pair<String, Str
 class MpvPlaybackEngine(
     url: String,
     headers: Map<String, String> = emptyMap(),
+    externalAudioUrl: String? = null,
     fallbackDurationSeconds: Double = 0.0,
     serverSubtitles: List<AnimeSubtitleSource> = emptyList(),
     private val startPositionSeconds: Double = 0.0,
@@ -111,6 +112,8 @@ private val playbackBufferSize: String = "auto",
     private val onPresence: (Presence?) -> Unit = {},
     private val onSourceFailure: (String, String) -> Unit = { _, _ -> },
 ) : AutoCloseable {
+
+    private val audioUrl = externalAudioUrl
 
     var positionSeconds by mutableStateOf(0.0)
         private set
@@ -156,6 +159,7 @@ private val playbackBufferSize: String = "auto",
     @Volatile private var sourceSubtitles = serverSubtitles
     @Volatile private var sourceAudioLanguage = preferredAudioLanguage
     @Volatile private var loadedUrl: String? = null
+    @Volatile private var externalAudioAttached = false
     @Volatile private var lastGoodSource: LoadedSource? = null
     @Volatile private var pendingRestore: PlaybackRestore? = null
     @Volatile private var pendingSwitchLabel: String? = null
@@ -265,6 +269,13 @@ private val playbackBufferSize: String = "auto",
                 isLoading = false
                 transition("playing")
                 ActionBreadcrumbs.record("Started playback")
+                if (!externalAudioAttached) {
+                    audioUrl?.takeIf(String::isNotBlank)?.let { external ->
+                        externalAudioAttached = true
+                        runCatching { player?.addExternalAudio(external) }
+                            .onFailure { logger.warn { "mpv external audio failed: ${it.message}" } }
+                    }
+                }
                 player?.getFlagProperty("pause")?.let { isPlaying = !it }
                 player?.getDoubleProperty("duration")
                     ?.takeIf { it.isFinite() && it > 0.0 }

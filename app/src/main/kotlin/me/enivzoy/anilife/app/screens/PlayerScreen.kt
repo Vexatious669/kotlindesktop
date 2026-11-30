@@ -118,6 +118,7 @@ fun PlayerScreen(
     showTitle: String = title,
     url: String? = null,
     headers: Map<String, String> = emptyMap(),
+    audioUrl: String? = null,
     episode: Double? = null,
     episodeTitle: String? = null,
     durationMinutes: Int? = null,
@@ -189,11 +190,12 @@ fun PlayerScreen(
     val currentAlternatives = rememberUpdatedState(alternatives)
 
     val hasStream = url?.takeIf(String::isNotBlank) != null
-    val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream) {
+    val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream, audioUrl) {
         url?.takeIf(String::isNotBlank)?.let { stream ->
             MpvPlaybackEngine(
                 url = stream,
                 headers = headers,
+                externalAudioUrl = audioUrl,
                 fallbackDurationSeconds = fallbackDurationSeconds,
                 serverSubtitles = selectedSource?.subtitles.orEmpty(),
                 startPositionSeconds = resumePosition,
