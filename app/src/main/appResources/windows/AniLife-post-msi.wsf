@@ -1,0 +1,14 @@
+<job>
+  <script language="VBScript">
+    Set shell = CreateObject("WScript.Shell")
+    Set environment = shell.Environment("PROCESS")
+    patchPath = environment("ANILIFE_INSTALLER_PATCH")
+    msiPath = environment("JpMsiFile")
+    If patchPath = "" Or msiPath = "" Then
+      WScript.Echo "Installer patch script or MSI path is missing."
+      WScript.Quit 1
+    End If
+    command = "powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Chr(34) + patchPath + Chr(34) + " " + Chr(34) + msiPath + Chr(34)
+    WScript.Quit shell.Run(command, 0, True)
+  </script>
+</job>

@@ -65,14 +65,7 @@ object MyAnimeListSync {
     @Volatile private var tokens: Tokens? = readTokens()
 
     fun configure() {
-        val fromEnvironment = System.getenv("MAL_CLIENT_ID")?.trim().orEmpty()
-        val fromFile = runCatching {
-            val envFile = File(System.getProperty("user.dir"), ".env")
-            envFile.readLines().firstOrNull { it.trimStart().startsWith("MAL_CLIENT_ID=") }
-                ?.substringAfter('=')?.trim()?.trim('"', '\'')
-        }.getOrNull().orEmpty()
-        val resolved = fromEnvironment.ifBlank { fromFile }.ifBlank { DEFAULT_CLIENT_ID }
-        clientId = resolved.take(128)
+        clientId = configuredClientId("MAL_CLIENT_ID").ifBlank { DEFAULT_CLIENT_ID }.take(128)
         mutableConfigured.value = clientId.isNotBlank()
     }
 

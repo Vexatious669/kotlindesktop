@@ -37,12 +37,14 @@ import me.enivzoy.anilife.app.data.AppSettingsStore
 import me.enivzoy.anilife.app.data.DiagnosticLogging
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
+import me.enivzoy.anilife.app.data.PortableUserDataMigration
 import me.enivzoy.anilife.app.data.SavedWindow
 import me.enivzoy.anilife.app.data.SingleInstance
 import me.enivzoy.anilife.app.data.WindowStateStore
 import me.enivzoy.anilife.app.data.dependencyDirectory
 import me.enivzoy.anilife.app.data.legacyDependencyDirectory
 import me.enivzoy.anilife.app.data.migrateLegacyDependencyDirectory
+import me.enivzoy.anilife.app.data.migrateMachineData
 import me.enivzoy.anilife.app.data.restoreWindowBounds
 import me.enivzoy.anilife.app.screens.SetupScreen
 import java.awt.Color
@@ -79,12 +81,36 @@ private fun skipSetup(): Boolean =
         System.getenv("ANILIFE_SKIP_SETUP") == "1"
 
 fun main() {
+    val instance = if (System.getenv("ANILIFE_ALLOW_MULTIPLE") == "1") {
+        null
+    } else {
+        SingleInstance.acquire(appDataDirectory()) { activateMainWindow() } ?: return
+    }
+    val roaming = System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+    val local = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+    try {
+        PortableUserDataMigration.migrate()
+        if (roaming != null && local != null) {
+            migrateMachineData(File(roaming, "AniLife").toPath(), File(local, "AniLife").toPath())
+        }
+    } catch (failure: IOException) {
+        instance?.close()
+        logger.error(failure) { "Couldn't migrate AniLife data." }
+        javax.swing.JOptionPane.showMessageDialog(
+            null,
+            "AniLife couldn't copy its data to the new location. Your original files were kept.\n\n${failure.message}",
+            "AniLife startup error",
+            javax.swing.JOptionPane.ERROR_MESSAGE,
+        )
+        return
+    }
     val settingsStore = AppSettingsStore()
     DiagnosticLogging.enabled = settingsStore.settings.value.expDiagnosticLogging
     runCatching { DiagnosticsPaths.ensure() }
     try {
         DirectMediaDownloader.ensureDownloadDirectory()
     } catch (failure: IOException) {
+        instance?.close()
         logger.error(failure) { "Couldn't create the default download folder." }
         javax.swing.JOptionPane.showMessageDialog(
             null,
@@ -108,12 +134,7 @@ fun main() {
             System.setProperty("AniLife.mpv.library", it.absolutePath)
         }
     }
-    if (relaunchWithSetupJre()) return
-    val instance = if (System.getenv("ANILIFE_ALLOW_MULTIPLE") == "1") {
-        null
-    } else {
-        SingleInstance.acquire(appDataDirectory()) { activateMainWindow() } ?: return
-    }
+    if (relaunchWithSetupJre { instance?.close() }) return
     instance?.let { acquired -> Runtime.getRuntime().addShutdownHook(Thread { acquired.close() }) }
     application {
     val setupScope = rememberCoroutineScope()
@@ -302,7 +323,7 @@ private fun installFatalExceptionHandler() {
     }
 }
 
-private fun relaunchWithSetupJre(): Boolean {
+private fun relaunchWithSetupJre(beforeRelaunch: () -> Unit): Boolean {
     if (System.getProperty("AniLife.usingSetupJre") == "true") return false
     val launcher = System.getProperty("jpackage.app-path") ?: return false
     val directory = dependencyDirectory()
@@ -320,6 +341,7 @@ private fun relaunchWithSetupJre(): Boolean {
         add(classpath)
         add("me.enivzoy.anilife.app.MainKt")
     }
+    beforeRelaunch()
     ProcessBuilder(command).inheritIO().start()
     return true
 }

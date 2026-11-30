@@ -5,7 +5,8 @@ import java.nio.file.Path
 
 object DiagnosticsPaths {
     val root: Path
-        get() = Path.of(System.getProperty("user.home"), "AppData", "Roaming", "AniLife")
+        get() = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let { Path.of(it, "AniLife") }
+            ?: Path.of(System.getProperty("user.home"), "AppData", "Roaming", "AniLife")
     val logs: Path
         get() = root.resolve("logs")
     val heapDumps: Path

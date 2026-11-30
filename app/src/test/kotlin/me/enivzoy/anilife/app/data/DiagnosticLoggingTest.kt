@@ -2,13 +2,23 @@ package me.enivzoy.anilife.app.data
 
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.joran.JoranConfigurator
+import ch.qos.logback.core.FileAppender
+import me.enivzoy.anilife.core.diagnostics.DiagnosticsPaths
 import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class DiagnosticLoggingTest {
+	@Test
+	fun actualLogConfigurationMatchesDiagnosticsPath() {
+		val context = org.slf4j.LoggerFactory.getILoggerFactory() as LoggerContext
+		val appender = context.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME).getAppender("FILE") as FileAppender<*>
+		assertEquals(DiagnosticsPaths.logs.resolve("anilife.log").toAbsolutePath().normalize(), Path.of(appender.file).toAbsolutePath().normalize())
+	}
+
 	@Test
 	fun preferenceDefaultsOffAndPersistsAcrossRestarts() {
 		val root = Files.createTempDirectory("logging-settings")
@@ -40,7 +50,7 @@ class DiagnosticLoggingTest {
 		try {
 			DiagnosticLogging.enabled = false
 			val xml = javaClass.getResourceAsStream("/logback.xml")!!.bufferedReader().use { it.readText() }
-				.replace("\${user.home}/AppData/Roaming/AniLife/logs", directory.toString().replace('\\', '/'))
+				.replace("\${LOCALAPPDATA:-\${user.home}/AppData/Roaming}/AniLife/logs", directory.toString().replace('\\', '/'))
 			JoranConfigurator().apply { setContext(context); doConfigure(xml.byteInputStream()) }
 			val names = mapOf("anilife.log" to "test.app", "updater.log" to "AniLife.updater", "providers.log" to "AniLife.providers", "servers.log" to "AniLife.servers")
 			fun emit(message: String) = names.values.forEach { context.getLogger(it).warn(message) }

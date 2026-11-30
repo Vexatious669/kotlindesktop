@@ -91,6 +91,8 @@ require(Regex("""^[0-9]+\.[0-9]+\.[0-9]+$""").matches(numericPackageVersion)) {
         "MSI/EXE packaging requires MAJOR.MINOR.PATCH with digits only, e.g. 1.1.1."
 }
 val portableBuild = providers.gradleProperty("portable").orNull == "true"
+val windowsInstallDir = if (portableBuild) "AniLifePortableApp" else "AniLifeApp"
+val windowsUpgradeUuid = if (portableBuild) "b2c3d4e5-f6a7-4890-8bcd-ef0123456789" else "a1b2c3d4-e5f6-4789-9abc-def012345678"
 val generatedVersionResources = layout.buildDirectory.dir("generated/versionResources")
 
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
@@ -142,17 +144,64 @@ compose.desktop {
                 iconFile.set(file("src/main/resources/anilife-256.png"))
             }
             windows {
-                menu = true
-                shortcut = true
+                menu = !portableBuild
+                shortcut = !portableBuild
                 perUserInstall = true
+                installationPath = windowsInstallDir
                 dirChooser = true
                 iconFile.set(file("src/main/resources/anilife.ico"))
-                upgradeUuid = if (portableBuild) {
-                    "b2c3d4e5-f6a7-4890-8bcd-ef0123456789"
-                } else {
-                    "a1b2c3d4-e5f6-4789-9abc-def012345678"
+                upgradeUuid = windowsUpgradeUuid
+            }
+        }
+    }
+}
+
+// Compose clears jpackage's resource directory, so package the app image directly to apply our WiX overrides.
+if (isWindows) {
+    val windowsResources = layout.projectDirectory.dir("src/main/appResources/windows")
+    val appImage = layout.buildDirectory.dir("compose/binaries/main/app/AniLife")
+    val installerIcon = layout.projectDirectory.file("src/main/resources/anilife.ico")
+    val wixDirectory = rootProject.layout.buildDirectory.dir("wix311")
+    val launcher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(21) }
+    listOf("Msi", "Exe").forEach { format ->
+        val destination = layout.buildDirectory.dir("compose/binaries/main/${format.lowercase()}")
+        val installer = tasks.register<Exec>("packagePerUser$format") {
+            dependsOn("createDistributable", rootProject.tasks.named("unzipWix"))
+            inputs.dir(windowsResources)
+            inputs.dir(appImage)
+            inputs.file(installerIcon)
+            inputs.property("version", numericPackageVersion)
+            inputs.property("portable", portableBuild)
+            outputs.dir(destination)
+            val jpackage = launcher.map { it.metadata.installationPath.file("bin/jpackage.exe").asFile }
+            executable(jpackage.get())
+            environment("PATH", "${wixDirectory.get().asFile.absolutePath};${System.getenv("PATH")}")
+            environment("ANILIFE_INSTALLER_PATCH", windowsResources.file("remove-recursive-cleaner.ps1").asFile.absolutePath)
+            args("--type", format.lowercase(), "--app-image", appImage.get().asFile.absolutePath,
+                "--resource-dir", windowsResources.asFile.absolutePath,
+                "--icon", installerIcon.asFile.absolutePath,
+                "--dest", destination.get().asFile.absolutePath,
+                "--name", "AniLife", "--app-version", numericPackageVersion,
+                "--vendor", "github.com/anilifecommunity", "--win-per-user-install",
+                "--install-dir", windowsInstallDir, "--win-upgrade-uuid", windowsUpgradeUuid,
+                "--win-dir-chooser")
+            if (!portableBuild) args("--win-shortcut", "--win-menu", "--win-shortcut-prompt")
+            doFirst { destination.get().asFile.mkdirs() }
+            if (format == "Msi") {
+                val msi = destination.get().file("AniLife-$numericPackageVersion.msi").asFile
+                val patch = windowsResources.file("remove-recursive-cleaner.ps1").asFile
+                doLast {
+                    val process = ProcessBuilder(
+                        "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                        "-File", patch.absolutePath, msi.absolutePath,
+                    ).inheritIO().start()
+                    check(process.waitFor() == 0) { "Failed to remove jpackage's recursive uninstall cleaner" }
                 }
             }
+        }
+        tasks.matching { it.name == "package$format" }.configureEach {
+            dependsOn(installer)
+            onlyIf("The per-user installer task packages the Compose app image") { false }
         }
     }
 }

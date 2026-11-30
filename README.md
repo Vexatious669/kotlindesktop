@@ -47,28 +47,33 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 ### Diagnostic logging
 
 - Logging is **off by default**. Enable **Settings > App > Experimental > Diagnostic logging** and reproduce the issue to collect diagnostics.
-- App, updater, provider and server logs: `%USERPROFILE%\AppData\Roaming\AniLife\logs`. Discord log: `%LOCALAPPDATA%\AniLife\discord-presence.log`.
+- App, updater, provider and server logs: `%LOCALAPPDATA%\AniLife\logs`. Discord log: `%LOCALAPPDATA%\AniLife\discord-presence.log`. Older logs remain in `%APPDATA%\AniLife\logs`.
 - Review logs for private information before sharing; redaction is best-effort. Turning logging off retains existing logs; update status markers and JVM crash dumps may still be created.
 
 ## Install
 
 Download a build from [Releases](../../releases):
 
-- **Base MSI or EXE:** Normal installer with Start Menu and desktop shortcuts; uninstall through Windows Settings.
-- **Portable MSI:** Per-user installation in a folder you choose, without shortcuts.
+- **Base MSI or EXE:** Per-user installation defaults to `%LOCALAPPDATA%\AniLifeApp`; administrator approval is not normally required. You can choose a different installation folder, choose shortcuts, and use the checked **Launch AniLife** option on Finish. Choose a dedicated, writable folder: an existing folder may already contain files with names used by AniLife.
+- **Portable MSI:** Per-user installation defaults to `%LOCALAPPDATA%\AniLifePortableApp`, without shortcuts; its location can also be changed.
 - **Portable EXE:** A single file that unpacks to a temporary folder and launches the app.
 - **Beta builds:** Download artifacts from the latest successful Build workflow on `main`. These builds are untested and require a GitHub sign-in to download.
+- The installer remembers the selected folder in the current user's registry and suggests it on later installs and upgrades. Normal and portable MSI installations remember separate locations. The in-app updater uses that saved location and restarts the application after a successful update.
+- Uninstall removes files installed by the MSI and empty application folders, but leaves unrelated files, user data and downloads in place. The remembered installation location remains in the registry after uninstall.
+- **Moving from an older installation:** Back up `%LOCALAPPDATA%\AniLife` somewhere else before uninstalling or upgrading: older uninstallers can delete it. Uninstall the older version, restore the backup to its original location, and then install and launch the new version. Restore before the first launch, when the one-time migration runs. If an update does not restart AniLife automatically, open it from the Start Menu.
 
 ## First launch
 
-- AniLife manages its dependencies in `%APPDATA%\AniLife\runtime`, migrating known files from `%APPDATA%\bin` and downloading anything missing.
+- User settings, history and provider data are stored under `%APPDATA%\AniLife`. Machine-specific data, credentials, managed runtimes, caches and logs are stored under `%LOCALAPPDATA%\AniLife`; downloaded videos remain in `Videos\AniLife` by default. Update installers are staged separately under `%LOCALAPPDATA%\AniLifeUpdater`.
+- On first launch, AniLife copies eligible settings and provider files from Local to Roaming, and managed runtimes and disco files from Roaming to Local. It keeps the original copies and does not replace existing destination files. The migration runs once; restore an old backup before that first launch. Known dependencies from `%APPDATA%\bin` are also migrated and anything missing is downloaded.
+- Roaming profiles must be enabled by Windows or an administrator to follow a user between computers. Saved absolute paths, including custom download folders, may not exist on another computer.
 - The managed runtime does not search `PATH`, `JAVA_HOME` or other system locations.
 - To use your own libmpv, launch with `-DAniLife.mpv.library=<path to libmpv>`. **Settings > About** shows the loaded library.
 
 ## MyAnimeList sign-in
 
-- A default MAL client ID is provided. You can override it with the `MAL_CLIENT_ID` environment variable or in a `.env` file in the launch directory.
-- To use a `.env` file, copy `.env.example` to `.env` and set `MAL_CLIENT_ID`.
+- A default MAL client ID is provided. You can override it with the `MAL_CLIENT_ID` environment variable or in a `.env` file in the launch directory. On Windows, `%LOCALAPPDATA%\AniLife\.env` is also checked if the launch-directory file does not specify the ID.
+- To use a `.env` file, copy `.env.example` to `.env` and set `MAL_CLIENT_ID`. Keep this file private if it contains secrets.
 
 ## Build from source
 

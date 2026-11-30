@@ -191,9 +191,7 @@ internal class AniListListStore(
 
     private companion object {
         fun appDataDirectory(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife")
+            return portableUserDataDirectory()
         }
     }
 }

@@ -198,13 +198,11 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
         }
     }
 
-    companion object {
-        fun cave(): LocalDownloadsStore = LocalDownloadsStore(downloadsFile("cave-downloads.properties"))
+companion object {
+    fun cave(): LocalDownloadsStore = LocalDownloadsStore(downloadsFile("cave-downloads.properties"))
 
-        private fun downloadsFile(name: String = "downloads.properties"): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/$name")
+    fun downloadsFile(name: String = "downloads.properties"): File {
+        return File(portableUserDataDirectory(), name)
         }
     }
 }

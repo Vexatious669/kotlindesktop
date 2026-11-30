@@ -194,9 +194,7 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
         private val WASM_COMPONENT_HEADER = byteArrayOf(0, 0x61, 0x73, 0x6d, 0x0d, 0, 1, 0)
 
         private fun providerDirectory(): Path {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/providers").toPath()
+            return File(portableUserDataDirectory(), "providers").toPath()
         }
     }
 }

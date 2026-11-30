@@ -38,6 +38,7 @@
 
   <Fragment>
     <UI>
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="JpLaunchApp" Order="1">WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND NOT Installed AND NOT REMOVE</Publish>
       <Dialog Id="ShortcutPromptDlg" Width="370" Height="270" Title="!(loc.ShortcutPromptDlg_Title)" NoMinimize="yes">
         <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes"
                  Text="!(loc.ShortcutPromptDlgDescription)" />
@@ -47,6 +48,8 @@
                  Text="!(loc.ShortcutPromptDlgBannerBitmap)" />
         <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
         <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="InstallLocation" Type="Text" X="20" Y="70" Width="330" Height="45"
+                 Text="!(loc.InstallLocationLabel) [INSTALLDIR]" />
 
         <?ifdef JpDesktopShortcutPrompt ?>
         <Control Type="CheckBox" X="20" Width="200" Height="17" CheckBoxValue="1"
@@ -63,12 +66,6 @@
                  Property="JP_INSTALL_STARTMENU_SHORTCUT"
                  Text="!(loc.ShortcutPromptDlgStartMenuShortcutControlLabel)"/>
         <?endif?>
-
-        <Control Type="CheckBox" X="20" Width="240" Height="17" CheckBoxValue="1"
-                 Id="LaunchAfterInstall"
-                 Y="220"
-                 Property="JP_LAUNCH_AFTER_INSTALL"
-                 Text="!(loc.ShortcutPromptDlgLaunchControlLabel)"/>
 
         <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes"
                  Text="!(loc.WixUINext)" />

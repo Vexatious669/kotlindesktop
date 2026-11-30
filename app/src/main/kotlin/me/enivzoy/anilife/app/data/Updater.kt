@@ -355,8 +355,9 @@ class Updater(
 
         fun logFile(): Path = DiagnosticsPaths.logs.resolve("updater.log")
 
-        fun reportPreviousInstall() {
-            val marker = DiagnosticsPaths.logs.resolve("updater-result.txt")
+        fun reportPreviousInstall() = reportPreviousInstall(DiagnosticsPaths.logs.resolve("updater-result.txt"))
+
+        internal fun reportPreviousInstall(marker: Path) {
             if (!Files.isRegularFile(marker)) return
             val code = runCatching { Files.readString(marker, StandardCharsets.UTF_8).trim() }
                 .getOrNull()

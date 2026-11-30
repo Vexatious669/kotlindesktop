@@ -207,7 +207,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             checkUpdatesOnLaunch = properties.getProperty("checkUpdatesOnLaunch", "true").toBooleanStrictOrNull() ?: true,
             updateChannel = UpdateChannel.parse(properties.getProperty("updateChannel")),
             captionFont = properties.getProperty("captionFont", "sans-serif"),
-            captionFontFile = properties.getProperty("captionFontFile", ""),
+            captionFontFile = resolvePortableFontPath(properties.getProperty("captionFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             buttonColor = properties.getProperty("buttonColor", "#87D66A"),
             backgroundColor = properties.getProperty("backgroundColor", "#0A0F0A"),
             animeCardColor = properties.getProperty("animeCardColor", "#111A11"),
@@ -220,7 +220,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             sidebarIconShape = properties.getProperty("sidebarIconShape", "rounded"),
             sidebarIconsJoined = properties.getProperty("sidebarIconsJoined", "false").toBooleanStrictOrNull() ?: false,
             appFont = properties.getProperty("appFont", "SansSerif"),
-            appFontFile = properties.getProperty("appFontFile", ""),
+            appFontFile = resolvePortableFontPath(properties.getProperty("appFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             downloadDirectory = properties.getProperty("downloadDirectory")?.takeIf(String::isNotBlank),
             playIntro = properties.getProperty("playIntro", "true").toBooleanStrictOrNull() ?: true,
             titleLanguage = properties.getProperty("titleLanguage") ?: if (properties.getProperty("preferEnglishTitles", "true").toBooleanStrictOrNull() ?: true) "english" else "romaji",
@@ -447,9 +447,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 .filter(String::isNotBlank)
 
         private fun settingsFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/settings.properties")
+            return File(portableUserDataDirectory(), "settings.properties")
         }
     }
 }
