@@ -149,7 +149,8 @@ fun AniLifeApp(
     onPlayerPip: (Boolean) -> Unit = {},
     onExitApplication: () -> Unit = {},
 ) {
-    val animeVideoProviders = remember(settingsStore) {
+    var isSillyMode by remember { mutableStateOf(false) }
+    val normalVideoProviders = remember(settingsStore) {
         AnimeVideoProviders(onSourcesDiscovered = { sources ->
             val current = settingsStore.settings.value.serverPriority
             if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
@@ -163,10 +164,25 @@ fun AniLifeApp(
             }
         })
     }
+    val caveProviderFiles = remember { me.enivzoy.anilife.app.data.WasmProviderFileStore.cave() }
+    val caveCatalog = remember { ProviderCatalog(caveProviderFiles) }
+    val caveLibrary = remember { me.enivzoy.anilife.app.data.LocalLibraryStore.cave() }
+    val caveVideoProviders = remember(settingsStore) {
+        AnimeVideoProviders(manualOnly = true, files = caveProviderFiles, onSourcesDiscovered = { sources ->
+            val current = settingsStore.settings.value.caveServerPriority
+            if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
+                settingsStore.update { settings ->
+                    settings.copy(caveServerPriority = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.caveServerPriority, sources))
+                }
+            }
+        })
+    }
+    val animeVideoProviders = if (isSillyMode) caveVideoProviders else normalVideoProviders
+    val continueStore = if (isSillyMode) me.enivzoy.anilife.app.data.CaveContinueStoreInstance else ContinueStoreInstance
     val repository = remember {
         AniListRepository(
             titleLanguage = settingsStore.settings.value.titleLanguage,
-            videoProviders = animeVideoProviders,
+            videoProviders = normalVideoProviders,
         )
     }
     val mediaProviders = remember { ProviderCatalog() }
@@ -177,8 +193,10 @@ fun AniLifeApp(
     val scope = rememberCoroutineScope()
     val downloadScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
     val downloadQueue = remember(repository) { DownloadQueueManager(repository, downloadScope, 2) }
+    val caveDownloads = remember { me.enivzoy.anilife.app.data.CaveDownloads(downloadScope) }
     val upscaleQueue = remember(repository) { UpscaleQueueManager(repository, scope) }
     val downloadJobs by downloadQueue.jobs.collectAsState()
+    val caveDownloadJobs by caveDownloads.queue.jobs.collectAsState()
     val autoDetect = remember(repository) {
         AutoDetectService(library = repository.asAutoDetectLibrary(), scope = downloadScope)
     }
@@ -237,7 +255,9 @@ fun AniLifeApp(
     }
 
     fun shareUpdateLogs() {
-        val text = if (!settings.expDiagnosticLogging) {
+        val text = if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
+            "Diagnostic logging is paused for this session after using Cave incognito. Restart the app to resume it."
+        } else if (!settings.expDiagnosticLogging) {
             "Diagnostic logging is off. Enable it in Settings > App > Experimental and reproduce the issue. Existing logs may be from an earlier session."
         } else runCatching {
             val bytes = Files.readAllBytes(Updater.logFile())
@@ -312,7 +332,7 @@ fun AniLifeApp(
         DiscordOAuth.restore()
     }
     LaunchedEffect(settings.expDiagnosticLogging) {
-        if (settings.expDiagnosticLogging) MemoryProfiler.start(this) else MemoryProfiler.stop()
+        if (me.enivzoy.anilife.app.data.DiagnosticLogging.active) MemoryProfiler.start(this) else MemoryProfiler.stop()
     }
     DisposableEffect(Unit) {
         onDispose { MemoryProfiler.stop() }
@@ -333,9 +353,9 @@ fun AniLifeApp(
     }
 
     // Configuration only: the player reports position/pause/episode changes directly to the worker.
-    LaunchedEffect(settings.discordPresenceEnabled, settings.discordApplicationId) {
+    LaunchedEffect(settings.discordPresenceEnabled, settings.discordApplicationId, isSillyMode, settings.caveIncognito) {
         discordPresence.configure(
-            enabled = settings.discordPresenceEnabled,
+            enabled = settings.discordPresenceEnabled && !(isSillyMode && settings.caveIncognito),
             configuredApplicationId = settings.discordApplicationId,
         )
     }
@@ -363,7 +383,13 @@ fun AniLifeApp(
 
     fun updateSettings(transform: (me.enivzoy.anilife.app.data.AppSettings) -> me.enivzoy.anilife.app.data.AppSettings) {
         settingsStore.update(transform)
+        if (isSillyMode && settingsStore.settings.value.caveIncognito) {
+            me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
+            discordPresence.clear()
+        }
         repository.setTitleLanguage(settingsStore.settings.value.titleLanguage)
+        caveLibrary.setTitleLanguage(settingsStore.settings.value.titleLanguage)
+        caveDownloads.setTitleLanguage(settingsStore.settings.value.titleLanguage)
     }
 
     fun connectDiscord() {
@@ -425,7 +451,7 @@ fun AniLifeApp(
         detail: AnimeDetail,
         entry: me.enivzoy.anilife.app.data.LocalEpisode,
     ): Screen.Player {
-        val all = repository.localEpisodes.value
+        val all = if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value
         val quality = if (entry.isUpscaled()) "4K" else "Downloaded"
         return Screen.Player(
             title = "${detail.title} · Episode ${formatPlayerEpisode(entry.episode)} · $quality",
@@ -433,20 +459,22 @@ fun AniLifeApp(
             detail = detail,
             episode = entry.episode,
             episodeTitle = entry.episodeTitle,
-            episodes = LocalPlayback.seriesEpisodes(all, detail.id, detail.title, detail.episodes),
+            episodes = LocalPlayback.seriesEpisodes(all, detail.id, if (isSillyMode) null else detail.title, detail.episodes),
             audioTrack = entry.audio,
         )
     }
 
     suspend fun resolvePlayerEpisode(target: Screen.Player, episode: Double, audio: String) {
+        val modeAtStart = isSillyMode
         val anime = target.detail ?: return
         val current = screen as? Screen.Player ?: return
         if (current.detail?.id != anime.id) return
         val label = formatPlayerEpisode(episode)
+        val localEpisodes = if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value
         val local = me.enivzoy.anilife.app.data.LocalPlayback.find(
-            entries = repository.localEpisodes.value,
+            entries = localEpisodes,
             animeId = anime.id,
-            title = anime.title,
+            title = if (isSillyMode) null else anime.title,
             episode = episode,
             audio = audio,
         )
@@ -464,9 +492,9 @@ fun AniLifeApp(
                 episode = episode,
                 episodeTitle = local.episodeTitle ?: target.episodeTitles[episode],
                 episodes = me.enivzoy.anilife.app.data.LocalPlayback.seriesEpisodes(
-                    repository.localEpisodes.value,
+                    localEpisodes,
                     anime.id,
-                    anime.title,
+                    if (isSillyMode) null else anime.title,
                     anime.episodes,
                 ).let { localNumbers ->
                     (target.episodes + localNumbers).distinct().sorted()
@@ -484,8 +512,9 @@ fun AniLifeApp(
             episode = episode,
             dub = onlineAudio.equals("Dub", ignoreCase = true),
         )
+        if (modeAtStart != isSillyMode || screen !is Screen.Player) return
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-        val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, settingsStore.settings.value.serverPriority)
+        val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority)
         val selected = enabled.firstOrNull()
         if (selected == null) {
             me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$episode resolved=${resolved.size}")
@@ -502,11 +531,12 @@ fun AniLifeApp(
         if (fallback) logger.warn { "fallback server used for episode=$episode selected=${selected.provider}/${selected.server}" }
         val now = screen as? Screen.Player ?: return
         if (now.detail?.id != anime.id) return
-        val numbers = (rows.map { it.number } + me.enivzoy.anilife.app.data.LocalPlayback.availableEpisodes(
-            repository.localEpisodes.value,
+        val localNumbers = me.enivzoy.anilife.app.data.LocalPlayback.availableEpisodes(
+            localEpisodes,
             anime.id,
-            anime.title,
-        )).distinct().sorted()
+            if (isSillyMode) null else anime.title,
+        )
+        val numbers = (rows.map { it.number } + localNumbers).distinct().sorted()
         screen = now.copy(
             title = "${anime.title} · Episode $label · ${selected.provider} ${selected.quality ?: selected.format.uppercase()}",
             url = selected.url,
@@ -524,7 +554,7 @@ fun AniLifeApp(
     }
 
     fun smartDownloadNext(anime: AnimeDetail?, episode: Double, audio: String) {
-        if (!settings.expSmartDownloads || anime == null) return
+        if (isSillyMode || !settings.expSmartDownloads || anime == null) return
         val onlineAudio = playbackAudio(audio, settings.audio)
         val key = "${anime.id}:$episode"
         if (key in smartDownloaded) return
@@ -636,13 +666,12 @@ fun AniLifeApp(
     }
 
     var paletteOpen by remember { mutableStateOf(false) }
-    var isSillyMode by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isSillyMode) {
-        if (isSillyMode) SillyMode.start() else SillyMode.stop()
+    LaunchedEffect(isSillyMode, settings.caveMusic) {
+        if (isSillyMode && settings.caveMusic) SillyMode.start() else SillyMode.stop()
     }
-    LaunchedEffect(screen is Screen.Player, isSillyMode) {
-        if (screen is Screen.Player) SillyMode.pause() else if (isSillyMode) SillyMode.resume()
+    LaunchedEffect(screen is Screen.Player, isSillyMode, settings.caveMusic) {
+        if (screen is Screen.Player) SillyMode.pause() else if (isSillyMode && settings.caveMusic) SillyMode.resume()
     }
     DisposableEffect(Unit) {
         onDispose { SillyMode.stop() }
@@ -650,7 +679,7 @@ fun AniLifeApp(
 
     Box(
         Modifier.fillMaxSize()
-            .discoMode(isSillyMode && screen !is Screen.Player)
+            .discoMode(isSillyMode && settings.caveDiscoMode && screen !is Screen.Player)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
                     (event.isCtrlPressed || event.isMetaPressed) &&
@@ -670,12 +699,17 @@ fun AniLifeApp(
                 onNavigate = ::navigateTo,
                 onRandom = ::pickRandom,
                 onSearch = { paletteOpen = true },
-                downloadProgress = downloadQueueProgress(downloadJobs),
+                downloadProgress = downloadQueueProgress(if (isSillyMode) caveDownloadJobs else downloadJobs),
                 sillyMode = isSillyMode,
                 onSillyMode = {
+                    if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
+                        me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
+                        discordPresence.clear()
+                    }
                     isSillyMode = !isSillyMode
                     repository.setOnlyAdult(isSillyMode)
-                    if (isSillyMode) updateSettings { it.copy(volume = 100) }
+                    backStack.clear()
+                    screen = Screen.Home
                 },
             )
         }
@@ -714,17 +748,19 @@ fun AniLifeApp(
                         onOpen = { navigateTo(Screen.Detail(it)) },
                         onContinue = { entry ->
                             val local = LocalPlayback.pick(
-                                repository.localEpisodes.value,
+                                if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value,
                                 entry.anime.id,
-                                entry.anime.title,
+                                if (isSillyMode) null else entry.anime.title,
                                 entry.progress.episode.toDouble(),
                                 settings.audio.lowercase(),
                             )
                             if (local != null) {
                                 navigateTo(localPlayerScreen(entry.anime.toDetail(), local))
                             } else {
+                                val modeAtStart = isSillyMode
                                 scope.launch {
                                     val detail = runCatching { repository.detail(entry.anime.id) }.getOrNull()
+                                    if (modeAtStart != isSillyMode || screen != Screen.Home) return@launch
                                     if (detail != null) {
                                         val nextEp = (entry.progress.episode).takeIf { it > 0.0 }
                                         navigateTo(Screen.Watch(detail, nextEp))
@@ -735,22 +771,29 @@ fun AniLifeApp(
                             }
                         },
                         onContentReady = { homeLoaded = true },
+                        caveMode = isSillyMode,
+                        continueStore = continueStore,
+                        caveLibrary = if (isSillyMode) caveLibrary else null,
                     )
                     Screen.Browse -> BrowseScreen(
                         repository = repository,
                         settings = settings,
                         onOpen = { navigateTo(Screen.Detail(it)) },
                     )
-                    Screen.Schedule -> ScheduleScreen(repository = repository, onOpen = { navigateTo(Screen.Detail(it)) })
+                    Screen.Schedule -> ScheduleScreen(repository = repository, onOpen = { navigateTo(Screen.Detail(it)) }, caveLibrary = if (isSillyMode) caveLibrary else null)
                     Screen.Library -> LibraryScreen(
                         repository = repository,
                         onOpen = { navigateTo(Screen.Detail(it)) },
                         onBrowse = { navigateTo(Screen.Browse) },
+                        caveLibrary = if (isSillyMode) caveLibrary else null,
                     )
                     Screen.Settings -> SettingsScreen(
                         settings = settings,
+                        caveMode = isSillyMode,
+                        caveCatalog = caveCatalog,
+                        normalCatalog = mediaProviders,
                         repository = repository,
-                        videoProviders = animeVideoProviders,
+                        videoProviders = normalVideoProviders,
                         discordState = discordState,
                         onSettingsChange = ::updateSettings,
                         onDiscordConnect = ::connectDiscord,
@@ -770,7 +813,11 @@ fun AniLifeApp(
                         onOpenAnime = { navigateTo(Screen.Detail(it)) },
                     )
                     Screen.Profile -> ProfileScreen(onOpenAnime = { navigateTo(Screen.Detail(it)) })
-                    Screen.Downloads -> DownloadsScreen(
+                    Screen.Downloads -> if (isSillyMode) me.enivzoy.anilife.app.screens.CaveDownloadsScreen(
+                        downloads = caveDownloads,
+                        onPlay = { entry -> navigateTo(localPlayerScreen(entry.anime.toDetail(), entry)) },
+                        onBrowse = { navigateTo(Screen.Browse) },
+                    ) else DownloadsScreen(
                         repository = repository,
                         settings = settings,
                         onSettingsChange = ::updateSettings,
@@ -795,23 +842,24 @@ fun AniLifeApp(
                         onBack = ::goBack,
                         onOpen = { navigateTo(Screen.Detail(it)) },
 onWatch = { detail, episode, serverSelectionEnabled ->
-    val continueEpisode = ContinueStoreInstance.entries.value
+    val continueEpisode = if (isSillyMode && settings.caveIncognito) null else continueStore.entries.value
         .firstOrNull { it.anime.id == detail.id }
         ?.progress?.episode?.toDouble()
     val audio = settings.audio.lowercase()
     val wanted = episode ?: continueEpisode
+    val localEpisodes = if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value
     val local = when {
         wanted != null -> LocalPlayback.find(
-            repository.localEpisodes.value,
+            localEpisodes,
             detail.id,
-            detail.title,
+            if (isSillyMode) null else detail.title,
             wanted,
             audio,
         )
         else -> LocalPlayback.find(
-            repository.localEpisodes.value,
+            localEpisodes,
             detail.id,
-            detail.title,
+            if (isSillyMode) null else detail.title,
             1.0,
             audio,
         )
@@ -833,7 +881,11 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         },
                         queueManager = downloadQueue,
                         settings = settings,
-                        currentServerPriority = { settingsStore.settings.value.serverPriority },
+                        caveMode = isSillyMode,
+                        caveLibrary = if (isSillyMode) caveLibrary else null,
+                        caveDownloads = if (isSillyMode) caveDownloads else null,
+                        continueStore = continueStore,
+                        currentServerPriority = if (isSillyMode) ({ settingsStore.settings.value.caveServerPriority }) else ({ settingsStore.settings.value.serverPriority }),
                     )
                     is Screen.Watch -> AnimeWatchScreen(
                         detail = target.detail,
@@ -841,7 +893,10 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         providers = animeVideoProviders,
                         initialEpisode = target.initialEpisode,
                         serverSelectionEnabled = target.serverSelectionEnabled,
-                        serverPriority = settings.serverPriority,
+                        serverPriority = if (isSillyMode) settings.caveServerPriority else settings.serverPriority,
+                        caveMode = isSillyMode,
+                        privatePlayback = isSillyMode && settings.caveIncognito,
+                        continueStore = continueStore,
                         onBack = ::goBack,
                         onPlay = { title, url, headers, alternatives, episode, episodeTitle, episodes, episodeTitles, episodeThumbnails ->
                             navigateTo(
@@ -862,6 +917,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         },
                     )
                     is Screen.Player -> {
+                        val privatePlayback = isSillyMode && settings.caveIncognito
                         LaunchedEffect(target.detail?.id, target.episode) {
                             val anime = target.detail ?: return@LaunchedEffect
                             val episodeNumber = target.episode ?: return@LaunchedEffect
@@ -900,7 +956,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             val now = screen as? Screen.Player ?: return@LaunchedEffect
                             if (now.detail?.id != anime.id || now.episode != episodeNumber) return@LaunchedEffect
                             screen = now.copy(
-                                alternatives = me.enivzoy.anilife.app.data.prioritizeServers(mergeVideoSources(now.alternatives + others), settingsStore.settings.value.serverPriority),
+                                alternatives = me.enivzoy.anilife.app.data.prioritizeServers(mergeVideoSources(now.alternatives + others), if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority),
                                 audioResolving = false,
                                 audioError = if (failure) "Couldn't check the other audio tracks." else null,
                             )
@@ -910,8 +966,8 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             showTitle = target.detail?.title?.takeIf(String::isNotBlank) ?: target.title.substringBefore(" · Episode "),
                             url = target.url,
                             headers = target.headers,
-                            audioUrl = target.audioUrl,
-                            alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives, settings.serverPriority),
+audioUrl = target.audioUrl,
+alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives, if (isSillyMode) settings.caveServerPriority else settings.serverPriority),
                             audioResolving = target.audioResolving,
                             audioError = target.audioError,
                             episode = target.episode,
@@ -922,6 +978,8 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             episodeThumbnails = target.episodeThumbnails,
                             detail = target.detail,
                             settings = settings,
+                            continueStore = continueStore,
+                            privatePlayback = privatePlayback,
                             onSettingsChange = { updated -> updateSettings { updated } },
                             isFullscreen = playerFullscreen,
                             isPipMode = isPipMode,
@@ -951,7 +1009,9 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                                 else screen = target.copy(episode = episode, episodeTitle = target.episodeTitles[episode])
                             },
                             onPresence = { presence ->
-                                if (presence != null) {
+                                if (privatePlayback) {
+                                    Unit
+                                } else if (presence != null) {
                                     discordPresence.show(presence)
                                 } else {
                                     // mpv reports an end-of-file and Compose disposes the old engine when
@@ -1009,6 +1069,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
             onOpenAnime = { navigateTo(Screen.Detail(it)) },
             onNavigate = ::navigateTo,
             onDismiss = { paletteOpen = false },
+            caveMode = isSillyMode,
         )
     }
 

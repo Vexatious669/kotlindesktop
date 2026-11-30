@@ -262,7 +262,7 @@ class Updater(
         if (!Files.isRegularFile(stagedInstaller)) {
             throw UpdateException("downloaded installer is missing: ${redactForLog(stagedInstaller.toString())}")
         }
-        val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.enabled }
+        val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.active }
         val marker = logs.resolve("updater-result.txt")
         val command = installCommand(stagedInstaller, msiLog)
         val processInfo = ProcessHandle.current().info()
@@ -355,8 +355,9 @@ class Updater(
 
         fun logFile(): Path = DiagnosticsPaths.logs.resolve("updater.log")
 
-        fun reportPreviousInstall() {
-            val marker = DiagnosticsPaths.logs.resolve("updater-result.txt")
+        fun reportPreviousInstall() = reportPreviousInstall(DiagnosticsPaths.logs.resolve("updater-result.txt"))
+
+        internal fun reportPreviousInstall(marker: Path) {
             if (!Files.isRegularFile(marker)) return
             val code = runCatching { Files.readString(marker, StandardCharsets.UTF_8).trim() }
                 .getOrNull()

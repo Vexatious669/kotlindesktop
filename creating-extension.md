@@ -6,7 +6,7 @@ Modules are not granted filesystem directories or process execution capabilities
 
 ## How imported providers are loaded
 
-On every episode lookup the app runs the nine bundled modules, then every `.wasm` file in the providers folder (`%LOCALAPPDATA%\AniLife\providers` on Windows, `~/.local/share/AniLife/providers` on Linux). A file you import or drop in there is picked up on the next lookup, with no restart. A file that has changed is reloaded. Files over 4 MiB and modules importing WASI HTTP or sockets are rejected before instantiation. If a module cannot be loaded, the app prints `[provider] could not load <file>: <reason>` to stderr and skips it. The Providers page distinguishes Ready, Unsupported and Invalid modules without running guest code.
+On every episode lookup the app runs the nine bundled modules, then every `.wasm` file in the providers folder (`%APPDATA%\AniLife\providers` on Windows, `~/.local/share/AniLife/providers` on Linux). A file you import or drop in there is picked up on the next lookup, with no restart. A file that has changed is reloaded. Files over 4 MiB and modules importing WASI HTTP or sockets are rejected before instantiation. If a module cannot be loaded, the app prints `[provider] could not load <file>: <reason>` to stderr and skips it. The Providers page distinguishes Ready, Unsupported and Invalid modules without running guest code.
 
 Your module can import the host interface as either `anilili:provider/host@1.0.0` (`package anilili:provider@1.0.0;`) or `AniLife:provider/host@1.0.0` (`package AniLife:provider@1.0.0;`). The app registers its host functions under both names. Component imports are exact and case-sensitive, so any other spelling fails to link, and the app treats a failed link as "no streams".
 
@@ -343,7 +343,7 @@ The importer checks the `\0asm` header, enforces the 4 MiB cap, compiles the mod
 ## Testing and debugging
 
 Imported providers are stored at:
-- **Windows:** `%LOCALAPPDATA%\AniLife\providers`
+- **Windows:** `%APPDATA%\AniLife\providers`
 - **Linux:** `~/.local/share/AniLife/providers`
 
 Import via **Providers -> Add provider (.wasm or .json)**. Identical files are deduplicated by SHA-256; different files with the same filename get a `(2)` suffix.

@@ -1,5 +1,6 @@
 package me.enivzoy.anilife.app.screens
 
+import me.enivzoy.anilife.app.data.portableUserDataDirectory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -151,6 +152,9 @@ import javax.swing.filechooser.FileNameExtensionFilter
 @Composable
 internal fun SettingsScreen(
     settings: AppSettings,
+    caveMode: Boolean = false,
+    caveCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
+    normalCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
     repository: AniListRepository,
     videoProviders: me.enivzoy.anilife.app.data.AnimeVideoProviders,
     discordState: DiscordPresenceState,
@@ -171,11 +175,16 @@ internal fun SettingsScreen(
     var listeningForAction by remember { mutableStateOf<PlayerAction?>(null) }
     var shortcutMessage by remember { mutableStateOf<String?>(null) }
 
-    val results = remember(query) {
+    LaunchedEffect(caveMode) {
+        if (!caveMode && page == SettingsPage.Cave) page = SettingsPage.Player
+    }
+    val results = remember(query, caveMode) {
         val needle = query.trim()
         if (needle.isEmpty()) emptyList()
         else settingSearchEntries.filter { entry ->
-            "${entry.label} ${entry.page.title} ${entry.keywords}".contains(needle, ignoreCase = true)
+            (caveMode || entry.page != SettingsPage.Cave) &&
+                (!caveMode || entry.page !in setOf(SettingsPage.Servers, SettingsPage.Accounts, SettingsPage.Data, SettingsPage.Downloads)) &&
+                "${entry.label} ${entry.page.title} ${entry.keywords}".contains(needle, ignoreCase = true)
         }
     }
 
@@ -204,6 +213,7 @@ internal fun SettingsScreen(
                 SettingsSidebar(
                     page = page,
                     query = query,
+                    caveMode = caveMode,
                     width = settingsSidebarWidth,
                     onQueryChange = { query = it },
                     onSelect = {
@@ -255,6 +265,7 @@ internal fun SettingsScreen(
                                         onListen = { listeningForAction = it },
                                         shortcutMessage = shortcutMessage,
                                     )
+                                    SettingsPage.Cave -> CaveSettings(settings, caveCatalog, normalCatalog, onSettingsChange)
                                     SettingsPage.Subtitles -> SubtitleSettings(settings, onSettingsChange)
                                     SettingsPage.Downloads -> DownloadSettings(
                                         settings = settings,
@@ -322,6 +333,7 @@ private enum class SettingsPage(
     val keywords: String,
 ) {
     Player("Player", "Playback, skipping, and how the player looks", Icons.Rounded.PlayCircle, "audio dubbed sub resume autoplay skip volume picture gpu hardware decoding performance"),
+    Cave("The Cave", "Cave appearance and sound", Icons.Rounded.VideoLibrary, "cave disco music"),
     Subtitles("Subtitles", "Captions, language, and text size", Icons.Rounded.Subtitles, "captions subtitles language text size"),
     Downloads("Downloads", "Where episodes are saved", Icons.Rounded.Download, "folder directory storage path"),
     Servers("Servers", "The video providers AniLife plays through", Icons.Rounded.Dns, "providers streaming wasm servers extensions"),
@@ -353,6 +365,9 @@ private val settingSearchEntries = listOf(
     SettingSearchEntry("Player volume", SettingsPage.Player, "audio sound volume"),
 SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebind shortcuts pause seek volume fullscreen"),
     SettingSearchEntry("GPU acceleration", SettingsPage.Player, "hardware decoding gpu graphics card cpu decoder performance"),
+    SettingSearchEntry("Disco mode", SettingsPage.Cave, "animation colors"),
+    SettingSearchEntry("Music", SettingsPage.Cave, "sound soundtrack"),
+    SettingSearchEntry("Incognito", SettingsPage.Cave, "privacy history progress discord logs"),
     SettingSearchEntry("Show captions by default", SettingsPage.Subtitles, "captions subtitles text default"),
     SettingSearchEntry("Preferred caption language", SettingsPage.Subtitles, "captions subtitles language"),
     SettingSearchEntry("Caption size", SettingsPage.Subtitles, "captions subtitles text scale size"),
@@ -389,6 +404,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
 private fun SettingsSidebar(
     page: SettingsPage,
     query: String,
+    caveMode: Boolean,
     width: Dp,
     onQueryChange: (String) -> Unit,
     onSelect: (SettingsPage) -> Unit,
@@ -417,7 +433,10 @@ private fun SettingsSidebar(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            SettingsPage.entries.forEach { entry ->
+            SettingsPage.entries.filter {
+                (caveMode || it != SettingsPage.Cave) &&
+                    (!caveMode || it !in setOf(SettingsPage.Servers, SettingsPage.Accounts, SettingsPage.Data, SettingsPage.Downloads))
+            }.forEach { entry ->
                 val selected = entry == page && query.isBlank()
                 Row(
                     Modifier.fillMaxWidth()
@@ -987,9 +1006,7 @@ private val captionTextColors = listOf("#FFFFFF", "#FFEB3B", "#4DD0E1", "#81C784
 private val captionBackgroundColors = listOf("#000000", "#424242", "#0B2848", "#FFFFFF")
 
 private fun captionFontsDirectory(): File {
-    val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-        ?: File(System.getProperty("user.home"), ".local/share")
-    return File(base, "AniLife/fonts")
+    return File(portableUserDataDirectory(), "fonts")
 }
 
 private fun applyCaptionPreset(settings: AppSettings, preset: String): AppSettings = when (preset) {
@@ -1509,6 +1526,130 @@ private fun AutoDetectRow(
         }
         SettingsButton("Add", enabled = folder.settled && selected != null) { onImport(choice) }
         SettingsButton("Ignore") { onIgnore() }
+    }
+}
+
+@Composable
+private fun CaveSettings(
+    settings: AppSettings,
+    catalog: me.enivzoy.anilife.app.data.ProviderCatalog,
+    normalCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var providers by remember { mutableStateOf<List<me.enivzoy.anilife.app.data.ImportedProviderStatus>>(emptyList()) }
+    var normalProviders by remember { mutableStateOf<List<me.enivzoy.anilife.app.data.ImportedWasmProvider>>(emptyList()) }
+    var showNormalProviders by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    suspend fun refresh() {
+        try {
+            providers = catalog.importedWithStatus()
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            error = failure.message ?: "Couldn't read Cave providers."
+        }
+    }
+    LaunchedEffect(catalog) { refresh() }
+    SettingsNote("Incognito is still being tested. It cannot hide your activity from websites or remove existing files and logs. With it off, your accounts and Discord can show Cave activity.")
+    SettingsRow("Incognito", "Don't save watching progress, update your accounts, or show what you're watching on Discord. App logging pauses until restart.") {
+        SettingsSwitch(settings.caveIncognito) { enabled -> onSettingsChange { it.copy(caveIncognito = enabled) } }
+    }
+    SettingsRow("Disco mode", "Animate the Cave with disco colours.") {
+        SettingsSwitch(settings.caveDiscoMode) { enabled -> onSettingsChange { it.copy(caveDiscoMode = enabled) } }
+    }
+    SettingsRow("Music", "Play the Cave soundtrack independently of disco mode.") {
+        SettingsSwitch(settings.caveMusic) { enabled -> onSettingsChange { it.copy(caveMusic = enabled) } }
+    }
+    SettingsSection("Cave providers") {
+        SettingsNote("Only providers added here are used for Cave streams.")
+        error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+        if (providers.isEmpty()) SettingsNote("No Cave providers added.")
+        providers.forEach { status ->
+            val state = when (status.state) {
+                me.enivzoy.anilife.app.data.ImportedProviderState.Ready -> "Ready"
+                me.enivzoy.anilife.app.data.ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
+                me.enivzoy.anilife.app.data.ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
+            }
+            SettingsRow(status.module.name, state) {
+                SettingsButton("Remove") {
+                    scope.launch {
+                        error = null
+                        try { catalog.remove(status.module); refresh() }
+                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (failure: Exception) { error = failure.message ?: "Couldn't remove provider." }
+                    }
+                }
+            }
+        }
+        SettingsButton("Choose from your providers") {
+            scope.launch {
+                error = null
+                try {
+                    normalProviders = normalCatalog.imported()
+                    showNormalProviders = true
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (failure: Exception) { error = failure.message ?: "Couldn't read your providers." }
+            }
+        }
+        if (showNormalProviders) {
+            if (normalProviders.isEmpty()) SettingsNote("No providers have been added to the main area.")
+            normalProviders.forEach { provider ->
+                val added = providers.any { it.module.sha256 == provider.sha256 }
+                SettingsRow(provider.name) {
+                    SettingsButton(if (added) "Added" else "Add to Cave", enabled = !added) {
+                        scope.launch {
+                            error = null
+                            try { catalog.import(provider.path); refresh() }
+                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (failure: Exception) { error = failure.message ?: "Couldn't add provider." }
+                        }
+                    }
+                }
+            }
+        }
+        SettingsButton("Add providers from files") {
+            val selected = chooseProviderFiles()
+            if (selected.isNotEmpty()) {
+                scope.launch {
+                    error = null
+                    val failures = importProviderFiles(selected, catalog)
+                    refresh()
+                    error = (failures + listOfNotNull(error)).takeIf { it.isNotEmpty() }?.joinToString("\n")
+                }
+            }
+        }
+    }
+    SettingsSection("Cave servers") {
+        SettingsNote("Servers appear when you open episodes. Move your favourites to the top, or turn off any you don't want to use.")
+        if (settings.caveServerPriority.isEmpty()) SettingsNote("No Cave servers discovered yet.")
+        settings.caveServerPriority.forEachIndexed { index, item ->
+            val activeIndex = settings.caveServerPriority.filter { it.enabled }.indexOf(item)
+            val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
+            SettingsRow("${item.provider} / ${item.server}", rank) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SettingsSwitch(item.enabled) { enabled ->
+                        onSettingsChange { current -> current.copy(caveServerPriority = current.caveServerPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = enabled) else it }) }
+                    }
+                    SettingsButton("↑", enabled = index > 0) {
+                        onSettingsChange { current ->
+                            val rows = current.caveServerPriority.toMutableList()
+                            val from = rows.indexOfFirst { it.provider == item.provider && it.server == item.server }
+                            if (from > 0) rows.add(from - 1, rows.removeAt(from))
+                            current.copy(caveServerPriority = rows)
+                        }
+                    }
+                    SettingsButton("↓", enabled = index < settings.caveServerPriority.lastIndex) {
+                        onSettingsChange { current ->
+                            val rows = current.caveServerPriority.toMutableList()
+                            val from = rows.indexOfFirst { it.provider == item.provider && it.server == item.server }
+                            if (from >= 0 && from < rows.lastIndex) rows.add(from + 1, rows.removeAt(from))
+                            current.copy(caveServerPriority = rows)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

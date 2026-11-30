@@ -130,6 +130,8 @@ fun PlayerScreen(
     audioError: String? = null,
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
+    privatePlayback: Boolean = false,
     onSettingsChange: (AppSettings) -> Unit = {},
     isFullscreen: Boolean = true,
     isPipMode: Boolean = false,
@@ -143,6 +145,9 @@ fun PlayerScreen(
     onPresence: (Presence?) -> Unit = {},
     onBack: () -> Unit,
 ) {
+    val privacyLatch = remember { me.enivzoy.anilife.app.data.PlaybackPrivacyGate(privatePlayback) }
+    if (privatePlayback) privacyLatch.protect()
+    val isPrivatePlayback = privacyLatch.isPrivate
     val orderedEpisodes = remember(episodes) { episodes.filter { it.isFinite() }.distinct().sorted() }
     val previous = remember(orderedEpisodes, episode) { previousEpisodeNumber(orderedEpisodes, episode) }
     val next = remember(orderedEpisodes, episode) { nextEpisodeNumber(orderedEpisodes, episode) }
@@ -161,11 +166,11 @@ fun PlayerScreen(
         skipTimes = runCatching { aniskip.skipTimes(malId, ep, length) }.getOrNull()
     }
 
-    val resumePosition = remember(detail?.id, episode, settings.resumePlayback) {
+    val resumePosition = remember(detail?.id, episode, settings.resumePlayback, continueStore, isPrivatePlayback) {
         val animeId = detail?.id ?: return@remember 0.0
         val ep = episode ?: return@remember 0.0
-        if (!settings.resumePlayback) return@remember 0.0
-        ContinueStoreInstance.positionFor(animeId, ep) ?: 0.0
+        if (isPrivatePlayback || !settings.resumePlayback) return@remember 0.0
+        continueStore.positionFor(animeId, ep) ?: 0.0
     }
     val playbackInfo = remember(
         detail?.id, showTitle, title, episode, episodeTitle, detail?.episodes, detail?.cover,
@@ -181,7 +186,7 @@ fun PlayerScreen(
     }
     // Keep the callback stable so the engine (created once per stream) never captures a stale one.
     val presenceReporter = rememberUpdatedState(onPresence)
-    val reportPresence = remember { { p: Presence? -> presenceReporter.value(p) } }
+    val reportPresence = remember { { p: Presence? -> privacyLatch.whenAllowed { presenceReporter.value(p) } } }
     val currentAlternatives = rememberUpdatedState(alternatives)
 
     val hasStream = url?.takeIf(String::isNotBlank) != null
@@ -322,19 +327,21 @@ fun PlayerScreen(
     val currentPos = rememberUpdatedState(positionSeconds)
     val currentDur = rememberUpdatedState(durationSeconds)
     val currentEp = rememberUpdatedState(episode)
-    LaunchedEffect(animeCard) {
-        if (animeCard == null) return@LaunchedEffect
+    LaunchedEffect(animeCard, continueStore, isPrivatePlayback) {
+        if (animeCard == null || isPrivatePlayback) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(10_000L)
+            if (privacyLatch.isPrivate) return@LaunchedEffect
             val ep = currentEp.value ?: continue
-            ContinueStoreInstance.upsert(animeCard, ep, currentPos.value, currentDur.value)
+            privacyLatch.whenAllowed { continueStore.upsert(animeCard, ep, currentPos.value, currentDur.value) }
         }
     }
-    androidx.compose.runtime.DisposableEffect(animeCard) {
+    androidx.compose.runtime.DisposableEffect(animeCard, continueStore) {
         onDispose {
+            if (privacyLatch.isPrivate) return@onDispose
             val a = animeCard ?: return@onDispose
             val ep = currentEp.value ?: return@onDispose
-            ContinueStoreInstance.upsert(a, ep, currentPos.value, currentDur.value)
+            privacyLatch.whenAllowed { continueStore.upsert(a, ep, currentPos.value, currentDur.value) }
         }
     }
 
@@ -462,36 +469,38 @@ fun PlayerScreen(
         nextEpisode.value?.let(onEpisodeChange)
     }
 
-    LaunchedEffect(engine, engine?.hasEnded, animeCard?.malId, episode) {
-        if (engine?.hasEnded == true) {
+    LaunchedEffect(engine, engine?.hasEnded, animeCard?.malId, episode, isPrivatePlayback) {
+        if (!isPrivatePlayback && engine?.hasEnded == true) {
             val malId = animeCard?.malId ?: return@LaunchedEffect
             val watched = episode?.toInt() ?: return@LaunchedEffect
-            runCatching { MyAnimeListSync.syncCompletedEpisode(malId, watched) }
+            privacyLatch.whenAllowedSuspending { runCatching { MyAnimeListSync.syncCompletedEpisode(malId, watched) } }
         }
     }
     // AniList progress is submitted once the configured share of the episode has been watched
     // (settings.aniListSubmitPercent, default 80%); a finished episode always submits as well.
     var aniListSubmitted by remember(animeCard?.id, episode) { mutableStateOf(false) }
-    LaunchedEffect(engine, settings.aniListSubmitPercent, animeCard?.id, episode) {
+    LaunchedEffect(engine, settings.aniListSubmitPercent, animeCard?.id, episode, isPrivatePlayback) {
+        if (isPrivatePlayback) return@LaunchedEffect
         val player = engine ?: return@LaunchedEffect
         val anime = animeCard ?: return@LaunchedEffect
         val watched = episode ?: return@LaunchedEffect
         if (settings.aniListSubmitPercent >= 100) return@LaunchedEffect
         while (!aniListSubmitted) {
             kotlinx.coroutines.delay(1000)
+            if (privacyLatch.isPrivate) return@LaunchedEffect
             val duration = player.durationSeconds
             if (duration > 0.0 && player.positionSeconds / duration * 100.0 >= settings.aniListSubmitPercent) {
                 aniListSubmitted = true
-                AniListSync.syncCompletedEpisode(anime, watched)
+                privacyLatch.whenAllowedSuspending { AniListSync.syncCompletedEpisode(anime, watched) }
             }
         }
     }
-    LaunchedEffect(engine, engine?.hasEnded, animeCard?.id, episode) {
-        if (engine?.hasEnded == true && !aniListSubmitted) {
+    LaunchedEffect(engine, engine?.hasEnded, animeCard?.id, episode, isPrivatePlayback) {
+        if (!isPrivatePlayback && engine?.hasEnded == true && !aniListSubmitted) {
             val anime = animeCard ?: return@LaunchedEffect
             val watched = episode ?: return@LaunchedEffect
             aniListSubmitted = true
-            AniListSync.syncCompletedEpisode(anime, watched)
+            privacyLatch.whenAllowedSuspending { AniListSync.syncCompletedEpisode(anime, watched) }
         }
     }
 

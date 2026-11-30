@@ -45,7 +45,7 @@ class ProviderLogTest {
 		DiagnosticLogging.enabled = true
 		try {
 			val xml = javaClass.getResourceAsStream("/logback.xml")!!.bufferedReader().use { it.readText() }
-				.replace("\${user.home}/AppData/Roaming/AniLife/logs", directory.toString().replace('\\', '/'))
+				.replace("\${LOCALAPPDATA:-\${user.home}/AppData/Roaming}/AniLife/logs", directory.toString().replace('\\', '/'))
 			val configurator = JoranConfigurator()
 			configurator.context = context
 			configurator.doConfigure(xml.byteInputStream())

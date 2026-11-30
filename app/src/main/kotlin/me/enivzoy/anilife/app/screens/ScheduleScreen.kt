@@ -84,7 +84,9 @@ import kotlinx.coroutines.isActive
 fun ScheduleScreen(
     repository: AniListRepository,
     onOpen: (Long) -> Unit,
+    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore? = null,
 ) {
+    val caveEntries by (caveLibrary?.entries ?: repository.libraryEntries).collectAsState()
     var attempt by remember { mutableIntStateOf(0) }
     var state by remember { mutableStateOf<LoadState<List<AiringEntry>>>(LoadState.Loading) }
     val zone = remember { ZoneId.systemDefault() }
@@ -115,7 +117,7 @@ fun ScheduleScreen(
     }
     LaunchedEffect(malUser?.id, listAttempt) {
         malError = null
-        if (malUser == null) return@LaunchedEffect
+        if (caveLibrary != null || malUser == null) return@LaunchedEffect
         malLoading = true
         try {
             MyAnimeListSync.list()
@@ -129,7 +131,7 @@ fun ScheduleScreen(
     }
     LaunchedEffect(aniListUser?.id, listAttempt) {
         aniListError = null
-        if (aniListUser == null || listAttempt == 0) return@LaunchedEffect
+        if (caveLibrary != null || aniListUser == null || listAttempt == 0) return@LaunchedEffect
         try {
             AniListSync.refreshList()
         } catch (cancelled: CancellationException) {
@@ -138,14 +140,15 @@ fun ScheduleScreen(
             aniListError = "Couldn't refresh AniList. ${failure.message.orEmpty()}"
         }
     }
-    val libraryIds = remember(aniListUser, aniListEntries) {
-        if (aniListUser == null) emptySet() else aniListEntries.mapTo(mutableSetOf()) { it.anime.id }
+    val libraryIds = remember(aniListUser, aniListEntries, caveLibrary, caveEntries) {
+        if (caveLibrary != null) caveEntries.filter { it.isAdult }.mapTo(mutableSetOf()) { it.id }
+        else if (aniListUser == null) emptySet() else aniListEntries.filterNot { it.anime.isAdult }.mapTo(mutableSetOf()) { it.anime.id }
     }
-    val malIds = remember(malUser, malEntries) {
-        if (malUser == null) emptySet() else malEntries.mapTo(mutableSetOf()) { it.id }
+    val malIds = remember(malUser, malEntries, caveLibrary) {
+        if (caveLibrary != null || malUser == null) emptySet() else malEntries.mapTo(mutableSetOf()) { it.id }
     }
     ScheduleContent(
-        entries = (state as? LoadState.Ready)?.value.orEmpty(),
+        entries = scheduleEntriesForArea((state as? LoadState.Ready)?.value.orEmpty(), caveLibrary != null),
         libraryIds = libraryIds,
         malIds = malIds,
         today = today,
@@ -156,9 +159,10 @@ fun ScheduleScreen(
         loading = state == LoadState.Loading,
         error = (state as? LoadState.Failed)?.message,
         onRetry = { attempt++ },
-        listLoading = malLoading || aniListStatus.syncing || aniListStatus.connection == AniListConnection.RESTORING,
-        listMessage = listOfNotNull(malError, aniListError ?: aniListStatus.message).joinToString(" · ").takeIf(String::isNotBlank),
-        accountsConnected = aniListUser != null || malUser != null,
+        listLoading = caveLibrary == null && (malLoading || aniListStatus.syncing || aniListStatus.connection == AniListConnection.RESTORING),
+        listMessage = if (caveLibrary != null) null else listOfNotNull(malError, aniListError ?: aniListStatus.message).joinToString(" · ").takeIf(String::isNotBlank),
+        accountsConnected = caveLibrary != null || aniListUser != null || malUser != null,
+        caveMode = caveLibrary != null,
         onRetryLists = { listAttempt++ },
         onSelectDate = { date ->
             selectedDate = date
@@ -184,6 +188,7 @@ private fun ScheduleContent(
     listLoading: Boolean,
     listMessage: String?,
     accountsConnected: Boolean,
+    caveMode: Boolean,
     onRetryLists: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onOpen: (Long) -> Unit,
@@ -218,10 +223,11 @@ private fun ScheduleContent(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
-                MyListButton(selected = onlyMyList, onClick = { onlyMyList = !onlyMyList })
+                MyListButton(selected = onlyMyList, label = if (caveMode) "My Cave library" else "My AniList / MAL", onClick = { onlyMyList = !onlyMyList })
             }
             Text(
                 when {
+                    caveMode && onlyMyList -> "Only titles in your Cave library · confirmed AniList times"
                     onlyMyList && listLoading -> "Loading your AniList / MyAnimeList lists…"
                     onlyMyList && !accountsConnected -> "Connect AniList or MyAnimeList in Profile to see your list, or turn off My AniList / MAL to browse all."
                     onlyMyList -> "Only anime in your AniList or MyAnimeList lists · confirmed AniList times"
@@ -284,7 +290,7 @@ private fun ScheduleContent(
 }
 
 @Composable
-private fun MyListButton(selected: Boolean, onClick: () -> Unit) {
+private fun MyListButton(selected: Boolean, label: String, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Row(
         Modifier.clip(shape)
@@ -303,7 +309,7 @@ private fun MyListButton(selected: Boolean, onClick: () -> Unit) {
             modifier = Modifier.size(16.dp),
         )
         Text(
-            "My AniList / MAL",
+            label,
             color = if (selected) AniLifeColors.PrimaryForeground else AniLifeColors.Foreground,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -867,6 +873,9 @@ internal fun scheduleRangeBounds(anchor: LocalDate, zone: ZoneId): Pair<Long, Lo
     return dates.first().atStartOfDay(zone).toEpochSecond() to
         dates.last().plusDays(1).atStartOfDay(zone).toEpochSecond()
 }
+
+internal fun scheduleEntriesForArea(entries: List<AiringEntry>, caveMode: Boolean): List<AiringEntry> =
+    entries.filter { it.anime.isAdult == caveMode }
 
 internal fun filterScheduleEntries(
     entries: List<AiringEntry>,

@@ -62,6 +62,7 @@ data class SubtitleAppearance(
 data class AppSettings(
     val audio: String = "sub",
     val serverPriority: List<ServerPreference> = emptyList(),
+    val caveServerPriority: List<ServerPreference> = emptyList(),
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
@@ -140,6 +141,9 @@ data class AppSettings(
     val autoDetectEnabled: Boolean = false,
     val autoDetectDirectories: List<String> = emptyList(),
     val autoDetectSettleSeconds: Int = 45,
+    val caveDiscoMode: Boolean = true,
+    val caveMusic: Boolean = true,
+    val caveIncognito: Boolean = false,
 ) {
     val subtitleAppearance: SubtitleAppearance
         get() = SubtitleAppearance(
@@ -177,6 +181,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
                 ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
+            caveServerPriority = (1..(properties.getProperty("caveServerPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 0)).map { index ->
+                ServerPreference(properties.getProperty("caveServerPriority${index}Provider", ""), properties.getProperty("caveServerPriority${index}Server", ""), properties.getProperty("caveServerPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
+            }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
             autoplayNextEpisode = properties.getProperty("autoplayNextEpisode", "true").toBooleanStrictOrNull() ?: true,
@@ -200,7 +207,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             checkUpdatesOnLaunch = properties.getProperty("checkUpdatesOnLaunch", "true").toBooleanStrictOrNull() ?: true,
             updateChannel = UpdateChannel.parse(properties.getProperty("updateChannel")),
             captionFont = properties.getProperty("captionFont", "sans-serif"),
-            captionFontFile = properties.getProperty("captionFontFile", ""),
+            captionFontFile = resolvePortableFontPath(properties.getProperty("captionFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             buttonColor = properties.getProperty("buttonColor", "#87D66A"),
             backgroundColor = properties.getProperty("backgroundColor", "#0A0F0A"),
             animeCardColor = properties.getProperty("animeCardColor", "#111A11"),
@@ -213,7 +220,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             sidebarIconShape = properties.getProperty("sidebarIconShape", "rounded"),
             sidebarIconsJoined = properties.getProperty("sidebarIconsJoined", "false").toBooleanStrictOrNull() ?: false,
             appFont = properties.getProperty("appFont", "SansSerif"),
-            appFontFile = properties.getProperty("appFontFile", ""),
+            appFontFile = resolvePortableFontPath(properties.getProperty("appFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             downloadDirectory = properties.getProperty("downloadDirectory")?.takeIf(String::isNotBlank),
             playIntro = properties.getProperty("playIntro", "true").toBooleanStrictOrNull() ?: true,
             titleLanguage = properties.getProperty("titleLanguage") ?: if (properties.getProperty("preferEnglishTitles", "true").toBooleanStrictOrNull() ?: true) "english" else "romaji",
@@ -249,6 +256,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
             expDiagnosticLogging = properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull() ?: false,
+            caveDiscoMode = properties.getProperty("caveDiscoMode", "true").toBooleanStrictOrNull() ?: true,
+            caveMusic = properties.getProperty("caveMusic", "true").toBooleanStrictOrNull() ?: true,
+            caveIncognito = properties.getProperty("caveIncognito", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
@@ -270,6 +280,12 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 setProperty("serverPriority${index + 1}Provider", preference.provider)
                 setProperty("serverPriority${index + 1}Server", preference.server)
                 setProperty("serverPriority${index + 1}Enabled", preference.enabled.toString())
+            }
+            setProperty("caveServerPriorityCount", settings.caveServerPriority.size.toString())
+            settings.caveServerPriority.forEachIndexed { index, preference ->
+                setProperty("caveServerPriority${index + 1}Provider", preference.provider)
+                setProperty("caveServerPriority${index + 1}Server", preference.server)
+                setProperty("caveServerPriority${index + 1}Enabled", preference.enabled.toString())
             }
             setProperty("subtitleLanguage", settings.subtitleLanguage)
             setProperty("subtitlesByDefault", settings.subtitlesByDefault.toString())
@@ -341,6 +357,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
             setProperty("expDiagnosticLogging", settings.expDiagnosticLogging.toString())
+            setProperty("caveDiscoMode", settings.caveDiscoMode.toString())
+            setProperty("caveMusic", settings.caveMusic.toString())
+            setProperty("caveIncognito", settings.caveIncognito.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
@@ -428,9 +447,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 .filter(String::isNotBlank)
 
         private fun settingsFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/settings.properties")
+            return File(portableUserDataDirectory(), "settings.properties")
         }
     }
 }

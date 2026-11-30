@@ -42,7 +42,7 @@ object DiscordPresenceLog {
     fun logFile(): String = file.absolutePath
 
     private fun write(level: String, message: String, failure: Throwable?) {
-        if (!DiagnosticLogging.enabled) return
+        if (!DiagnosticLogging.active) return
         val line = "[Discord][${LocalTime.now().format(formatter)}][${Thread.currentThread().name}] $level: $message"
         println(line)
         if (failure != null) {

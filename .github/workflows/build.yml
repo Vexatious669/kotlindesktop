@@ -102,7 +102,7 @@ jobs:
           Copy-Item (Get-ChildItem "$bin/msi/*.msi" | Select-Object -First 1) "dist/anilife-$($env:VERSION).base.msi"
           Copy-Item (Get-ChildItem "$bin/exe/*.exe" | Select-Object -First 1) "dist/anilife-$($env:VERSION).base.exe"
 
-      - name: Build portable .msi (no shortcuts, per-user, choose folder)
+      - name: Build portable .msi (no shortcuts, per-user)
         run: |
           .\gradlew :app:packageMsi "-PappVersion=$env:VERSION" -Pportable=true --no-daemon --no-configuration-cache
           $msi = Get-ChildItem "app/build/compose/binaries/main/msi/*.msi" | Sort-Object LastWriteTime -Descending | Select-Object -First 1

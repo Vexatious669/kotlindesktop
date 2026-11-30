@@ -64,8 +64,36 @@ import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import java.awt.Desktop
+import java.net.URI
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 private val logger = KotlinLogging.logger {}
+
+internal fun caveSearchUri(title: String): URI {
+    require(title.isNotBlank()) { "A title is required to search." }
+    val query = URLEncoder.encode("${title.trim()} adult anime watch online", StandardCharsets.UTF_8)
+    return URI.create("https://www.google.com/search?q=$query")
+}
+
+@Composable
+private fun CaveSearchFallback(title: String) {
+    var failure by remember(title) { mutableStateOf<String?>(null) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("Search Google for this title and ‘adult anime watch online’. Your browser and search provider will receive the query.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+        OutlinedButton(onClick = {
+            try {
+                check(Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) { "Browser opening is not available on this system." }
+                Desktop.getDesktop().browse(caveSearchUri(title))
+                failure = null
+            } catch (error: Exception) {
+                failure = error.message ?: "Couldn't open your browser."
+            }
+        }) { Text("Search in browser") }
+        failure?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    }
+}
 
 @Composable
 fun AnimeWatchScreen(
@@ -75,6 +103,9 @@ fun AnimeWatchScreen(
     initialEpisode: Double? = null,
     serverSelectionEnabled: Boolean = false,
     serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
+    caveMode: Boolean = false,
+    privatePlayback: Boolean = false,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
     onBack: () -> Unit,
     onPlay: (String, String, Map<String, String>, List<AnimeVideoSource>, Double, String?, List<Double>, Map<Double, String>, Map<Double, String>) -> Unit,
 ) {
@@ -82,9 +113,9 @@ fun AnimeWatchScreen(
     val title = detail.title
     val currentServerPriority by rememberUpdatedState(serverPriority)
     val aniListEntries by AniListSync.entries.collectAsState()
-    val continueEntries by ContinueStoreInstance.entries.collectAsState()
-    val watchedEpisodes = aniListEntries.firstOrNull { it.anime.id == anilistId }?.progress ?: 0
-    val continueProgress = continueEntries.firstOrNull { it.anime.id == anilistId }?.progress
+    val continueEntries by continueStore.entries.collectAsState()
+    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull { it.anime.id == anilistId }?.progress ?: 0
+    val continueProgress = if (privatePlayback) null else continueEntries.firstOrNull { it.anime.id == anilistId }?.progress
     var episodes by remember(anilistId) { mutableStateOf<List<AnimeEpisode>>(emptyList()) }
     var loading by remember(anilistId) { mutableStateOf(true) }
     var error by remember(anilistId) { mutableStateOf<String?>(null) }
@@ -96,7 +127,8 @@ fun AnimeWatchScreen(
         mutableStateOf(initialEpisode.takeUnless { serverSelectionEnabled })
     }
     var dub by remember(anilistId) { mutableStateOf(false) }
-    val localEntries by repository.localEpisodes.collectAsState()
+    val storedLocalEntries by repository.localEpisodes.collectAsState()
+    val localEntries = if (caveMode) emptyList() else storedLocalEntries
     var onlineOverride by remember(anilistId, selectedEpisode) { mutableStateOf(false) }
 
     LaunchedEffect(anilistId) {
@@ -105,7 +137,7 @@ fun AnimeWatchScreen(
         try {
             val found = providers.episodes(anilistId, detail.episodes, detail.malId)
             val missingTitles = found.filter { it.title.isNullOrBlank() }.map { it.number }
-            val withTitles = if (missingTitles.isNotEmpty()) {
+            val withTitles = if (!caveMode && missingTitles.isNotEmpty()) {
                 val metadataTitles = repository.episodeTitles(
                     AnimeCard(
                         id = detail.id,
@@ -252,7 +284,10 @@ fun AnimeWatchScreen(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 when {
                     loading -> LoadingState("Finding episodes")
-                    episodes.isEmpty() -> EmptyState(error ?: "No episodes are available.")
+                    episodes.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(error ?: "No episodes are available.")
+                        if (caveMode) CaveSearchFallback(title)
+                    }
                     resolving == activeEpisode || playWhenResolved == activeEpisode -> LoadingState("Finding the best available stream")
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyState(error ?: "Couldn't start this episode.")
@@ -263,6 +298,7 @@ fun AnimeWatchScreen(
                             resolving = activeEpisode
                             resolveAttempt++
                         }) { Text("Try again") }
+                        if (caveMode) CaveSearchFallback(title)
                     }
                 }
             }
@@ -283,7 +319,10 @@ fun AnimeWatchScreen(
                 Spacer(Modifier.height(12.dp))
                 when {
                     loading -> LoadingState("Finding episodes")
-                    episodes.isEmpty() -> EmptyState(error ?: "No episodes are available.")
+                    episodes.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(error ?: "No episodes are available.")
+                        if (caveMode) CaveSearchFallback(title)
+                    }
                     else -> {
                         val episodeListState = rememberLazyListState()
                         Box(Modifier.weight(1f)) {
@@ -419,7 +458,10 @@ fun AnimeWatchScreen(
                         }
                     }
                     resolving == activeEpisode && sources.isEmpty() -> LoadingState("Checking servers")
-                    sources.isEmpty() -> EmptyState(error ?: "No servers are available for this episode.")
+                    sources.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        EmptyState(error ?: "No servers are available for this episode.")
+                        if (caveMode) CaveSearchFallback(title)
+                    }
                     else -> {
                         val grouped = sources.groupBy { it.resolvedLanguage }
                         val serverListState = rememberLazyListState()
