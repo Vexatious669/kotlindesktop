@@ -146,7 +146,7 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
                         meanScore = profile.meanScore / 10.0,
                         statuses = profile.statuses,
                         watching = anilistEntries
-                            .filter { it.status == AniListListStatus.CURRENT || it.status == AniListListStatus.REPEATING }
+                            .filter { !it.anime.isAdult && (it.status == AniListListStatus.CURRENT || it.status == AniListListStatus.REPEATING) }
                             .sortedByDescending { it.updatedAt }
                             .map { entry ->
                                 val total = entry.anime.episodes?.takeIf { it > 0 } ?: (entry.progress + 1)

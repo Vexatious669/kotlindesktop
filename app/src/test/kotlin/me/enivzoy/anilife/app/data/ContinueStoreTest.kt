@@ -10,6 +10,25 @@ class ContinueStoreTest {
     private fun anime(id: Long = 7) = AnimeCard(id = id, title = "Test show")
 
     @Test
+    fun separateHistoryFilesDoNotShareProgress() {
+        val root = Files.createTempDirectory("AniLife-continue-separate")
+        try {
+            val normalFile = root.resolve("continue.properties").toFile()
+            val caveFile = root.resolve("cave-continue.properties").toFile()
+            val normal = ContinueStore(normalFile)
+            val cave = ContinueStore(caveFile)
+            normal.upsert(anime(), 1.0, 20.0, 100.0)
+            cave.upsert(anime(), 2.0, 50.0, 100.0)
+            assertEquals(17.0, ContinueStore(normalFile).positionFor(7, 1.0))
+            assertNull(ContinueStore(normalFile).positionFor(7, 2.0))
+            assertEquals(47.0, ContinueStore(caveFile).positionFor(7, 2.0))
+            assertNull(ContinueStore(caveFile).positionFor(7, 1.0))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun theSavedPositionIsOfferedBackThreeSeconds() {
         val root = Files.createTempDirectory("AniLife-continue")
         try {

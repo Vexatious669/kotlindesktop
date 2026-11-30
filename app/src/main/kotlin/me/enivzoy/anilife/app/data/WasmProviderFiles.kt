@@ -187,6 +187,8 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
         .ifBlank { "provider" }
 
     companion object {
+        fun cave(): WasmProviderFileStore = WasmProviderFileStore(providerDirectory().resolveSibling("cave-providers"))
+
         private const val WASM_HEADER_SIZE = 8L
         private val WASM_CORE_HEADER = byteArrayOf(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0)
         private val WASM_COMPONENT_HEADER = byteArrayOf(0, 0x61, 0x73, 0x6d, 0x0d, 0, 1, 0)

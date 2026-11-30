@@ -75,8 +75,9 @@ fun LibraryScreen(
     repository: AniListRepository,
     onOpen: (Long) -> Unit,
     onBrowse: () -> Unit,
+    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore? = null,
 ) {
-    val localEntries by repository.libraryEntries.collectAsState()
+    val localEntries by (caveLibrary?.entries ?: repository.libraryEntries).collectAsState()
     val localEpisodes by repository.localEpisodes.collectAsState()
     val upscaledIds = remember(localEpisodes) {
         localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
@@ -86,11 +87,18 @@ fun LibraryScreen(
     val syncStatus by AniListSync.status.collectAsState()
 
     when {
+        caveLibrary != null -> LocalLibrary(
+            entries = localEntries.filter { it.isAdult },
+            upscaledIds = emptySet(),
+            onOpen = onOpen,
+            onBrowse = onBrowse,
+            caveMode = true,
+        )
         syncStatus.connection == AniListConnection.RESTORING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = AniLifeColors.Primary)
         }
         user != null -> AniListLibrary(
-            entries = remoteEntries,
+            entries = remoteEntries.filterNot { it.anime.isAdult },
             userName = user!!.name,
             scoreFormat = user!!.scoreFormat,
             syncMessage = syncStatus.message,
@@ -100,7 +108,7 @@ fun LibraryScreen(
             onBrowse = onBrowse,
         )
         else -> LocalLibrary(
-            entries = localEntries,
+            entries = localEntries.filterNot { it.isAdult },
             upscaledIds = upscaledIds,
             onOpen = onOpen,
             onBrowse = onBrowse,
@@ -114,13 +122,14 @@ private fun LocalLibrary(
     upscaledIds: Set<Long>,
     onOpen: (Long) -> Unit,
     onBrowse: () -> Unit,
+    caveMode: Boolean = false,
 ) {
     if (entries.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyPanel(
                 icon = Icons.Rounded.VideoLibrary,
-                title = "Your AniList library is ready",
-                message = "Connect AniList to see your account list here, or save anime locally from its detail page.",
+                title = if (caveMode) "Your Cave library is empty" else "Your AniList library is ready",
+                message = if (caveMode) "Save titles from their details page to see them here." else "Connect AniList to see your account list here, or save anime locally from its detail page.",
                 action = {
                     Button(
                         onClick = onBrowse,
@@ -143,7 +152,7 @@ private fun LocalLibrary(
                 Text("Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "${entries.size} local save${if (entries.size == 1) "" else "s"} · connect AniList to use your account list",
+                    text = if (caveMode) "${entries.size} saved title${if (entries.size == 1) "" else "s"}" else "${entries.size} local save${if (entries.size == 1) "" else "s"} · connect AniList to use your account list",
                     color = AniLifeColors.MutedForeground,
                     fontSize = 14.sp,
                 )

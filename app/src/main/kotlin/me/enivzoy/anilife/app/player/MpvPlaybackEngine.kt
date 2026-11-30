@@ -642,7 +642,8 @@ private val playbackBufferSize: String = "auto",
             return Mpv(initialOptions = playbackOptions(headers, hwdec))
         } catch (e: Exception) {
             if (hwdec != "no") {
-                System.err.println("mpv[warn]: GPU decoding was disabled for this video: ${e.message}. Falling back to CPU decoding.")
+                System.err.println("mpv[warn]: GPU decoding was disabled; falling back to CPU decoding.")
+                logger.warn(e) { "GPU decoding initialization failed; falling back to CPU decoding" }
                 return Mpv(initialOptions = playbackOptions(headers, "no"))
             }
             throw e

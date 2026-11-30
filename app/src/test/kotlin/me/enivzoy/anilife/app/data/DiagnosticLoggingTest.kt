@@ -50,6 +50,10 @@ class DiagnosticLoggingTest {
 			emit("enabled-entry")
 			names.keys.forEach { assertTrue(Files.readString(directory.resolve(it)).contains("enabled-entry"), it) }
 			val sizes = names.keys.associateWith { Files.size(directory.resolve(it)) }
+			DiagnosticLogging.suppressedForSession = true
+			emit("private-entry")
+			names.keys.forEach { assertFalse(Files.readString(directory.resolve(it)).contains("private-entry"), it) }
+			DiagnosticLogging.suppressedForSession = false
 			DiagnosticLogging.enabled = false
 			emit("disabled-after")
 			names.keys.forEach {
@@ -58,6 +62,7 @@ class DiagnosticLoggingTest {
 			}
 		} finally {
 			DiagnosticLogging.enabled = false
+			DiagnosticLogging.suppressedForSession = false
 			context.stop()
 			directory.toFile().deleteRecursively()
 		}

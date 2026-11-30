@@ -81,6 +81,8 @@ private fun resolutionOf(quality: String?): Int =
 class AnimeVideoProviders(
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(),
     private val onSourcesDiscovered: (List<AnimeVideoSource>) -> Unit = {},
+    private val manualOnly: Boolean = false,
+    private val files: WasmProviderFileStore = WasmProviderFileStore(),
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
@@ -88,13 +90,16 @@ class AnimeVideoProviders(
     @Volatile private var streamingConfig: JsonObject? = null
     private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long)
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
-    private val wasmProviders by lazy { WasmAnimeProviders() }
+    private val wasmProviders by lazy {
+        if (manualOnly) WasmAnimeProviders(files = files, providerFiles = emptyList()) else WasmAnimeProviders(files = files)
+    }
 
     suspend fun episodes(
         anilistId: Long,
         expectedCount: Int? = null,
         malId: Long? = null,
     ): List<AnimeEpisode> = withContext(Dispatchers.IO) {
+        if (manualOnly) return@withContext (1..(expectedCount ?: 1).coerceIn(1, MAX_FALLBACK_EPISODES)).map { AnimeEpisode(it.toDouble(), null) }
         val catalogEpisodes = runCatching {
             val title = title(anilistId) ?: return@runCatching emptyList()
             val root = json.parseToJsonElement(get("v1/anime/${path(title)}/episodes", mapOf("limit" to "10000"))) as? JsonObject
@@ -203,11 +208,11 @@ class AnimeVideoProviders(
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
         val cacheKey = "$anilistId|$episode|$dub|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         if (refresh) sourceCache.remove(cacheKey)
-        else sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
+        else if (!manualOnly) sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
         val startedAt = System.nanoTime()
         ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
         val result = try {
-            miruroSources(anilistId, episode, dub)
+            if (manualOnly) emptyList() else miruroSources(anilistId, episode, dub)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -234,7 +239,7 @@ class AnimeVideoProviders(
         ProviderLog.info("Lookup completed episode=$episode dub=$dub miruro=${result.size} wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
         ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
         if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
-        if (combined.isNotEmpty()) {
+        if (combined.isNotEmpty() && !manualOnly) {
             if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
                 val now = System.currentTimeMillis()
                 sourceCache.entries.removeIf { it.value.expiresAt <= now }

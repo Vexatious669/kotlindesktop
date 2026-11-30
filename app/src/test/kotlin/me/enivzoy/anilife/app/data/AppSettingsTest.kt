@@ -12,6 +12,48 @@ import xyz.orbitary.perigee.activity.ActivityType
 
 class AppSettingsTest {
     @Test
+    fun caveServerPrioritiesPersistSeparately() {
+        val root = Files.createTempDirectory("AniLife-settings-cave-servers")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            val store = AppSettingsStore(file)
+            val normal = listOf(ServerPreference("Normal", "One"))
+            val cave = listOf(ServerPreference("Private", "Two", false), ServerPreference("Private", "One"))
+            store.update { it.copy(serverPriority = normal, caveServerPriority = cave) }
+            val restored = AppSettingsStore(file).settings.value
+            assertEquals(normal, restored.serverPriority)
+            assertEquals(cave, restored.caveServerPriority)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun caveMusicAndDiscoDefaultOnAndPersistIndependently() {
+        val root = Files.createTempDirectory("AniLife-settings-cave")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            file.writeText("audio=sub\n")
+            val store = AppSettingsStore(file)
+            assertTrue(store.settings.value.caveDiscoMode)
+            assertTrue(store.settings.value.caveMusic)
+            assertFalse(store.settings.value.caveIncognito)
+            store.update { it.copy(caveDiscoMode = false, caveIncognito = true) }
+            var restored = AppSettingsStore(file).settings.value
+            assertFalse(restored.caveDiscoMode)
+            assertTrue(restored.caveMusic)
+            assertTrue(restored.caveIncognito)
+            store.update { it.copy(caveDiscoMode = true, caveMusic = false, caveIncognito = false) }
+            restored = AppSettingsStore(file).settings.value
+            assertTrue(restored.caveDiscoMode)
+            assertFalse(restored.caveMusic)
+            assertFalse(restored.caveIncognito)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullscreenPreferenceDefaultsOnForNewAndExistingSettingsAndCanBeReenabled() {
         val root = Files.createTempDirectory("AniLife-settings-fullscreen")
         try {

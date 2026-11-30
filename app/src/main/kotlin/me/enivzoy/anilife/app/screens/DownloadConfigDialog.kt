@@ -81,8 +81,10 @@ fun DownloadConfigDialog(
     onDismiss: () -> Unit,
     onConfirm: (DownloadConfig) -> Unit,
     serverOptions: List<String> = listOf("Auto"),
+    displayedSaveDirectory: String = defaultSaveDirectory,
+    unknownEpisodeFallback: Int = 0,
 ) {
-    val totalEpisodes = detail.episodes ?: 0
+    val totalEpisodes = detail.episodes?.takeIf { it > 0 } ?: unknownEpisodeFallback
     val episodes = remember(detail.id, totalEpisodes) { (1..totalEpisodes).toList() }
     val ranges = remember(episodes) { episodes.chunked(100) }
     val startEpisode = defaultStartEpisode.coerceIn(1, totalEpisodes.coerceAtLeast(1))
@@ -198,6 +200,9 @@ fun DownloadConfigDialog(
                             onCheckedChange = { skipFiller = it },
                         )
 
+                        if ((detail.episodes ?: 0) <= 0 && unknownEpisodeFallback > 0) {
+                            Text("Episode count is unknown; only episode 1 is available here.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                        }
                         if (episodes.isEmpty()) {
                             Text("No episodes available.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                         } else {
@@ -273,7 +278,7 @@ fun DownloadConfigDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Saved as files in $defaultSaveDirectory",
+                                "Saved as files in $displayedSaveDirectory",
                                 color = AniLifeColors.MutedForeground,
                                 fontSize = 12.sp,
                                 maxLines = 1,

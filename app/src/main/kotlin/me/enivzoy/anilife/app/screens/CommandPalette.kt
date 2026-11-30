@@ -72,6 +72,7 @@ fun CommandPalette(
     onOpenAnime: (Long) -> Unit,
     onNavigate: (Screen) -> Unit,
     onDismiss: () -> Unit,
+    caveMode: Boolean = false,
 ) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<AnimeCard>>(emptyList()) }
@@ -148,6 +149,7 @@ fun CommandPalette(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(AniLifeColors.Border))
                 PaletteBody(
                     searchingTitles = searchingTitles,
+                    caveMode = caveMode,
                     results = results,
                     searching = searching,
                     failed = failed,
@@ -168,6 +170,7 @@ fun CommandPalette(
 @Composable
 private fun PaletteBody(
     searchingTitles: Boolean,
+    caveMode: Boolean,
     results: List<AnimeCard>,
     searching: Boolean,
     failed: Boolean,
@@ -183,7 +186,7 @@ private fun PaletteBody(
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp),
             )
-            PALETTE_PAGES.forEach { entry ->
+            PALETTE_PAGES.filter { !caveMode || it.screen == Screen.Home || it.screen == Screen.Browse || it.screen == Screen.Settings || it.screen == Screen.Schedule || it.screen == Screen.Library || it.screen == Screen.Downloads }.forEach { entry ->
                 PaletteRow(
                     icon = entry.icon,
                     label = entry.label,

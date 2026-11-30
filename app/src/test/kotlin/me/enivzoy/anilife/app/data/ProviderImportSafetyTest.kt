@@ -10,6 +10,25 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ProviderImportSafetyTest {
+	@Test
+	fun providersAreCopiedOnlyWhenExplicitlyAdded() = runBlocking {
+		val root = Files.createTempDirectory("separate-provider-lists")
+		try {
+			val source = root.resolve("source.wasm")
+			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, source) }
+			val normal = ProviderCatalog(WasmProviderFileStore(root.resolve("normal")))
+			val cave = ProviderCatalog(WasmProviderFileStore(root.resolve("cave")))
+			val imported = normal.import(source)
+			assertTrue(cave.imported().isEmpty())
+			val copied = cave.import(imported.path)
+			assertEquals(imported.sha256, copied.sha256)
+			cave.remove(copied)
+			assertEquals(listOf(imported.sha256), normal.imported().map { it.sha256 })
+		} finally {
+			root.toFile().deleteRecursively()
+		}
+	}
+
 	private fun oversizedWasm(): ByteArray = ByteArray((MAX_PROVIDER_MODULE_BYTES + 1).toInt()).apply {
 		byteArrayOf(0, 0x61, 0x73, 0x6d, 0x0d, 0, 1, 0).copyInto(this)
 	}
