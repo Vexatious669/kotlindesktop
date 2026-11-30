@@ -98,13 +98,13 @@ fun DownloadConfigDialog(
     val selectedEpisodes = remember { mutableStateListOf<Int>() }
 
     remember(detail.id) {
-        selectedEpisodes.addAll(episodes.filter { it >= startEpisode && it !in downloadedEpisodeNumbers })
+        selectedEpisodes.addAll(episodes.asSequence().filter { it >= startEpisode && it !in downloadedEpisodeNumbers })
         true
     }
 
     val selectedCount by remember { derivedStateOf { selectedEpisodes.size } }
-    val selectedPerRange by remember {
-        derivedStateOf { ranges.map { range -> range.count { it in selectedEpisodes } } }
+    val selectedPerRange = remember(ranges) {
+        ranges.map { range -> derivedStateOf { range.count { it in selectedEpisodes } } }
     }
     val selectedSizeText = remember(selectedCount, selectedResolution) {
         val megabytes = selectedCount * (330 * selectedResolution.factor).toInt()
@@ -122,7 +122,7 @@ fun DownloadConfigDialog(
 
     fun selectFrom(start: Int) {
         selectedEpisodes.clear()
-        selectedEpisodes.addAll(episodes.filter { it >= start && it !in downloadedEpisodeNumbers })
+        selectedEpisodes.addAll(episodes.asSequence().filter { it >= start && it !in downloadedEpisodeNumbers })
     }
 
     Dialog(
@@ -211,7 +211,7 @@ fun DownloadConfigDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 ranges.forEachIndexed { index, range ->
-                                    val count = selectedPerRange.getOrElse(index) { 0 }
+                                    val count by selectedPerRange[index]
                                     val label = "${range.first()}-${range.last()}" + if (count > 0) " ($count)" else ""
                                     RangeChip(label, active = activeRange == index) { activeRange = index }
                                 }
@@ -497,7 +497,7 @@ private fun ServerRow(selected: String, options: List<String>, onSelect: (String
 private fun EpisodeGrid(
     episodes: List<Int>,
     downloaded: Set<Int>,
-    selected: List<Int>,
+    selected: androidx.compose.runtime.snapshots.SnapshotStateList<Int>,
     onToggle: (Int) -> Unit,
 ) {
     val gridState = rememberLazyGridState()
@@ -511,7 +511,9 @@ private fun EpisodeGrid(
         ) {
             items(episodes, key = { it }) { episode ->
                 val isDownloaded = episode in downloaded
-                val isSelected = episode in selected
+                val isSelected by remember(episode) {
+                    derivedStateOf { episode in selected }
+                }
                 Box(
                     Modifier.aspectRatio(1.6f)
                         .clip(RoundedCornerShape(6.dp))

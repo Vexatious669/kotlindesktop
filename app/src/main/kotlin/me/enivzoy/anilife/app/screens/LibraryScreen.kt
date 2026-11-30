@@ -20,10 +20,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,7 +31,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,12 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
@@ -222,7 +216,7 @@ private fun AniListLibrary(
                 modifier = Modifier.padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(
+                StatusChip(
                     label = "All",
                     selected = statusFilter == null,
                     onClick = { statusFilter = null },
@@ -230,7 +224,7 @@ private fun AniListLibrary(
                 AniListListStatus.entries.forEach { status ->
                     val count = entries.count { it.status == status }
                     if (count > 0) {
-                        FilterChip(
+                        StatusChip(
                             label = "${status.label} ($count)",
                             selected = statusFilter == status,
                             onClick = { statusFilter = status },
@@ -336,173 +330,8 @@ private fun AniListLibrary(
     }
 }
 
-/**
- * The AniList entry editor, presented as a flat rectangular dialog in the Anime Info card color.
- */
 @Composable
-internal fun AniListEntryEditorDialog(
-    entry: AniListListEntry,
-    scoreFormat: AniListScoreFormat,
-    busy: Boolean,
-    onClose: () -> Unit,
-    onUpdate: (AniListListStatus, Int, Double) -> Unit,
-    onDelete: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        modifier = Modifier.appEnter(),
-        title = { Text(entry.anime.title, color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold) },
-        text = {
-            AniListEntryControls(
-                entry = entry,
-                scoreFormat = scoreFormat,
-                busy = busy,
-                onUpdate = onUpdate,
-                onDelete = onDelete,
-            )
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-        shape = RectangleShape,
-        containerColor = AniLifeColors.Card,
-        titleContentColor = AniLifeColors.Foreground,
-        textContentColor = AniLifeColors.Foreground,
-    )
-}
-
-@Composable
-internal fun AniListEntryControls(
-    entry: AniListListEntry,
-    scoreFormat: AniListScoreFormat,
-    busy: Boolean,
-    onUpdate: (AniListListStatus, Int, Double) -> Unit,
-    onDelete: () -> Unit,
-) {
-    var statusExpanded by remember(entry.entryId) { mutableStateOf(false) }
-    var showScoreDialog by remember(entry.entryId) { mutableStateOf(false) }
-    var showDeleteDialog by remember(entry.entryId) { mutableStateOf(false) }
-    val total = entry.anime.episodes?.takeIf { it > 0 }
-
-    Column(
-        Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                OutlinedButton(onClick = { statusExpanded = true }, enabled = !busy) {
-                    Text(entry.status.label, fontSize = 11.sp)
-                }
-                DropdownMenu(expanded = statusExpanded, onDismissRequest = { statusExpanded = false }, modifier = Modifier.appEnter()) {
-                    AniListListStatus.entries.forEach { status ->
-                        DropdownMenuItem(
-                            text = { Text(status.label) },
-                            onClick = {
-                                statusExpanded = false
-                                onUpdate(status, entry.progress, entry.score)
-                            },
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showDeleteDialog = true }, enabled = !busy) {
-                Text("Remove", fontSize = 11.sp, color = AniLifeColors.MutedForeground)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = { onUpdate(entry.status, (entry.progress - 1).coerceAtLeast(0), entry.score) },
-                enabled = !busy && entry.progress > 0,
-            ) {
-                Icon(Icons.Rounded.Remove, contentDescription = "Decrease episode progress", tint = AniLifeColors.Foreground)
-            }
-            Text(
-                if (total == null) "${entry.progress} watched" else "${entry.progress} / $total episodes",
-                Modifier.weight(1f),
-                color = AniLifeColors.Foreground,
-                fontSize = 11.sp,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            )
-            IconButton(
-                onClick = { onUpdate(entry.status, (entry.progress + 1).coerceAtMost(total ?: Int.MAX_VALUE), entry.score) },
-                enabled = !busy && (total == null || entry.progress < total),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Increase episode progress", tint = AniLifeColors.Foreground)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Score ${formatScore(entry.score, scoreFormat)} / ${formatScore(scoreFormat.maximum, scoreFormat)}",
-                Modifier.weight(1f),
-                color = AniLifeColors.MutedForeground,
-                fontSize = 11.sp,
-            )
-            TextButton(onClick = { showScoreDialog = true }, enabled = !busy) { Text("Edit score", fontSize = 11.sp) }
-        }
-        if (busy) {
-            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).width(18.dp), strokeWidth = 2.dp)
-        }
-    }
-
-    if (showScoreDialog) {
-        var value by remember(entry.entryId) { mutableStateOf(formatScore(entry.score, scoreFormat)) }
-        AlertDialog(
-            onDismissRequest = { showScoreDialog = false },
-            modifier = Modifier.appEnter(),
-            title = { Text("Edit AniList score") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "Your AniList scale is ${scoreFormat.name.replace("POINT_", "").replace('_', ' ')}.",
-                        color = AniLifeColors.MutedForeground,
-                        fontSize = 12.sp,
-                    )
-                    OutlinedTextField(
-                        value = value,
-                        onValueChange = { value = it },
-                        label = { Text("Score (0-${formatScore(scoreFormat.maximum, scoreFormat)})") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val score = value.toDoubleOrNull()
-                    if (score != null && score.isFinite() && score in 0.0..scoreFormat.maximum) {
-                        onUpdate(entry.status, entry.progress, score)
-                        showScoreDialog = false
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showScoreDialog = false }) { Text("Cancel") } },
-            containerColor = AniLifeColors.Card,
-            titleContentColor = AniLifeColors.Foreground,
-            textContentColor = AniLifeColors.Foreground,
-        )
-    }
-
-    if (showDeleteDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            modifier = Modifier.appEnter(),
-            title = { Text("Remove from AniList?") },
-            text = { Text("This removes ${entry.anime.title} from your AniList account list.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showDeleteDialog = false
-                    onDelete()
-                }) { Text("Remove", color = AniLifeColors.Destructive) }
-            },
-            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } },
-            containerColor = AniLifeColors.Card,
-            titleContentColor = AniLifeColors.Foreground,
-            textContentColor = AniLifeColors.Foreground,
-        )
-    }
-}
-
-@Composable
-private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun StatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val bg = if (selected) AniLifeColors.Primary else AniLifeColors.Muted
     val fg = if (selected) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground
     Box(
@@ -515,7 +344,3 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
         Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
     }
 }
-
-private fun formatScore(score: Double, format: AniListScoreFormat): String =
-    if (format.step < 1.0) String.format(java.util.Locale.ROOT, "%.1f", score)
-    else score.toInt().toString()

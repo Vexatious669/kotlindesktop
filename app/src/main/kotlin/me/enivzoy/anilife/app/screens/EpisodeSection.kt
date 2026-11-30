@@ -23,13 +23,18 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -159,7 +165,7 @@ internal fun EpisodeSection(
 }
 
 @Composable
-private fun EpisodePicker(
+internal fun EpisodePicker(
     episodes: List<AnimeEpisode>,
     fallbackArt: String?,
     aniListWatchedEpisodes: Int,
@@ -170,12 +176,26 @@ private fun EpisodePicker(
     var newestFirst by remember { mutableStateOf(false) }
     var compact by remember { mutableStateOf(false) }
     var selectedRange by remember { mutableIntStateOf(0) }
+    var searchQuery by remember(episodes) { mutableStateOf("") }
     val ordered = remember(episodes, newestFirst) {
         if (newestFirst) episodes.asReversed() else episodes
     }
     val ranges = remember(ordered) { episodeRanges(ordered) }
-    val rangeIndex = selectedRange.coerceIn(0, ranges.lastIndex)
+    val gridState = rememberLazyGridState()
+    val requestedEpisode = remember(searchQuery) {
+        searchQuery.trim().takeIf(String::isNotEmpty)?.toDoubleOrNull()
+    }
+    val searchTarget = remember(ordered, requestedEpisode) {
+        if (requestedEpisode == null) null else episodeSearchTarget(ordered, requestedEpisode)
+    }
+    val rangeIndex = searchTarget?.rangeIndex ?: selectedRange.coerceIn(0, ranges.lastIndex)
     val visible = ranges[rangeIndex]
+
+    LaunchedEffect(searchTarget) {
+        val target = searchTarget ?: return@LaunchedEffect
+        val index = visible.indexOfFirst { it.number == target.episodeNumber }
+        if (index >= 0) gridState.animateScrollToItem(index)
+    }
 
     if (ranges.size > 1) {
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,10 +225,38 @@ private fun EpisodePicker(
         }
     }
 
-    val gridState = rememberLazyGridState()
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = { searchQuery = it.filter(Char::isDigit) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        placeholder = { Text("Search episode number…", color = AniLifeColors.MutedForeground, fontSize = 13.sp) },
+        leadingIcon = {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(10.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = AniLifeColors.Primary,
+            unfocusedBorderColor = AniLifeColors.Border,
+            focusedTextColor = AniLifeColors.Foreground,
+            unfocusedTextColor = AniLifeColors.Foreground,
+            cursorColor = AniLifeColors.Primary,
+            focusedContainerColor = AniLifeColors.Card,
+            unfocusedContainerColor = AniLifeColors.Card,
+        ),
+    )
+    if (searchQuery.isNotBlank() && searchTarget == null) {
+        Text(
+            "No episode matches $searchQuery.",
+            color = AniLifeColors.MutedForeground,
+            fontSize = 12.sp,
+        )
+    }
+
     Box(Modifier.fillMaxWidth().heightIn(max = if (compact) 360.dp else 680.dp)) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = if (compact) 58.dp else 228.dp),
+            columns = if (compact) GridCells.Fixed(6) else GridCells.Adaptive(minSize = 228.dp),
             modifier = Modifier.fillMaxSize(),
             state = gridState,
             horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 14.dp),
@@ -420,6 +468,23 @@ internal fun episodeRanges(
 ): List<List<AnimeEpisode>> {
     require(rangeSize > 0) { "Episode range size must be positive." }
     return episodes.chunked(rangeSize)
+}
+
+internal data class EpisodeSearchTarget(val rangeIndex: Int, val episodeNumber: Double)
+
+internal fun episodeSearchTarget(
+    episodes: List<AnimeEpisode>,
+    query: Double,
+    rangeSize: Int = EPISODES_PER_RANGE,
+): EpisodeSearchTarget? {
+    if (episodes.isEmpty()) return null
+    val exact = episodes.indexOfFirst { it.number == query }
+    val index = if (exact >= 0) {
+        exact
+    } else {
+        episodes.indexOfFirst { it.number >= query }.takeIf { it >= 0 } ?: episodes.lastIndex
+    }
+    return EpisodeSearchTarget(index / rangeSize, episodes[index].number)
 }
 
 internal fun episodeRangeLabel(episodes: List<AnimeEpisode>): String {
