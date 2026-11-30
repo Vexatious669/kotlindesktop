@@ -89,10 +89,12 @@ internal fun <T> HomeCarousel(
 		val viewport = state.layoutInfo.viewportSize.width.toFloat().takeIf { it > 0 } ?: 900f
 		scope.launch { controller.scrollBy(state, direction * viewport * 0.85f) }
 	}
-	Column(rowModifier.fillMaxWidth().graphicsLayer { alpha = if (dragSource) 0.35f else 1f }.drawWithContent {
-		layer.record { this@drawWithContent.drawContent() }
-		drawLayer(layer)
-	}, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+	Column(rowModifier.fillMaxWidth().graphicsLayer { alpha = if (dragSource) 0.35f else 1f }.then(if (dragSource) {
+		Modifier.drawWithContent {
+			layer.record { this@drawWithContent.drawContent() }
+			drawLayer(layer)
+		}
+	} else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 		Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
 			Box(handleModifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand), contentAlignment = Alignment.Center) {
 				Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))

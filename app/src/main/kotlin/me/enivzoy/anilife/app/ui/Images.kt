@@ -59,6 +59,8 @@ object RemoteImages {
 
     fun cached(url: String): ImageBitmap? = synchronized(lock) { memory[url] }
 
+    private const val MAX_DECODED_EDGE = 1_280
+
     suspend fun load(url: String): ImageBitmap? {
         cached(url)?.let { return it }
         return withContext(Dispatchers.IO) {
@@ -71,10 +73,33 @@ object RemoteImages {
                 download(url)
             }
             if (bytes == null || bytes.isEmpty()) return@withContext null
-            val bitmap = runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull()
+            val bounded = runCatching { decodeBounded(bytes, MAX_DECODED_EDGE) }.getOrNull()
                 ?: return@withContext null
-            synchronized(lock) { memory[url] = bitmap }
-            bitmap
+            synchronized(lock) { memory[url] = bounded }
+            bounded
+        }
+    }
+
+    private fun decodeBounded(bytes: ByteArray, maxEdge: Int): ImageBitmap {
+        val image = SkiaImage.makeFromEncoded(bytes)
+        val longest = maxOf(image.width, image.height)
+        if (longest <= maxEdge) return image.toComposeImageBitmap()
+        val scale = maxEdge.toDouble() / longest
+        val targetWidth = (image.width * scale).toInt().coerceAtLeast(1)
+        val targetHeight = (image.height * scale).toInt().coerceAtLeast(1)
+        val target = org.jetbrains.skia.Bitmap()
+        val info = org.jetbrains.skia.ImageInfo(
+            targetWidth,
+            targetHeight,
+            org.jetbrains.skia.ColorType.BGRA_8888,
+            org.jetbrains.skia.ColorAlphaType.PREMUL,
+        )
+        if (!target.allocPixels(info)) return image.toComposeImageBitmap()
+        val pixels = target.peekPixels() ?: return image.toComposeImageBitmap()
+        return if (image.scalePixels(pixels, org.jetbrains.skia.SamplingMode.LINEAR, true)) {
+            org.jetbrains.skia.Image.makeFromBitmap(target).toComposeImageBitmap()
+        } else {
+            image.toComposeImageBitmap()
         }
     }
 
