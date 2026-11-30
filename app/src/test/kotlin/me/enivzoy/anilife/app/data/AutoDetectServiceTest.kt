@@ -78,6 +78,23 @@ class AutoDetectServiceTest {
     }
 
     @Test
+    fun caveFilesAreNotSearchedOrImportedFromNormalWatchedRoots() = withTempRoot { root, store ->
+        val library = FakeLibrary(listOf(card(1, "Frieren")))
+        val caveRoot = CaveDownloadArea.prepare(root)
+        folder(caveRoot, "Cave title", listOf("Cave title - 01.mkv"))
+        folder(root, "Frieren")
+        runBlocking {
+            val result = service(library, store, root).scanOnce()
+            assertEquals(listOf("Frieren"), result.folders.map { it.folderName })
+            assertEquals(1, library.queries.size)
+            assertTrue(library.registered.all { !CaveDownloadArea.contains(it.path) })
+            val inside = service(library, store, caveRoot).scanOnce()
+            assertTrue(inside.folders.isEmpty())
+            assertEquals(1, library.queries.size)
+        }
+    }
+
+    @Test
     fun completeFolderIsImportedOnceAndNotResearched() = withTempRoot { root, store ->
         val library = FakeLibrary(listOf(card(1, "Frieren")))
         val service = service(library, store, root)

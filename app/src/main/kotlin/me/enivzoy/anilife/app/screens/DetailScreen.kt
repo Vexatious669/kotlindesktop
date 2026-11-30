@@ -108,7 +108,7 @@ import java.io.IOException
 
 
 @Composable
-fun DetailScreen(
+internal fun DetailScreen(
     repository: AniListRepository,
     providers: AnimeVideoProviders,
     id: Long,
@@ -117,6 +117,10 @@ fun DetailScreen(
     onWatch: (AnimeDetail, Double?, Boolean) -> Unit,
     queueManager: me.enivzoy.anilife.app.data.DownloadQueueManager? = null,
     settings: AppSettings? = null,
+    caveMode: Boolean = false,
+    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore? = null,
+    caveDownloads: me.enivzoy.anilife.app.data.CaveDownloads? = null,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
     currentServerPriority: () -> List<me.enivzoy.anilife.app.data.ServerPreference> = { settings?.serverPriority.orEmpty() },
 ) {
     var attempt by remember(id) { mutableIntStateOf(0) }
@@ -124,11 +128,11 @@ fun DetailScreen(
     var showDownloadDialog by remember(id) { mutableStateOf(false) }
     var loadedDetail by remember(id) { mutableStateOf<AnimeDetail?>(null) }
     var downloadNotice by remember(id) { mutableStateOf<Pair<String, String>?>(null) }
-    val library by repository.libraryEntries.collectAsState()
-    val localEpisodes by repository.localEpisodes.collectAsState()
+    val library by (caveLibrary?.entries ?: repository.libraryEntries).collectAsState()
+    val storedLocalEpisodes by (caveDownloads?.episodes ?: repository.localEpisodes).collectAsState()
+    val localEpisodes = storedLocalEpisodes
     val aniListUser by AniListSync.user.collectAsState()
     val aniListEntries by AniListSync.entries.collectAsState()
-    val continueEntries by ContinueStoreInstance.entries.collectAsState()
     val scope = rememberCoroutineScope()
     var aniListActionError by remember(id) { mutableStateOf<String?>(null) }
     var aniListActionPending by remember(id) { mutableStateOf(false) }
@@ -154,29 +158,31 @@ fun DetailScreen(
                 DetailContent(
                     detail = current.value,
                     providers = providers,
+                    caveMode = caveMode,
+                    continueStore = continueStore,
                     onOpen = onOpen,
                     onWatch = { episode ->
                         onWatch(current.value, episode, settings?.expServerSelectionAvailability == true)
                     },
-                    inLibrary = if (aniListUser != null) {
+                    inLibrary = if (!caveMode && aniListUser != null) {
                         aniListEntries.any { it.anime.id == current.value.id }
                     } else {
                         library.any { it.id == current.value.id }
                     },
-                    libraryUsesAniList = aniListUser != null,
+                    libraryUsesAniList = !caveMode && aniListUser != null,
                     libraryActionError = aniListActionError,
                     libraryActionPending = aniListActionPending,
-                    onEditAniListEntry = if (remoteEntry != null && aniListUser != null) {
+                    onEditAniListEntry = if (!caveMode && remoteEntry != null && aniListUser != null) {
                         ({ showEntryEditor = true })
                     } else null,
-                    queueManager = queueManager,
+                    queueManager = if (caveMode) caveDownloads?.queue else queueManager,
                     settings = settings,
                     localEpisodes = localEpisodes,
                     upscaled = localEpisodes.any { it.matchesAnime(current.value.id, current.value.title) && it.isUpscaled() },
                     onDownloadClick = { showDownloadDialog = true },
                     onToggleLibrary = {
                     val remoteEntry = aniListEntries.firstOrNull { it.anime.id == current.value.id }
-                    if (aniListUser != null) {
+                    if (!caveMode && aniListUser != null) {
                         scope.launch {
                             aniListActionPending = true
                             aniListActionError = null
@@ -194,10 +200,11 @@ fun DetailScreen(
                         null
                     } else {
                         try {
+                            val store = if (caveMode) requireNotNull(caveLibrary) else repository.library
                             if (library.any { it.id == current.value.id }) {
-                                repository.removeFromLibrary(current.value.id)
+                                store.remove(current.value.id)
                             } else {
-                                repository.addToLibrary(current.value.toCard())
+                                store.add(current.value.toCard())
                             }
                             null
                         } catch (error: IOException) {
@@ -256,10 +263,10 @@ fun DetailScreen(
             BackButton(onBack, Modifier.align(Alignment.TopStart).padding(16.dp))
         }
     }
-    if (showDownloadDialog && queueManager != null && loadedDetail != null) {
+    if (showDownloadDialog && (queueManager != null || caveDownloads != null) && loadedDetail != null) {
         val d = loadedDetail!!
         val downloaded = localEpisodes
-            .filter { it.anime.id == d.id || MediaAutoDetector.matchScore(d.title, it.anime) >= 0.55 }
+            .filter { it.anime.id == d.id || (!caveMode && MediaAutoDetector.matchScore(d.title, it.anime) >= 0.55) }
             .map { it.episode.toInt() }
             .toSet()
         DownloadConfigDialog(
@@ -267,6 +274,8 @@ fun DetailScreen(
             downloadedEpisodeNumbers = downloaded,
             defaultStartEpisode = 1,
             defaultSaveDirectory = settings?.downloadDirectory ?: DirectMediaDownloader.defaultDownloadDirectory().toString(),
+            displayedSaveDirectory = if (caveMode) java.nio.file.Path.of(settings?.downloadDirectory ?: DirectMediaDownloader.defaultDownloadDirectory().toString()).resolve("Anime Collection").toString() else settings?.downloadDirectory ?: DirectMediaDownloader.defaultDownloadDirectory().toString(),
+            unknownEpisodeFallback = if (caveMode) 1 else 0,
             onDismiss = { showDownloadDialog = false },
             onConfirm = { config ->
                 showDownloadDialog = false
@@ -300,17 +309,17 @@ fun DetailScreen(
                                 )
                                 me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions, currentServerPriority())
                             }
-                            queueManager.enqueue(
-                                title = d.title,
-                                episode = episode.toDouble(),
-                                url = "",
-                                audio = config.audio.name.lowercase(),
-                                downloadRoot = downloadRoot,
-                                anime = d.toCard(),
-                                episodeTitle = null,
-                                maxHeight = target.resolution,
-                                resolve = resolve,
-                            )
+                            if (caveMode) {
+                                requireNotNull(caveDownloads).enqueue(
+                                    anime = d.toCard(), episode = episode.toDouble(), audio = config.audio.name.lowercase(),
+                                    normalDownloadRoot = downloadRoot, maxHeight = target.resolution, resolve = resolve,
+                                )
+                            } else {
+                                requireNotNull(queueManager).enqueue(
+                                    title = d.title, episode = episode.toDouble(), url = "", audio = config.audio.name.lowercase(),
+                                    downloadRoot = downloadRoot, anime = d.toCard(), maxHeight = target.resolution, resolve = resolve,
+                                )
+                            }
                             queued++
                         }
                         downloadNotice = "Downloads started" to
@@ -363,6 +372,8 @@ private fun BackButton(onBack: () -> Unit, modifier: Modifier = Modifier) {
 private fun DetailContent(
     detail: AnimeDetail,
     providers: AnimeVideoProviders,
+    caveMode: Boolean,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore,
     onOpen: (Long) -> Unit,
     onWatch: (Double?) -> Unit,
     inLibrary: Boolean,
@@ -621,11 +632,14 @@ private fun DetailContent(
                     DetailsCard(detail)
                 }
 
-                val relationCards = detail.relations.map { it.anime }.distinctBy { it.id }
+                val relationCards = detail.relations.map { it.anime }.filter { it.isAdult == caveMode }.distinctBy { it.id }
                 Spacer(Modifier.height(34.dp))
                 DetailSections(
                     detail = detail,
                     providers = providers,
+                    caveMode = caveMode,
+                    privatePlayback = caveMode && settings?.caveIncognito == true,
+                    continueStore = continueStore,
                     relationCards = relationCards,
                     localEpisodes = localEpisodes,
                     onOpen = onOpen,
@@ -633,7 +647,7 @@ private fun DetailContent(
                 )
 
                 val relatedIds = relationCards.map { it.id }.toSet()
-                val suggestions = detail.recommendations.filter { it.id !in relatedIds && it.id != detail.id }
+                val suggestions = detail.recommendations.filter { it.isAdult == caveMode && it.id !in relatedIds && it.id != detail.id }
                 if (suggestions.isNotEmpty()) {
                     Spacer(Modifier.height(38.dp))
                     AnimeRow(title = "More like this", items = suggestions, onOpen = onOpen)
@@ -671,15 +685,18 @@ private fun DetailContent(
 private fun DetailSections(
     detail: AnimeDetail,
     providers: AnimeVideoProviders,
+    caveMode: Boolean,
+    privatePlayback: Boolean,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore,
     relationCards: List<me.enivzoy.anilife.core.model.AnimeCard>,
     localEpisodes: List<LocalEpisode>,
     onOpen: (Long) -> Unit,
     onWatch: (Double?) -> Unit,
 ) {
     val aniListEntries by AniListSync.entries.collectAsState()
-    val continueEntries by ContinueStoreInstance.entries.collectAsState()
-    val watchedEpisodes = aniListEntries.firstOrNull { it.anime.id == detail.id }?.progress ?: 0
-    val continueProgress = continueEntries.firstOrNull { it.anime.id == detail.id }?.progress
+    val continueEntries by continueStore.entries.collectAsState()
+    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull { it.anime.id == detail.id }?.progress ?: 0
+    val continueProgress = if (privatePlayback) null else continueEntries.firstOrNull { it.anime.id == detail.id }?.progress
     val tabs = buildList {
         add("Episodes")
         if (detail.characters.isNotEmpty()) add("Characters")

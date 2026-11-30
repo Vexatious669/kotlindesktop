@@ -262,7 +262,7 @@ class Updater(
         if (!Files.isRegularFile(stagedInstaller)) {
             throw UpdateException("downloaded installer is missing: ${redactForLog(stagedInstaller.toString())}")
         }
-        val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.enabled }
+        val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.active }
         val marker = logs.resolve("updater-result.txt")
         val command = installCommand(stagedInstaller, msiLog)
         val processInfo = ProcessHandle.current().info()

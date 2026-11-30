@@ -9,6 +9,15 @@ import me.enivzoy.anilife.core.model.AnimeCard
 
 class ScheduleScreenTest {
     @Test
+    fun schedulesShowOnlyTheActiveAreaEvenWithoutLibraryFiltering() {
+        val normal = AiringEntry(1_800_000_000, 1, AnimeCard(1, "Normal"))
+        val cave = AiringEntry(1_800_000_001, 1, AnimeCard(2, "Cave", isAdult = true))
+        val entries = listOf(normal, cave)
+        assertEquals(listOf(normal), scheduleEntriesForArea(entries, caveMode = false))
+        assertEquals(listOf(cave), scheduleEntriesForArea(entries, caveMode = true))
+    }
+
+    @Test
     fun dateWindowShowsTwoPastDaysAndTheNextSixDays() {
         val today = LocalDate.of(2026, 11, 15)
 

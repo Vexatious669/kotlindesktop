@@ -198,11 +198,13 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
         }
     }
 
-    private companion object {
-        fun downloadsFile(): File {
+    companion object {
+        fun cave(): LocalDownloadsStore = LocalDownloadsStore(downloadsFile("cave-downloads.properties"))
+
+        private fun downloadsFile(name: String = "downloads.properties"): File {
             val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
                 ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/downloads.properties")
+            return File(base, "AniLife/$name")
         }
     }
 }
@@ -213,9 +215,9 @@ object LocalDownloadDiscovery {
     private val videoExtensions = setOf(".ts", ".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov")
 
     fun scan(root: Path): List<LocalEpisode> {
-        if (!Files.isDirectory(root)) return emptyList()
+        if (!Files.isDirectory(root) || CaveDownloadArea.contains(root)) return emptyList()
         val seriesDirectories = Files.list(root).use { paths ->
-            paths.filter(Files::isDirectory).sorted().toList()
+            paths.filter(Files::isDirectory).filter { !CaveDownloadArea.contains(it) }.sorted().toList()
         }
         return seriesDirectories.flatMap { directory ->
             val infoPath = directory.resolve("Resources").resolve("info.json")
@@ -234,7 +236,7 @@ object LocalDownloadDiscovery {
             val metadataEpisodeTitle = info["episodeTitle"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)
             Files.list(directory).use { paths ->
                 paths.filter { path ->
-                    Files.isRegularFile(path) && path.fileName.toString().substringAfterLast('.', "").let { ".$it".lowercase() in videoExtensions }
+                    Files.isRegularFile(path) && !CaveDownloadArea.contains(path) && path.fileName.toString().substringAfterLast('.', "").let { ".$it".lowercase() in videoExtensions }
                 }.sorted().toList().mapNotNull { path ->
                     val episode = MediaAutoDetector.episodeNumber(path.fileName.toString()) ?: return@mapNotNull null
                     LocalEpisode(
@@ -274,8 +276,9 @@ object MediaAutoDetector {
     ): AutoDetectResult {
         val normalizedRoot = root.toAbsolutePath().normalize()
         require(Files.isDirectory(normalizedRoot)) { "Choose a folder containing anime folders." }
+        if (CaveDownloadArea.contains(normalizedRoot)) return AutoDetectResult(emptyList(), emptyList())
         val folders = Files.list(normalizedRoot).use { paths ->
-            paths.filter(Files::isDirectory).sorted().toList()
+            paths.filter(Files::isDirectory).filter { !CaveDownloadArea.contains(it) }.sorted().toList()
         }
         val plans = mutableListOf<DetectedFolder>()
         val skipped = mutableListOf<String>()
@@ -283,7 +286,7 @@ object MediaAutoDetector {
             val name = folder.fileName.toString()
             val mediaFiles = Files.list(folder).use { paths ->
                 paths.filter(Files::isRegularFile)
-                    .filter { path -> videoExtensions.any { path.fileName.toString().endsWith(it, ignoreCase = true) } }
+                    .filter { path -> !CaveDownloadArea.contains(path) && videoExtensions.any { path.fileName.toString().endsWith(it, ignoreCase = true) } }
                     .sorted()
                     .toList()
             }

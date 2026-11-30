@@ -27,6 +27,15 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Disabled servers are excluded from playback and downloads, including manual selection.
 - Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream, and playback does not automatically retry another server after failure.
 
+### The Cave (work in progress)
+
+- The eye opens a separate adult catalogue, schedule and library. Cave settings offer independent disco and music controls and server priority.
+- Add providers to the Cave from a file or choose from providers already imported in the main area. Nothing is added automatically.
+- Cave continue-watching, saved titles and downloads are kept separate in AniLife. Downloads are saved in an `Anime Collection` subfolder and remain visible outside the app.
+- Incognito is off by default. When on, it suppresses playback progress, account submissions, Discord activity and diagnostic logging; logging remains paused until restart.
+- With incognito off, accounts and Discord can show Cave activity outside the app.
+- **Privacy is not yet verified:** do not rely on this work-in-progress build for private viewing. Existing logs and caches are not erased; browser search sends the title to Google when selected.
+
 ### Providers and safety
 
 - Streams use the built-in Miruro integration and nine bundled WebAssembly providers: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko.

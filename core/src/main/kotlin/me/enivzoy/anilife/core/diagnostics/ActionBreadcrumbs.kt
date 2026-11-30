@@ -8,8 +8,17 @@ private val logger = KotlinLogging.logger {}
 object ActionBreadcrumbs {
     private const val MAX_ENTRIES = 50
     private val entries = ConcurrentLinkedQueue<String>()
+    private var suppressed = false
 
+    @Synchronized
+    fun suppressForSession() {
+        suppressed = true
+        entries.clear()
+    }
+
+    @Synchronized
     fun record(action: String) {
+        if (suppressed) return
         entries.add(action)
         while (entries.size > MAX_ENTRIES) entries.poll()
         logger.debug { "breadcrumb: $action" }

@@ -25,12 +25,15 @@ internal interface AutoDetectLibrary {
 }
 
 internal fun AniListRepository.asAutoDetectLibrary(): AutoDetectLibrary = object : AutoDetectLibrary {
-    override suspend fun searchAniList(query: String): List<AnimeCard> = search(query).results
+    override suspend fun searchAniList(query: String): List<AnimeCard> = searchNormal(query).results
 
     override suspend fun lookupAniList(ids: List<Long>): List<AnimeCard> =
-        lookupCards(ids, failFast = false).cards
+        lookupCards(ids, failFast = false).cards.filterNot { it.isAdult }
 
     override fun register(episodes: List<LocalEpisode>, anime: List<AnimeCard>) {
+        require(anime.none { it.isAdult } && episodes.none { it.anime.isAdult || CaveDownloadArea.contains(it.path) }) {
+            "Cave content cannot be imported into the main area."
+        }
         addLocalEpisodes(episodes)
         addToLibrary(anime)
     }
@@ -404,7 +407,7 @@ internal class AutoDetectService(
     private fun mediaFiles(folder: Path): List<Path> = runCatching {
         Files.walk(folder, MAX_DEPTH).use { stream ->
             stream.filter { Files.isRegularFile(it) }
-                .filter { path -> VIDEO_EXTENSIONS.any { path.fileName.toString().endsWith(it, ignoreCase = true) } }
+                .filter { path -> !CaveDownloadArea.contains(path) && VIDEO_EXTENSIONS.any { path.fileName.toString().endsWith(it, ignoreCase = true) } }
                 .limit(MAX_FILES.toLong())
                 .sorted()
                 .toList()
@@ -415,7 +418,7 @@ internal class AutoDetectService(
     private fun findAnimeFolders(root: Path, skipped: MutableList<String>): List<Path> {
         val found = mutableListOf<Path>()
         fun descend(directory: Path, depth: Int) {
-            if (depth > MAX_CONTAINER_DEPTH) return
+            if (depth > MAX_CONTAINER_DEPTH || CaveDownloadArea.contains(directory)) return
             val children: List<Path> = runCatching {
                 Files.list(directory).use { stream -> stream.sorted().toList() }
             }.getOrElse {
