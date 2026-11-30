@@ -112,6 +112,30 @@ class WasmRuntimeRegressionTest {
 		)""", "memory"
 	)
 
+	@Test
+	fun statusValidationDoesNotInstantiateGuest() {
+		val root = Files.createTempDirectory("provider-status-no-instance")
+		val path = root.resolve("probe.wasm")
+		try {
+			Files.writeString(
+				path,
+				"""(component
+				  (core module ${'$'}m (func (export "info") (result i32) (loop ${'$'}forever br ${'$'}forever) i32.const 0))
+				  (core instance ${'$'}i (instantiate ${'$'}m))
+				  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
+				)""",
+			)
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), WasmProviderLimits(timeoutMillis = 100))
+			assertTrue(loader.importedProviderStatus(path))
+			assertEquals(0, loader.activeInstanceCount())
+			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
+			assertEquals(0, loader.activeInstanceCount())
+		} finally {
+			Files.deleteIfExists(path)
+			Files.deleteIfExists(root)
+		}
+	}
+
 	private fun verifyRejected(wat: String, expected: String, limits: WasmProviderLimits = WasmProviderLimits()) {
 		val root = Files.createTempDirectory("provider-limits")
 		val path = root.resolve("probe.wasm")
@@ -120,7 +144,8 @@ class WasmRuntimeRegressionTest {
 		logger.addAppender(events)
 		try {
 			Files.writeString(path, wat)
-			assertFalse(WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), limits).importedProviderStatus(path))
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), limits)
+			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
 			assertTrue(events.list.any { it.formattedMessage.contains(expected, ignoreCase = true) }, events.list.joinToString { it.formattedMessage })
 		} finally {
 			logger.detachAppender(events)

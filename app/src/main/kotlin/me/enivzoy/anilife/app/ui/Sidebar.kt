@@ -110,25 +110,31 @@ fun AppSidebar(
                 progress = downloadProgress,
             ) { onNavigate(Screen.Downloads) }
             Spacer(Modifier.height(gap))
+            if (!sillyMode) {
             NavIcon(Icons.Rounded.Extension, "Providers", selected = current is Screen.Providers, size = iconSize) { onNavigate(Screen.Providers) }
             Spacer(Modifier.height(gap))
+            }
             NavIcon(Icons.Rounded.Casino, "Random pick", selected = false, size = iconSize) { onRandom() }
 
             if (compact) Spacer(Modifier.height(6.dp)) else Spacer(Modifier.weight(1f))
 
-            NavIcon(Icons.Rounded.Notifications, "Notifications", selected = current is Screen.Notifications, size = iconSize) {
-                onNavigate(Screen.Notifications)
+            if (!sillyMode) {
+                NavIcon(Icons.Rounded.Notifications, "Notifications", selected = current is Screen.Notifications, size = iconSize) {
+                    onNavigate(Screen.Notifications)
+                }
+                Spacer(Modifier.height(gap))
             }
-            Spacer(Modifier.height(gap))
             NavIcon(
                 Icons.Rounded.VisibilityOff,
-                if (sillyMode) "Silly mode on" else "Silly mode",
+                if (sillyMode) "Leave The Cave" else "Enter The Cave",
                 selected = sillyMode,
                 size = iconSize,
             ) { onSillyMode() }
             Spacer(Modifier.height(gap))
-            NavIcon(Icons.Rounded.Person, "Profile", selected = current is Screen.Profile, size = iconSize) { onNavigate(Screen.Profile) }
-            Spacer(Modifier.height(gap))
+            if (!sillyMode) {
+                NavIcon(Icons.Rounded.Person, "Profile", selected = current is Screen.Profile, size = iconSize) { onNavigate(Screen.Profile) }
+                Spacer(Modifier.height(gap))
+            }
             NavIcon(Icons.Rounded.Settings, "Settings", selected = current is Screen.Settings, size = iconSize) { onNavigate(Screen.Settings) }
             Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
         }

@@ -39,10 +39,13 @@ class AniListRepository(
 
     @Volatile
     private var onlyAdult = false
+    private val homeModeLock = Any()
+    private var homeModeGeneration = 0L
 
-    fun setOnlyAdult(enabled: Boolean) {
-        if (onlyAdult == enabled) return
+    fun setOnlyAdult(enabled: Boolean) = synchronized(homeModeLock) {
+        if (onlyAdult == enabled) return@synchronized
         onlyAdult = enabled
+        homeModeGeneration++
         homeCache = null
     }
 
@@ -70,15 +73,20 @@ class AniListRepository(
         if (!force) homeCache?.let { return it }
         return homeMutex.withLock {
             if (!force) homeCache?.let { return@withLock it }
-            client.home(showAdult = onlyAdult).also {
-                homeCache = it
-                if (!onlyAdult) withContext(Dispatchers.IO) { homeSnapshot.write(it) }
+            val (adult, generation) = synchronized(homeModeLock) { onlyAdult to homeModeGeneration }
+            client.home(showAdult = adult).also { result ->
+                synchronized(homeModeLock) {
+                    if (homeModeGeneration == generation) homeCache = result
+                }
+                if (!adult) withContext(Dispatchers.IO) { homeSnapshot.write(result) }
             }
         }
     }
 
     suspend fun search(query: String, genre: String? = null, page: Int = 1): SearchPage =
         client.search(query = query, genre = genre, page = page, showAdult = onlyAdult)
+
+    internal suspend fun searchNormal(query: String): SearchPage = client.search(query = query, showAdult = false)
 
     suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null) =
         client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
@@ -237,6 +245,9 @@ class AniListRepository(
 
     fun importPortableLibrary(json: java.nio.file.Path, media: java.nio.file.Path): PortableImportResult =
         PortableLibraryImporter.read(json, media).also { result ->
+            require(!CaveDownloadArea.contains(media) && result.episodes.none { CaveDownloadArea.contains(it.path) } && result.anime.none { it.isAdult }) {
+                "This library contains Cave content and cannot be imported into the main area."
+            }
             addToLibrary(result.anime)
             addLocalEpisodes(result.episodes)
         }

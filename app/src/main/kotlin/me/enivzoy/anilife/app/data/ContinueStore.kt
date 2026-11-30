@@ -185,12 +185,13 @@ class ContinueStore(private val file: File = continueFile()) {
     }
 
     companion object {
-        private fun continueFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)
-                ?: System.getProperty("user.home")
-            return File(base, "AniLife/continue.properties")
+private fun continueFile(name: String = "continue.properties"): File {
+    return File(portableUserDataDirectory(continueLegacyFallback = true), name)
         }
+
+        fun cave(): ContinueStore = ContinueStore(continueFile("cave-continue.properties"))
     }
 }
 
 val ContinueStoreInstance: ContinueStore = ContinueStore()
+val CaveContinueStoreInstance: ContinueStore = ContinueStore.cave()

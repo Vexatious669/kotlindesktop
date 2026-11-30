@@ -1,5 +1,6 @@
 package me.enivzoy.anilife.app.ui
 
+import me.enivzoy.anilife.app.data.portableUserDataDirectory
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -418,9 +419,7 @@ private object CssHighlight : VisualTransformation {
     }
 }
 private fun customPresetsFile(): File {
-    val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-        ?: File(System.getProperty("user.home"), ".local/share")
-    return File(File(base, "AniLife"), "presets.json")
+    return File(portableUserDataDirectory(), "presets.json")
 }
 
 private fun loadCustomPresets(): List<ThemeCss.ColorPreset> {

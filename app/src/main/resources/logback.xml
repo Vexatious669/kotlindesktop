@@ -1,5 +1,5 @@
 <configuration>
-    <property name="LOG_DIR" value="${user.home}/AppData/Roaming/AniLife/logs" />
+    <property name="LOG_DIR" value="${LOCALAPPDATA:-${user.home}/AppData/Roaming}/AniLife/logs" />
 
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <filter class="me.enivzoy.anilife.app.data.DiagnosticFileFilter" />

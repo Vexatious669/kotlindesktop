@@ -133,10 +133,7 @@ class NoticeStore(private val file: File = noticeFile()) {
         private const val MAX_NOTICES = 200
 
         private fun noticeFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)
-                ?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/notices.properties")
+            return File(portableUserDataDirectory(), "notices.properties")
         }
     }
 }

@@ -142,9 +142,7 @@ internal class AutoDetectStore(private val file: File = autoDetectFile()) {
         private const val MAX_ENTRIES = 10_000
 
         private fun autoDetectFile(): File {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/autodetect.properties")
+            return File(portableUserDataDirectory(), "autodetect.properties")
         }
     }
 }

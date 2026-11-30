@@ -2,11 +2,11 @@
 
 Providers in AniLife are sandboxed WebAssembly (`.wasm`) modules, one per anime site. AniLife sends a show's IDs, titles, episode number, and sub/dub preference; your module queries the site and returns playable stream links.
 
-Modules are not granted filesystem directories or process execution capabilities. The provider host interface offers allowlisted HTTP requests, logging, and an in-memory cache. Imported modules that require WASI HTTP use a less-restricted compatibility mode: WASI HTTP can contact arbitrary hosts, including local services, and execution-time, fuel and memory limits do not apply. This can indirectly affect local files through other services; only import trusted modules.
+Modules are not granted filesystem directories or process execution capabilities. The provider host interface offers allowlisted HTTP requests, logging, and an in-memory cache. Imported modules must be at most **4 MiB** and must not import `wasi:http/` or `wasi:sockets/`; those imports are rejected before the module runs because the runtime can allocate unbounded native memory during instantiation. JavaScript modules built with `componentize-js` embed a full JS engine and are therefore unsupported; build providers in Rust instead. Only import providers you trust.
 
 ## How imported providers are loaded
 
-On every episode lookup the app runs the nine bundled modules, then every `.wasm` file in the providers folder (`%LOCALAPPDATA%\AniLife\providers` on Windows, `~/.local/share/AniLife/providers` on Linux). A file you import or drop in there is picked up on the next lookup, with no restart. A file that has changed is reloaded. If a module cannot be loaded, the app prints `[provider] could not load <file>: <reason>` to stderr and skips it.
+On every episode lookup the app runs the nine bundled modules, then every `.wasm` file in the providers folder (`%APPDATA%\AniLife\providers` on Windows, `~/.local/share/AniLife/providers` on Linux). A file you import or drop in there is picked up on the next lookup, with no restart. A file that has changed is reloaded. Files over 4 MiB and modules importing WASI HTTP or sockets are rejected before instantiation. If a module cannot be loaded, the app prints `[provider] could not load <file>: <reason>` to stderr and skips it. The Providers page distinguishes Ready, Unsupported and Invalid modules without running guest code.
 
 Your module can import the host interface as either `anilili:provider/host@1.0.0` (`package anilili:provider@1.0.0;`) or `AniLife:provider/host@1.0.0` (`package AniLife:provider@1.0.0;`). The app registers its host functions under both names. Component imports are exact and case-sensitive, so any other spelling fails to link, and the app treats a failed link as "no streams".
 
@@ -34,7 +34,7 @@ sequenceDiagram
 
 ## Prerequisites
 
-You can write a provider in any language that compiles to a **WASI Preview 2 component** (Rust, JS via `componentize-js`, Go, etc.). Rust is the most compact option:
+You can write a provider in any language that compiles to a **WASI Preview 2 component**, but Rust is the supported and most compact option. JavaScript bundles built with `componentize-js` embed a full JS engine (~12 MB), exceed the import cap, and are rejected. Rust also avoids the harness memory bug that affected those bundles:
 
 - Rust 1.82+ with the `wasm32-wasip2` target (`rustup target add wasm32-wasip2`)
 - `wit-bindgen` for generating bindings from the WIT file
@@ -171,7 +171,8 @@ Extra fields present in older or bundled modules (`subtitles`, `skip-intro`, `th
 | Fuel (instruction budget) | 100,000,000 |
 | HTTP response size | 16 MiB |
 | HTTP redirects | 6 |
-| Imported `.wasm` max size | 64 MiB |
+| Imported `.wasm` max size | 4 MiB |
+| Allowed component imports | No `wasi:http/` or `wasi:sockets/` |
 
 Fuel is the easiest limit to hit by accident. Running heavy regexes across a multi-megabyte HTML page burns instructions quickly, so slice down to the container you care about with plain substring searches before parsing.
 
@@ -204,8 +205,12 @@ serde_json = "1"
 [profile.release]
 opt-level = "s"
 lto = true
+codegen-units = 1
 strip = true
+panic = "abort"
 ```
+
+Keep providers small: avoid the `regex` crate (it can add ~700 KB) and use plain substring/slice helpers. The bundled Rust providers use this profile and stay around 120–230 KB. Provider logic should compile well under the 4 MiB import cap.
 
 `src/lib.rs`:
 
@@ -333,12 +338,12 @@ xxd -l 8 target/wasm32-wasip2/release/my_provider.wasm
 - **Component (required):** `00 61 73 6d 0d 00 01 00`
 - **Core module (won't run):** `00 61 73 6d 01 00 00 00`
 
-The importer only checks the `\0asm` header, so a core module will import without error and fail silently at runtime. If you build with `cargo-component` (`cargo component build --release`), check the 8-byte header the same way.
+The importer checks the `\0asm` header, enforces the 4 MiB cap, compiles the module and rejects `wasi:http/` or `wasi:sockets/` imports. A core module or an over-cap module will not appear as Ready. If you build with `cargo-component` (`cargo component build --release`), check the 8-byte header the same way.
 
 ## Testing and debugging
 
 Imported providers are stored at:
-- **Windows:** `%LOCALAPPDATA%\AniLife\providers`
+- **Windows:** `%APPDATA%\AniLife\providers`
 - **Linux:** `~/.local/share/AniLife/providers`
 
 Import via **Providers -> Add provider (.wasm or .json)**. Identical files are deduplicated by SHA-256; different files with the same filename get a `(2)` suffix.
@@ -371,13 +376,15 @@ AniLife accepts raw `.wasm` files or a base64 JSON wrapper (which you can also e
 }
 ```
 
-On import, the app reads `data`, `fileName`, and `name`, and calculates the SHA-256 itself (`sha256` and `sizeBytes` are informational). You can generate the hash with `sha256sum my_provider.wasm` on Linux or `Get-FileHash my_provider.wasm` in PowerShell.
+On import, the app reads `data`, `fileName`, and `name`, and calculates the SHA-256 itself (`sha256` and `sizeBytes` are informational). The decoded module must be at most **4 MiB**; the JSON wrapper itself must be at most **8 MiB**. You can generate the hash with `sha256sum my_provider.wasm` on Linux or `Get-FileHash my_provider.wasm` in PowerShell.
 
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Doesn't appear after import | Corrupt `.wasm` or invalid JSON wrapper | Check the error message on the Providers page and verify the 8-byte header. |
+| Doesn't appear after import | Corrupt `.wasm`, invalid JSON wrapper, or provider over 4 MiB | Check the error message on the Providers page and verify the 8-byte header and file size. |
+| Listed as Unsupported | The module imports `wasi:http/` or `wasi:sockets/` | Rebuild it with the AniLife host interface instead of WASI HTTP. `componentize-js` bundles are rejected; port to Rust. |
+| Listed as Invalid | The module is not a valid component or cannot be compiled | Check the component header and rebuild with `wasm32-wasip2`. |
 | Listed in UI, never returns streams | The module failed to load or link. | Run the app from a terminal and look for `[provider] could not load`. Check the file is a component (section on file headers) and that it imports `anilili:provider/host@1.0.0` or `AniLife:provider/host@1.0.0`. |
 | No streams and no `[provider]` logs | Instantiation failure (WIT interface mismatch or core module instead of component) | Check `WIT_HOSTS` (`anilili:provider/host@1.0.0` or `AniLife:provider/host@1.0.0`) and verify component magic `00 61 73 6d 0d 00 01 00`. |
 | `Provider is not allowed to access ...` | Missing domain (or redirect domain) in `info().hosts` | Add the missing host or redirect domain. |

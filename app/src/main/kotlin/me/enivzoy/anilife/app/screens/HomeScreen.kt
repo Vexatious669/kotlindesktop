@@ -94,6 +94,9 @@ fun HomeScreen(
     onOpen: (Long) -> Unit,
     onContinue: (me.enivzoy.anilife.app.data.ContinueEntry) -> Unit = { entry -> onOpen(entry.anime.id) },
     onContentReady: () -> Unit = {},
+    caveMode: Boolean = false,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
+    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore? = null,
 ) {
     var attempt by remember { mutableStateOf(0) }
     var state by remember(repository) {
@@ -119,7 +122,7 @@ fun HomeScreen(
         is LoadState.Failed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             ErrorPanel(message = current.message, onRetry = { attempt++ })
         }
-        is LoadState.Ready -> HomeContent(current.value, repository, settings, onSettingsChange, onOpen, onContinue)
+        is LoadState.Ready -> HomeContent(current.value, repository, settings, onSettingsChange, onOpen, onContinue, caveMode, continueStore, caveLibrary)
     }
 }
 
@@ -131,17 +134,22 @@ private fun HomeContent(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onOpen: (Long) -> Unit,
     onContinue: (me.enivzoy.anilife.app.data.ContinueEntry) -> Unit,
+    caveMode: Boolean,
+    continueStore: me.enivzoy.anilife.app.data.ContinueStore,
+    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore?,
 ) {
-    val continueEntries by ContinueStoreInstance.entries.collectAsState()
-    val libraryEntries by repository.library.entries.collectAsState()
+    val storedEntries by continueStore.entries.collectAsState()
+    val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter { it.anime.isAdult == caveMode }
+    val storedLibraryEntries by (caveLibrary?.entries ?: repository.library.entries).collectAsState()
+    val libraryEntries = storedLibraryEntries.filter { it.isAdult == caveMode }
     val localEpisodes by repository.localEpisodes.collectAsState()
-    val upscaledIds = remember(localEpisodes) {
-        localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
+    val upscaledIds = remember(localEpisodes, caveMode) {
+        if (caveMode) emptySet() else localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
     }
     val aniListEntries by AniListSync.entries.collectAsState()
-    LaunchedEffect(aniListEntries) {
-        aniListEntries.filter { it.status == AniListListStatus.CURRENT }.forEach { entry ->
-            ContinueStoreInstance.upsertFromAniList(entry.anime, entry.progress)
+    LaunchedEffect(aniListEntries, caveMode) {
+        if (!caveMode) aniListEntries.filter { it.status == AniListListStatus.CURRENT && !it.anime.isAdult }.forEach { entry ->
+            continueStore.upsertFromAniList(entry.anime, entry.progress)
         }
     }
     val featured = remember(home) {
@@ -164,7 +172,7 @@ private fun HomeContent(
         val seed = libraryEntries.firstOrNull()
         becauseSeed = seed
         becauseItems = if (seed != null) {
-            runCatching { repository.detail(seed.id).recommendations.take(12) }.getOrDefault(emptyList())
+            runCatching { repository.detail(seed.id).recommendations.filter { it.isAdult == caveMode }.take(12) }.getOrDefault(emptyList())
         } else {
             emptyList()
         }
@@ -205,7 +213,7 @@ private fun HomeContent(
                                     entry = entry,
                                     onResume = { e -> onContinue(e) },
                                     onDetails = onOpen,
-                                    onRemove = { id -> ContinueStoreInstance.remove(id) },
+                                    onRemove = { id -> continueStore.remove(id) },
                                     upscaled = entry.anime.id in upscaledIds,
                                 )
                             }

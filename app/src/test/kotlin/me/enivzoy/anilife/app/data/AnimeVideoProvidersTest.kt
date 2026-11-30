@@ -2,10 +2,24 @@ package me.enivzoy.anilife.app.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 class AnimeVideoProvidersTest {
+    @Test
+    fun manualOnlyLookupWithoutImportsDoesNotUseBundledOrMiruroSources() = runBlocking {
+        val root = Files.createTempDirectory("cave-provider-test")
+        try {
+            val providers = AnimeVideoProviders(manualOnly = true, files = WasmProviderFileStore(root))
+            assertEquals(listOf(AnimeEpisode(1.0, null), AnimeEpisode(2.0, null)), providers.episodes(20, 2, 20))
+            assertEquals(emptyList(), providers.sources(20, 20, listOf("Naruto"), 1.0, false))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
     @Test
     fun parsesMiruroEpisodeThumbnailsAndAirDates() {
         val root = Json.parseToJsonElement(

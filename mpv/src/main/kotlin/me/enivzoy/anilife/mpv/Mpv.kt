@@ -226,6 +226,11 @@ class Mpv(
         setProperty("sub-visibility", if (enabled) "yes" else "no")
     }
 
+    fun addExternalAudio(url: String) {
+        val escapedUrl = url.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
+        runCommand("audio-add \"$escapedUrl\" select")
+    }
+
     fun addSubtitle(url: String, title: String? = null, language: String? = null, select: Boolean = false) {
         val escapedUrl = url.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "")
         val flags = if (select) "select" else "auto"

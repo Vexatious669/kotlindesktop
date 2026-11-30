@@ -18,6 +18,10 @@ data class ImportedWasmProvider(
     val sha256: String,
 )
 
+internal const val MAX_PROVIDER_MODULE_BYTES = 4L * 1024 * 1024
+internal const val MAX_PROVIDER_JSON_BYTES = 8L * 1024 * 1024
+private const val MAX_PROVIDER_BASE64_CHARS = ((MAX_PROVIDER_MODULE_BYTES + 2) / 3) * 4
+
 class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
     /** Where imported provider modules are kept. */
     fun directory(): Path = directory
@@ -47,6 +51,14 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
         val normalizedSource = source.toAbsolutePath().normalize()
         require(Files.isRegularFile(normalizedSource)) { "Select an existing provider file." }
         val isJson = normalizedSource.fileName.toString().endsWith(".json", true)
+        val sourceSize = Files.size(normalizedSource)
+        if (isJson) {
+            require(sourceSize <= MAX_PROVIDER_JSON_BYTES) { "Provider JSON must be at most 8 MiB." }
+        } else {
+            require(sourceSize in WASM_HEADER_SIZE..MAX_PROVIDER_MODULE_BYTES) {
+                "The WebAssembly file must be between 8 bytes and 4 MiB."
+            }
+        }
         val decodedTemp = if (isJson) decodeProviderJson(normalizedSource) else null
         val wasmSource = decodedTemp ?: normalizedSource
         try {
@@ -55,13 +67,17 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
                 require(normalizedSource.fileName.toString().endsWith(".wasm", true)) { "Only .wasm or .json provider files can be imported." }
             }
             val size = Files.size(wasmSource)
-            require(size in WASM_HEADER_SIZE..MAX_MODULE_BYTES) {
-                "The WebAssembly file must be between 8 bytes and 64 MiB."
+            require(size in WASM_HEADER_SIZE..MAX_PROVIDER_MODULE_BYTES) {
+                "The WebAssembly file must be between 8 bytes and 4 MiB."
             }
             validateHeader(wasmSource)
             Files.createDirectories(directory)
+            // Clean stale temporaries, but keep this import's freshly decoded module.
             Files.list(directory).use { cleanup ->
-                cleanup.filter { Files.isRegularFile(it) && it.fileName.toString().startsWith(".") }.forEach { Files.deleteIfExists(it) }
+                cleanup.filter {
+                    Files.isRegularFile(it) && it.fileName.toString().startsWith(".") &&
+                        it.toAbsolutePath().normalize() != wasmSource.toAbsolutePath().normalize()
+                }.forEach { Files.deleteIfExists(it) }
             }
             val digest = sha256(wasmSource)
             val existing = list().firstOrNull { it.sha256 == digest }
@@ -115,11 +131,13 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
 
     private fun decodeProviderJson(source: Path): Path {
         val text = Files.readString(source)
+        require(text.length <= MAX_PROVIDER_JSON_BYTES) { "Provider JSON must be at most 8 MiB." }
         val obj = Json.parseToJsonElement(text).jsonObject
         val data = obj["data"]?.jsonPrimitive?.content ?: error("Provider JSON is missing its data field.")
+        require(data.length <= MAX_PROVIDER_BASE64_CHARS) { "Provider JSON data must decode to at most 4 MiB." }
         val bytes = runCatching { Base64.getDecoder().decode(data) }.getOrElse { error("Provider JSON data is not valid base64.") }
-        require(bytes.size in WASM_HEADER_SIZE..MAX_MODULE_BYTES) { "The decoded WebAssembly file must be between 8 bytes and 64 MiB." }
-        val temp = directory.also { Files.createDirectories(it) }.resolve(".${UUID.randomUUID()}.jsonimport.wasm")
+        require(bytes.size in WASM_HEADER_SIZE..MAX_PROVIDER_MODULE_BYTES) { "The decoded WebAssembly file must be between 8 bytes and 4 MiB." }
+        val temp = Files.createTempFile("anilife-provider-", ".wasm")
         Files.write(temp, bytes)
         validateHeader(temp)
         return temp
@@ -169,15 +187,14 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
         .ifBlank { "provider" }
 
     companion object {
+        fun cave(): WasmProviderFileStore = WasmProviderFileStore(providerDirectory().resolveSibling("cave-providers"))
+
         private const val WASM_HEADER_SIZE = 8L
-        private const val MAX_MODULE_BYTES = 64L * 1024 * 1024
         private val WASM_CORE_HEADER = byteArrayOf(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0)
         private val WASM_COMPONENT_HEADER = byteArrayOf(0, 0x61, 0x73, 0x6d, 0x0d, 0, 1, 0)
 
         private fun providerDirectory(): Path {
-            val base = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
-                ?: File(System.getProperty("user.home"), ".local/share")
-            return File(base, "AniLife/providers").toPath()
+            return File(portableUserDataDirectory(), "providers").toPath()
         }
     }
 }

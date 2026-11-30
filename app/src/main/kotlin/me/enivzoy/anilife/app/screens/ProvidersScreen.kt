@@ -50,13 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
+import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.data.ProviderInfo
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import java.awt.datatransfer.DataFlavor
 import java.io.File
-import javax.swing.JFileChooser
 
 /**
  * The video providers the app plays through.
@@ -76,15 +76,18 @@ fun ProvidersScreen(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun refresh() {
+    fun refresh(importFailures: List<String> = emptyList()) {
         scope.launch {
             loading = true
             error = null
             try {
                 bundled = catalog.bundled()
                 imported = catalog.importedWithStatus()
+                error = importFailures.takeIf { it.isNotEmpty() }?.joinToString("\n")
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (failure: Exception) {
-                error = failure.message ?: "Couldn't read the providers."
+                error = (importFailures + (failure.message ?: "Couldn't read the providers.")).joinToString("\n")
             } finally {
                 loading = false
             }
@@ -108,16 +111,7 @@ fun ProvidersScreen(
                 }
                 if (files.isNullOrEmpty()) return false
                 scope.launch {
-                    val supported = files.filter { it.extension.equals("wasm", ignoreCase = true) || it.extension.equals("json", ignoreCase = true) }
-                    val rejected = files.filter { !(it.extension.equals("wasm", ignoreCase = true) || it.extension.equals("json", ignoreCase = true)) }
-                    if (rejected.isNotEmpty()) {
-                        error = "Unsupported file type: ${rejected.joinToString { it.name }}. Only .wasm or .json provider files can be imported."
-                    }
-                    supported.forEach { file ->
-                        runCatching { catalog.import(file.toPath()) }
-                            .onFailure { error = it.message ?: "Couldn't import ${file.name}." }
-                    }
-                    refresh()
+                    refresh(importProviderFiles(files, catalog))
                 }
                 return true
             }
@@ -176,12 +170,16 @@ fun ProvidersScreen(
 
             ProviderGroup(
                 title = "Added",
-                note = "Initialization does not guarantee streams work. Imported WASI HTTP providers run without execution limits or network host restrictions; only import providers you trust.",
+                note = "Imported providers are checked before running: modules over 4 MiB, or ones that import WASI HTTP/sockets (typically JavaScript providers), are unsupported. Status here means the module passed those checks; it does not guarantee streams work.",
                 rows = imported.map { status ->
                     val module = status.module
                     ProviderRowData(
                         name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB · " + if (status.initialized) "Initialized" else "Failed to initialize; enable diagnostic logging and restart for details",
+                        note = "Imported · ${module.sizeBytes / 1024} KB · " + when (status.state) {
+                            ImportedProviderState.Ready -> "Ready"
+                            ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
+                            ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
+                        },
                         onRemove = {
                             scope.launch {
                                 runCatching { catalog.remove(module) }
@@ -196,21 +194,9 @@ fun ProvidersScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
-                        val parent = java.awt.Frame()
-                        parent.isVisible = false
-                        val dialog = java.awt.FileDialog(parent, "Choose a provider module", java.awt.FileDialog.LOAD)
-                        dialog.isMultipleMode = true
-                        dialog.isVisible = true
-                        val selected = dialog.files.toList()
-                        parent.dispose()
+                        val selected = chooseProviderFiles()
                         if (selected.isNotEmpty()) {
-                            scope.launch {
-                                selected.forEach { file ->
-                                    runCatching { catalog.import(file.toPath()) }
-                                        .onFailure { error = it.message ?: "Couldn't import ${file.name}." }
-                                }
-                                refresh()
-                            }
+                            scope.launch { refresh(importProviderFiles(selected, catalog)) }
                         }
                     },
                     shape = RoundedCornerShape(10.dp),
@@ -289,7 +275,7 @@ private fun ProviderRow(name: String, note: String, onRemove: (() -> Unit)?) {
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }

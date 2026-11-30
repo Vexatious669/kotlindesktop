@@ -66,7 +66,7 @@ internal data class DependencySource(
 )
 
 fun dependencyDirectory(): File = dependencyDirectory(
-    appDataDirectory = System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File),
+    appDataDirectory = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File),
     userHome = File(System.getProperty("user.home")),
 )
 

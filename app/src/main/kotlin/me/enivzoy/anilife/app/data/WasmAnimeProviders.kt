@@ -27,6 +27,8 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.zip.GZIPInputStream
@@ -42,6 +44,13 @@ internal data class WasmProviderLimits(
     val fuel: Long = 100_000_000L,
     val memoryBytes: Long = 64L * 1024 * 1024,
     val timeoutMillis: Long = 45_000L,
+)
+
+internal class UnsupportedProviderException(message: String) : Exception(message)
+
+internal data class ProviderValidation(
+    val state: ImportedProviderState,
+    val reason: String? = null,
 )
 
 private const val UINT32_MAX = 4_294_967_295L
@@ -120,32 +129,90 @@ internal class WasmAnimeProviders(
     private fun loadModule(label: String, bytes: ByteArray, imported: Boolean = false): LoadedProvider {
         val component = engine.compileComponent(bytes, label)
         try {
-            val wasiHttp = imported && component.componentType().imports().any { it.startsWith("wasi:http/") }
-            if (wasiHttp) ProviderLog.warn("Imported provider $label requires WASI HTTP: execution limits and HTTP host restrictions do not apply")
-            val info = invokeInfo(component, wasiHttp)
-            return LoadedProvider(component, info.first, info.second, wasiHttp)
+            if (imported) rejectUnsafeImports(label, component)
+            val info = invokeInfo(component)
+            return LoadedProvider(component, info.first, info.second)
         } catch (failure: Throwable) {
             component.close()
             throw failure
         }
     }
 
-    private val importedCache = ConcurrentHashMap<String, Pair<Long, LoadedProvider?>>()
-
-    internal fun importedProviderStatuses(paths: List<Path>): List<Boolean> = synchronized(COMPONENT_LOCK) {
-        pruneImported(paths)
-        paths.map { loadImported(it) != null }
+    private fun rejectUnsafeImports(label: String, component: Component) {
+        val forbidden = component.componentType().imports().firstOrNull {
+            it.startsWith("wasi:http/") || it.startsWith("wasi:sockets/")
+        } ?: return
+        // These runtimes can allocate unbounded native memory during instantiation.
+        throw UnsupportedProviderException(
+            "$label imports $forbidden; providers that bundle a JS/WASI-HTTP runtime are not supported",
+        )
     }
 
-    internal fun importedProviderStatus(path: Path): Boolean = synchronized(COMPONENT_LOCK) { loadImported(path) != null }
+    private val importedCache = ConcurrentHashMap<String, Pair<Long, LoadedProvider?>>()
+    private val validationCache = ConcurrentHashMap<String, Pair<Long, ProviderValidation>>()
+
+    internal fun validateImportedProviders(paths: List<Path>): List<ProviderValidation> = synchronized(COMPONENT_LOCK) {
+        pruneImported(paths)
+        paths.map(::validateImported)
+    }
+
+    internal fun validateImported(path: Path): ProviderValidation = synchronized(COMPONENT_LOCK) {
+        val key = path.toString()
+        val stamp = runCatching { Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path) }.getOrNull()
+            ?: return ProviderValidation(ImportedProviderState.Invalid, "The provider file is missing.")
+        validationCache[key]?.takeIf { it.first == stamp }?.let { return it.second }
+        val result = validateImportedUncached(path)
+        validationCache[key] = stamp to result
+        result
+    }
+
+    private fun validateImportedUncached(path: Path): ProviderValidation {
+        if (!Files.isRegularFile(path)) return ProviderValidation(ImportedProviderState.Invalid, "The provider file is missing.")
+        val size = runCatching { Files.size(path) }.getOrElse {
+            return ProviderValidation(ImportedProviderState.Invalid, it.message ?: "The provider file could not be read.")
+        }
+        if (size !in 8..MAX_PROVIDER_MODULE_BYTES) {
+            return ProviderValidation(ImportedProviderState.Invalid, "The WebAssembly file must be between 8 bytes and 4 MiB.")
+        }
+        val component = try {
+            engine.compileComponent(Files.readAllBytes(path), path.fileName.toString())
+        } catch (failure: Throwable) {
+            return ProviderValidation(ImportedProviderState.Invalid, failure.message ?: "The provider could not be compiled.")
+        }
+        return try {
+            rejectUnsafeImports(path.fileName.toString(), component)
+            ProviderValidation(ImportedProviderState.Ready)
+        } catch (failure: UnsupportedProviderException) {
+            ProviderValidation(ImportedProviderState.Unsupported, failure.message)
+        } catch (failure: Throwable) {
+            ProviderValidation(ImportedProviderState.Invalid, failure.message ?: "The provider could not be validated.")
+        } finally {
+            component.close()
+        }
+    }
+
+    internal fun importedProviderStatus(path: Path): Boolean = validateImported(path).state == ImportedProviderState.Ready
 
     internal fun activeInstanceCount(): Int = synchronized(COMPONENT_LOCK) { ProviderInstanceCleanup.activeInstances(engine) }
 
     private fun loadImported(path: Path): LoadedProvider? {
         val key = path.toString()
-        val stamp = Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path)
+        val stamp = runCatching { Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path) }.getOrNull()
+            ?: return null
         val cached = importedCache[key]
         if (cached != null && cached.first == stamp) return cached.second
+        val size = runCatching { Files.size(path) }.getOrNull()
+        if (size == null || size !in 8..MAX_PROVIDER_MODULE_BYTES) {
+            ProviderLog.warn("Could not initialize imported provider ${path.fileName}: file must be at most 4 MiB")
+            importedCache.put(key, stamp to null)?.second?.close()
+            return null
+        }
+        val validation = validateImported(path)
+        if (validation.state != ImportedProviderState.Ready) {
+            ProviderLog.warn("Could not initialize imported provider ${path.fileName}: ${validation.reason}")
+            importedCache.put(key, stamp to null)?.second?.close()
+            return null
+        }
         val loaded = runCatching { loadModule(path.fileName.toString(), Files.readAllBytes(path), imported = true) }
             .onFailure { ProviderLog.warn("Could not initialize imported provider ${path.fileName}", it) }
             .getOrNull()
@@ -157,6 +224,7 @@ internal class WasmAnimeProviders(
     private fun pruneImported(paths: List<Path>) {
         val retained = paths.map { it.toString() }.toSet()
         importedCache.keys.filterNot { it in retained }.forEach { importedCache.remove(it)?.second?.close() }
+        validationCache.keys.filterNot { it in retained }.forEach(validationCache::remove)
     }
 
     private fun importedProviders(): List<LoadedProvider> {
@@ -175,8 +243,8 @@ internal class WasmAnimeProviders(
         return modules.mapNotNull(::loadImported)
     }
 
-    private fun invokeInfo(component: Component, wasiHttp: Boolean): Pair<String, Set<String>> =
-        withInstance(component, emptySet(), ConcurrentHashMap(), wasiHttp) { instance ->
+    private fun invokeInfo(component: Component): Pair<String, Set<String>> =
+        withInstance(component, emptySet(), ConcurrentHashMap()) { instance ->
             val info = instance.invoke("info") as? Map<*, *> ?: error("Provider info was not a record.")
             val name = info["name"] as? String ?: info["id"] as? String ?: "Video provider"
             val hosts = (info["hosts"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
@@ -187,13 +255,12 @@ internal class WasmAnimeProviders(
         component: Component,
         hosts: Set<String>,
         cache: ConcurrentHashMap<String, CacheValue>,
-        wasiHttp: Boolean,
         block: (ComponentInstance) -> T,
     ): T = synchronized(COMPONENT_LOCK) {
-        runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, 0).use { store ->
+        runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, limits.timeoutMillis / 1000).use { store ->
             check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
             runtime.createComponentLinker<Any>(storeEngine).use { linker ->
-                configureLinker(linker, hosts, cache, wasiHttp)
+                configureLinker(linker, hosts, cache)
                 val instance = linker.instantiate(store, component)
                 try {
                     block(instance)
@@ -208,7 +275,6 @@ internal class WasmAnimeProviders(
         private val component: Component,
         val name: String,
         private val hosts: Set<String>,
-        private val wasiHttp: Boolean,
     ) {
         private val cache = ConcurrentHashMap<String, CacheValue>()
 
@@ -216,7 +282,7 @@ internal class WasmAnimeProviders(
 
         fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean): List<AnimeVideoSource> {
             if (refresh) cache.clear()
-            return withInstance(component, hosts, cache, wasiHttp) { instance ->
+            return withInstance(component, hosts, cache) { instance ->
                 val result = instance.invoke("servers", wasmServerQuery(title, episode, dub)) as? Map<*, *>
                     ?: error("Provider servers response was not a result record.")
                 if (result["isOk"] != true) {
@@ -233,14 +299,9 @@ internal class WasmAnimeProviders(
 
     private data class CacheValue(val value: String, val expiresAt: Long)
 
-    private fun configureLinker(linker: ComponentLinker<Any>, hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>, wasiHttp: Boolean) {
-        if (wasiHttp) {
-            linker.enableWasiPreview2()
-            linker.enableWasiHttp()
-        } else {
-            linker.enableWasiPreview2(WasiPreview2Config.minimal())
-            linker.setComponentResourceLimits(limits.memoryBytes, limits.timeoutMillis)
-        }
+    private fun configureLinker(linker: ComponentLinker<Any>, hosts: Set<String>, cache: ConcurrentHashMap<String, CacheValue>) {
+        linker.enableWasiPreview2(WasiPreview2Config.minimal())
+        linker.setComponentResourceLimits(limits.memoryBytes, limits.timeoutMillis)
         for (hostName in WIT_HOSTS) {
             linker.defineFunction("$hostName#http", ComponentHostFunction.create { args ->
                 val request = args[0].asRecord()
@@ -318,31 +379,46 @@ internal class WasmAnimeProviders(
                 throw failure
             }
             val streamBody = lease.track(response.body())
-            if (response.statusCode() in 300..399) {
-                streamBody.close()
-                val location = response.headers().firstValue("location").orElse(null)
-                    ?: error("Provider redirect response omitted its location.")
-                require(hop < MAX_REDIRECTS) { "Provider request exceeded the redirect limit." }
-                uri = uri.resolve(location)
-            } else {
-                if (response.statusCode() !in 200..299) ProviderLog.warn("Provider HTTP request returned status=${response.statusCode()}")
-                val responseBytes = streamBody.use { input -> input.readNBytes(MAX_HTTP_BODY_BYTES + 1) }
-                require(responseBytes.size <= MAX_HTTP_BODY_BYTES) { "Provider response exceeded the size limit." }
-                val responseBody = responseBytes.let { bytes ->
-                    if (response.headers().firstValue("content-encoding").orElse("").equals("gzip", true)) {
-                        GZIPInputStream(ByteArrayInputStream(bytes)).use { it.readBytes() }
-                    } else bytes
+            try {
+                if (response.statusCode() in 300..399) {
+                    val location = response.headers().firstValue("location").orElse(null)
+                        ?: error("Provider redirect response omitted its location.")
+                    require(hop < MAX_REDIRECTS) { "Provider request exceeded the redirect limit." }
+                    uri = uri.resolve(location)
+                } else {
+                    if (response.statusCode() !in 200..299) ProviderLog.warn("Provider HTTP request returned status=${response.statusCode()}")
+                    val responseBytes = readCapped(streamBody, MAX_HTTP_BODY_BYTES, "Provider response exceeded the size limit.")
+                    val responseBody = if (response.headers().firstValue("content-encoding").orElse("").equals("gzip", true)) {
+                        GZIPInputStream(ByteArrayInputStream(responseBytes)).use { input ->
+                            readCapped(input, MAX_HTTP_BODY_BYTES, "Decompressed provider response exceeded the size limit.")
+                        }
+                    } else responseBytes
+                    return@runCatching ProviderHttpResponse(
+                        response.statusCode(),
+                        response.headers().map().flatMap { (key, values) -> values.map { key to it } },
+                        responseBody,
+                    )
                 }
-                require(responseBody.size <= MAX_HTTP_BODY_BYTES) { "Decompressed provider response exceeded the size limit." }
-                return@runCatching ProviderHttpResponse(
-                    response.statusCode(),
-                    response.headers().map().flatMap { (key, values) -> values.map { key to it } },
-                    responseBody,
-                )
+            } finally {
+                streamBody.close()
             }
         }
         error("Provider request exceeded the redirect limit.")
     }.onFailure { ProviderLog.warn("Provider HTTP request failed", it) }
+
+    private fun readCapped(input: InputStream, limit: Int, message: String): ByteArray {
+        val output = ByteArrayOutputStream(minOf(limit, 64 * 1024))
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            require(total <= limit) { message }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
+    }
 
     private fun responseValue(response: ProviderHttpResponse): ComponentVal = ComponentVal.record(
         mapOf(
