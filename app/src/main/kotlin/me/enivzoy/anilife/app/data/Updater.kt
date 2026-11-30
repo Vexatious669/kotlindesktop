@@ -3,6 +3,11 @@ package me.enivzoy.anilife.app.data
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,17 +26,21 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
 
 private val logger = KotlinLogging.logger("AniLife.updater")
 
@@ -43,6 +52,11 @@ private const val FALLBACK_MANIFEST_URL =
 
 private const val PROGRESS_STEP_PERCENT = 25L
 private const val PROGRESS_STEP_BYTES = 10L * 1024L * 1024L
+private const val DOWNLOAD_BUFFER_BYTES = 1024 * 1024
+private const val PROGRESS_INTERVAL_MS = 100L
+private const val PARALLEL_SEGMENTS = 8
+private const val PARALLEL_MIN_BYTES = 8L * 1024L * 1024L
+private const val MIN_SEGMENT_BYTES = 4L * 1024L * 1024L
 private const val INSTALL_SUCCESS = 0
 private const val INSTALL_RESTART_REQUIRED = 3010
 
@@ -55,6 +69,8 @@ class SizeMismatchException(val expected: Long, val actual: Long) :
 
 class ChecksumException(val expected: String, val actual: String) :
     UpdateException("sha256 mismatch: expected $expected, actual $actual")
+
+private class RangeUnsupportedException : IOException("server ignored the byte range request")
 
 internal fun redactForLog(value: String): String {
     val home = System.getProperty("user.home")
@@ -159,37 +175,11 @@ class Updater(
         val uri = httpUri(update.url)
             ?: throw UpdateException("invalid download URL for version ${update.version}")
         logger.info { "download expected size=${update.sizeBytes}" }
-        val request = HttpRequest.newBuilder(uri)
-            .timeout(Duration.ofSeconds(600))
-            .header("User-Agent", "AniLife-Updater")
-            .header("Accept", "*/*")
-            .GET()
-            .build()
-        val lease = ResourceTracker.networkOpened(request.uri().host)
-        val response = try {
-            http.send(request, HttpResponse.BodyHandlers.ofInputStream())
-        } catch (failure: Throwable) {
-            lease.close()
-            logger.error {
-                "download request failed ${failure::class.java.simpleName}: ${redactForLog(failure.message.orEmpty())}"
-            }
-            throw failure
-        }
-        val streamBody = lease.track(response.body())
-        if (response.statusCode() >= 400) {
-            streamBody.close()
-            val status = response.statusCode()
-            logger.error { "download failed version=${update.version} HTTP $status" }
-            throw UpdateHttpException(status)
-        }
-        logger.info { "download response status=${response.statusCode()}" }
-
         val parent = destination.toAbsolutePath().parent
         val temporary = try {
             Files.createDirectories(parent)
             Files.createTempFile(parent, destination.fileName.toString(), ".part")
         } catch (failure: Throwable) {
-            streamBody.close()
             logger.error {
                 "download temp creation failed ${failure::class.java.simpleName}: ${redactForLog(failure.message.orEmpty())}"
             }
@@ -197,43 +187,15 @@ class Updater(
         }
         logger.info { "download temp path=${redactForLog(temporary.toString())}" }
 
-        val digest = MessageDigest.getInstance("SHA-256")
         val started = System.nanoTime()
         val total = update.sizeBytes.takeIf { it > 0L }
-        var copied = 0L
-        var lastStep = 0L
         try {
-            streamBody.use { input ->
-                Files.newOutputStream(temporary).use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        digest.update(buffer, 0, read)
-                        output.write(buffer, 0, read)
-                        copied += read
-                        onProgress(copied, total)
-                        val step = if (total != null) {
-                            copied * 100 / total / PROGRESS_STEP_PERCENT
-                        } else {
-                            copied / PROGRESS_STEP_BYTES
-                        }
-                        if (step != lastStep) {
-                            lastStep = step
-                            if (total != null) {
-                                logger.info { "download progress ${copied * 100 / total}% bytes=$copied total=$total" }
-                            } else {
-                                logger.info { "download progress bytes=$copied" }
-                            }
-                        }
-                    }
-                }
-            }
+            val copied = fetchToFile(uri, temporary, total, onProgress)
             if (total != null && copied != total) {
                 logger.error { "size verification failed expected=$total actual=$copied" }
                 throw SizeMismatchException(total, copied)
             }
-            val actual = digest.digest().joinToString("") { "%02x".format(it) }
+            val actual = sha256(temporary)
             logger.info { "sha256 expected=${update.sha256.ifBlank { "n/a" }} actual=$actual" }
             if (update.sha256.isBlank()) {
                 logger.warn { "sha256 missing for version ${update.version}; verification skipped (actual=$actual)" }
@@ -252,6 +214,177 @@ class Updater(
         } finally {
             runCatching { Files.deleteIfExists(temporary) }
         }
+    }
+
+    private suspend fun fetchToFile(
+        uri: URI,
+        target: Path,
+        total: Long?,
+        onProgress: (Long, Long?) -> Unit,
+    ): Long {
+        if (total != null && total >= PARALLEL_MIN_BYTES) {
+            val attempt = runCatching { fetchSegmented(uri, target, total, onProgress) }
+            attempt.getOrNull()?.let { return it }
+            val failure = attempt.exceptionOrNull()
+            currentCoroutineContext().ensureActive()
+            logger.warn {
+                "segmented download failed ${failure?.let { it::class.java.simpleName }}; using a single stream"
+            }
+        }
+        return fetchStreamed(uri, target, total, onProgress)
+    }
+
+    private fun fetchStreamed(
+        uri: URI,
+        target: Path,
+        total: Long?,
+        onProgress: (Long, Long?) -> Unit,
+    ): Long {
+        val request = HttpRequest.newBuilder(uri)
+            .timeout(Duration.ofSeconds(600))
+            .header("User-Agent", "AniLife-Updater")
+            .header("Accept", "application/octet-stream")
+            .header("Accept-Encoding", "identity")
+            .GET()
+            .build()
+        val lease = ResourceTracker.networkOpened(uri.host)
+        val response = try {
+            http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+        } catch (failure: Throwable) {
+            lease.close()
+            logger.error {
+                "download request failed ${failure::class.java.simpleName}: ${redactForLog(failure.message.orEmpty())}"
+            }
+            throw failure
+        }
+        val streamBody = lease.track(response.body())
+        if (response.statusCode() >= 400) {
+            streamBody.close()
+            val status = response.statusCode()
+            logger.error { "download failed HTTP $status" }
+            throw UpdateHttpException(status)
+        }
+        logger.info { "download response status=${response.statusCode()} host=${response.uri().host}" }
+        var copied = 0L
+        var lastEmitAt = System.currentTimeMillis()
+        var lastStep = Long.MIN_VALUE
+        try {
+            streamBody.use { input ->
+                Files.newOutputStream(target, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING).use { output ->
+                    val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        copied += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitAt >= PROGRESS_INTERVAL_MS) {
+                            lastEmitAt = now
+                            onProgress(copied, total)
+                        }
+                        val step = if (total != null) {
+                            copied * 100 / total / PROGRESS_STEP_PERCENT
+                        } else {
+                            copied / PROGRESS_STEP_BYTES
+                        }
+                        if (step != lastStep) {
+                            lastStep = step
+                            if (total != null) {
+                                logger.info { "download progress ${copied * 100 / total}% bytes=$copied total=$total" }
+                            } else {
+                                logger.info { "download progress bytes=$copied" }
+                            }
+                        }
+                    }
+                }
+            }
+            onProgress(copied, total)
+            return copied
+        } finally {
+            streamBody.close()
+        }
+    }
+
+    private suspend fun fetchSegmented(
+        uri: URI,
+        target: Path,
+        total: Long,
+        onProgress: (Long, Long?) -> Unit,
+    ): Long = coroutineScope {
+        val segments = minOf(PARALLEL_SEGMENTS.toLong(), total / MIN_SEGMENT_BYTES)
+            .toInt()
+            .coerceAtLeast(2)
+        val span = (total + segments - 1) / segments
+        val copied = AtomicLong(0)
+        val progressLock = Any()
+        var lastEmitAt = 0L
+        fun emit(force: Boolean) {
+            synchronized(progressLock) {
+                val now = System.currentTimeMillis()
+                if (!force && now - lastEmitAt < PROGRESS_INTERVAL_MS) return
+                lastEmitAt = now
+                onProgress(copied.get(), total)
+            }
+        }
+        logger.info { "download strategy=segmented segments=$segments total=$total" }
+        FileChannel.open(target, StandardOpenOption.WRITE).use { channel ->
+            (0 until segments).map { index ->
+                async(Dispatchers.IO) {
+                    val start = index.toLong() * span
+                    if (start >= total) return@async
+                    val end = minOf(start + span, total) - 1
+                    val expected = end - start + 1
+                    val request = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofSeconds(600))
+                        // separate connections so the cdn's per-connection cap is not shared
+                        .version(HttpClient.Version.HTTP_1_1)
+                        .header("User-Agent", "AniLife-Updater")
+                        .header("Accept", "application/octet-stream")
+                        .header("Accept-Encoding", "identity")
+                        .header("Range", "bytes=$start-$end")
+                        .GET()
+                        .build()
+                    ResourceTracker.networkOpened(uri.host).use { lease ->
+                        val response = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
+                        lease.track(response.body()).use { input ->
+                            if (response.statusCode() != 206) throw RangeUnsupportedException()
+                            val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                            var position = start
+                            var received = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                val bytes = ByteBuffer.wrap(buffer, 0, read)
+                                while (bytes.hasRemaining()) {
+                                    val wrote = channel.write(bytes, position)
+                                    if (wrote <= 0) throw IOException("positional write stalled at $position")
+                                    position += wrote
+                                }
+                                received += read
+                                copied.addAndGet(read.toLong())
+                                emit(force = false)
+                            }
+                            if (received != expected) throw SizeMismatchException(expected, received)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        emit(force = true)
+        copied.get()
+    }
+
+    private fun sha256(file: Path): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        Files.newInputStream(file).use { input ->
+            val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun installWindows(installer: Path) {

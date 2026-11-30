@@ -38,14 +38,19 @@ fun UpdateDialog(
         containerColor = AniLifeColors.Card,
         titleContentColor = AniLifeColors.Foreground,
         textContentColor = AniLifeColors.MutedForeground,
-        title = { Text("Update available", fontWeight = FontWeight.SemiBold) },
+        title = {
+            Text(
+                if (state is UpdateState.Downloading) "Downloading update" else "Update available",
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
         text = {
             Column(Modifier.fillMaxWidth()) {
                 Text(
-                    text = if (update.changelog.isBlank()) {
-                        "AniLife ${update.version} is available."
-                    } else {
-                        "AniLife ${update.version} is available.\n\n${update.changelog}"
+                    text = when {
+                        state is UpdateState.Downloading -> "Downloading AniLife ${update.version}…"
+                        update.changelog.isBlank() -> "AniLife ${update.version} is available."
+                        else -> "AniLife ${update.version} is available.\n\n${update.changelog}"
                     },
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
@@ -82,7 +87,7 @@ fun UpdateDialog(
                         }
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = if (detail.isBlank()) "Downloading…" else "Downloading… $detail",
+                            text = detail.ifBlank { "Preparing download…" },
                             color = AniLifeColors.MutedForeground,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
