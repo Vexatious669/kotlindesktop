@@ -394,6 +394,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Export MyAnimeList XML", SettingsPage.Data, "mal export xml list"),
     SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
     SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
+    SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
     SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix updates"),
     SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup"),
     SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check"),
@@ -2314,6 +2315,14 @@ private fun AppSettingsPage(
             "Show the AniLife animation when the app opens.",
         ) {
             SettingsSwitch(settings.playIntro) { enabled -> onSettingsChange { it.copy(playIntro = enabled) } }
+        }
+        SettingsRow(
+            "Minimize to System Tray",
+            "Closing the window will hide AniLife in the system tray instead of quitting. Use the tray icon to reopen or quit.",
+        ) {
+            SettingsSwitch(settings.minimizeToTray) { enabled ->
+                onSettingsChange { it.copy(minimizeToTray = enabled) }
+            }
         }
     }
 

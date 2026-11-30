@@ -101,6 +101,7 @@ data class AppSettings(
     val appFontFile: String = "",
     val downloadDirectory: String? = null,
     val playIntro: Boolean = true,
+    val minimizeToTray: Boolean = true,
     val titleLanguage: String = "english",
     val discordPresenceEnabled: Boolean = true,
     val highRefreshRateUi: Boolean = false,
@@ -223,6 +224,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             appFontFile = resolvePortableFontPath(properties.getProperty("appFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             downloadDirectory = properties.getProperty("downloadDirectory")?.takeIf(String::isNotBlank),
             playIntro = properties.getProperty("playIntro", "true").toBooleanStrictOrNull() ?: true,
+            minimizeToTray = properties.getProperty("minimizeToTray", "true").toBooleanStrictOrNull() ?: true,
             titleLanguage = properties.getProperty("titleLanguage") ?: if (properties.getProperty("preferEnglishTitles", "true").toBooleanStrictOrNull() ?: true) "english" else "romaji",
             discordPresenceEnabled = properties.getProperty("discordPresenceEnabled", "true").toBooleanStrictOrNull() ?: true,
             highRefreshRateUi = properties.getProperty("highRefreshRateUi", "false").toBooleanStrictOrNull() ?: false,
@@ -324,6 +326,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("appFontFile", settings.appFontFile)
             settings.downloadDirectory?.let { setProperty("downloadDirectory", it) }
             setProperty("playIntro", settings.playIntro.toString())
+            setProperty("minimizeToTray", settings.minimizeToTray.toString())
             setProperty("titleLanguage", settings.titleLanguage)
             setProperty("discordPresenceEnabled", settings.discordPresenceEnabled.toString())
             setProperty("highRefreshRateUi", settings.highRefreshRateUi.toString())
