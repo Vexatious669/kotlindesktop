@@ -102,7 +102,7 @@ fun HomeScreen(
         mutableStateOf<LoadState<Home>>(repository.cachedHome()?.let { LoadState.Ready(it) } ?: LoadState.Loading)
     }
 
-    LaunchedEffect(attempt) {
+    LaunchedEffect(attempt, settings.strictFilter, caveMode) {
         val cached = repository.cachedHome()
         if (cached == null || attempt > 0) state = LoadState.Loading
         when (val result = loadState { repository.home(force = cached != null || attempt > 0) }) {
@@ -138,9 +138,15 @@ private fun HomeContent(
     caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore?,
 ) {
     val storedEntries by continueStore.entries.collectAsState()
-    val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter { it.anime.isAdult == caveMode }
+    val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter {
+        it.anime.isAdult == caveMode &&
+            (caveMode || !settings.strictFilter || it.anime.genres.none { genre -> genre.equals("Ecchi", ignoreCase = true) })
+    }
     val storedLibraryEntries by (caveLibrary?.entries ?: repository.library.entries).collectAsState()
-    val libraryEntries = storedLibraryEntries.filter { it.isAdult == caveMode }
+    val libraryEntries = storedLibraryEntries.filter {
+        it.isAdult == caveMode &&
+            (caveMode || !settings.strictFilter || it.genres.none { genre -> genre.equals("Ecchi", ignoreCase = true) })
+    }
     val localEpisodes by repository.localEpisodes.collectAsState()
     val upscaledIds = remember(localEpisodes, caveMode) {
         if (caveMode) emptySet() else localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }

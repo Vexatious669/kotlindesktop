@@ -39,15 +39,24 @@ class AniListRepository(
 
     @Volatile
     private var onlyAdult = false
+
+    @Volatile
+    private var strictRequested = false
+
     private val homeModeLock = Any()
     private var homeModeGeneration = 0L
 
-    fun setOnlyAdult(enabled: Boolean) = synchronized(homeModeLock) {
-        if (onlyAdult == enabled) return@synchronized
-        onlyAdult = enabled
+    fun setContentFilter(disco: Boolean, strict: Boolean) = synchronized(homeModeLock) {
+        strictRequested = strict
+        val hideEcchi = strict && !disco
+        if (onlyAdult == disco && client.strictFilter == hideEcchi) return@synchronized
+        onlyAdult = disco
+        client.strictFilter = hideEcchi
         homeModeGeneration++
         homeCache = null
     }
+
+    fun setOnlyAdult(enabled: Boolean) = setContentFilter(enabled, strictRequested)
 
     @Volatile
     private var homeCache: Home? = homeSnapshot.read()?.withTitlePreference(titleLanguage)
@@ -91,7 +100,23 @@ class AniListRepository(
     suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null) =
         client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
 
-    suspend fun detail(id: Long): AnimeDetail = client.detail(id)
+    suspend fun detail(id: Long): AnimeDetail {
+        val detail = client.detail(id)
+        val hideEcchi = client.strictFilter
+        val blocked = detail.genres.any { it.equals("Ecchi", ignoreCase = true) }
+        if (!onlyAdult && detail.isAdult) {
+            throw AniListException("This title is hidden in normal mode.")
+        }
+        if (!onlyAdult && hideEcchi && blocked) {
+            throw AniListException("This title is blocked by the Strict Filter.")
+        }
+        fun AnimeCard.visible(): Boolean =
+            if (onlyAdult) isAdult else !isAdult && !(hideEcchi && genres.any { it.equals("Ecchi", ignoreCase = true) })
+        return detail.copy(
+            relations = detail.relations.filter { it.anime.visible() },
+            recommendations = detail.recommendations.filter { it.visible() },
+        )
+    }
 
     suspend fun schedule(): List<me.enivzoy.anilife.core.model.AiringEntry> =
         client.schedule(days = 7, since = System.currentTimeMillis() / 1000 - 2 * 86_400L)

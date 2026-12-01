@@ -73,6 +73,12 @@ class AniListClient(
     @Volatile
     var titleLanguage: String = "english"
 
+    @Volatile
+    var strictFilter: Boolean = false
+
+    private fun AnimeCard.allowed(showAdult: Boolean): Boolean =
+        if (showAdult) isAdult else !isAdult && !(strictFilter && genres.any { it.equals("Ecchi", ignoreCase = true) })
+
     suspend fun home(
         showAdult: Boolean = false,
         season: String = seasonOf(),
@@ -108,7 +114,7 @@ class AniListClient(
                 ?.get("media")
                 .asArray()
                 ?.mapNotNull { (it as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } }
-                ?.filter { if (showAdult) it.isAdult else !it.isAdult }
+                ?.filter { it.allowed(showAdult) }
                 .orEmpty()
 
         val newest = (data["newest"] as? JsonObject)
@@ -117,7 +123,7 @@ class AniListClient(
             ?.mapNotNull { schedule ->
                 ((schedule as? JsonObject)?.get("media") as? JsonObject)?.let { media -> parseCard(media, titleLanguage) }
             }
-            ?.filter { if (showAdult) it.isAdult else !it.isAdult }
+            ?.filter { it.allowed(showAdult) }
             ?.distinctBy { it.id }
             ?.take(20)
             .orEmpty()
@@ -167,7 +173,7 @@ class AniListClient(
                 val media = (item as? JsonObject)?.get("mediaRecommendation") as? JsonObject ?: return@mapNotNull null
                 if (media.string("type") != "ANIME") return@mapNotNull null
                 parseCard(media, titleLanguage)
-            }.filter { if (showAdult) it.isAdult else !it.isAdult }.distinctBy { it.id }
+            }.filter { it.allowed(showAdult) }.distinctBy { it.id }
             val hasMore = ((result["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull
                 ?: throw AniListException("Missing recommendations page information")
             return HomeRowPage(cards, hasMore)
@@ -213,7 +219,7 @@ class AniListClient(
             val entry = item as? JsonObject ?: return@mapNotNull null
             val media = if (category == HomeCategory.NEWEST) entry["media"] as? JsonObject else entry
             media?.let { parseCard(it, titleLanguage) }
-        }.filter { if (showAdult) it.isAdult else !it.isAdult }.distinctBy { it.id }
+        }.filter { it.allowed(showAdult) }.distinctBy { it.id }
         val hasMore = ((result["pageInfo"] as? JsonObject)?.get("hasNextPage") as? JsonPrimitive)?.booleanOrNull
             ?: throw AniListException("Missing homepage category page information")
         return HomeRowPage(cards, hasMore)
@@ -260,7 +266,7 @@ class AniListClient(
         val pageObj = data["Page"] as? JsonObject
         val results = pageObj?.get("media").asArray()
             ?.mapNotNull { (it as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } }
-            ?.filter { if (showAdult) it.isAdult else !it.isAdult }
+            ?.filter { it.allowed(showAdult) }
             .orEmpty()
         val hasNext = (pageObj?.get("pageInfo") as? JsonObject)?.bool("hasNextPage") ?: false
         return SearchPage(results = results, hasNext = hasNext)
@@ -461,7 +467,7 @@ class AniListClient(
             pageObj["airingSchedules"].asArray()?.forEach { element ->
                 val schedule = element as? JsonObject ?: return@forEach
                 val anime = (schedule["media"] as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } ?: return@forEach
-                if (!showAdult && anime.isAdult) return@forEach
+                if (!anime.allowed(showAdult)) return@forEach
                 val airingAt = schedule.long("airingAt") ?: return@forEach
                 val episode = schedule.int("episode") ?: return@forEach
                 entries += AiringEntry(airingAt = airingAt, episode = episode, anime = anime)
@@ -495,7 +501,8 @@ class AniListClient(
         return (data["Page"] as? JsonObject)
             ?.get("media")
             .asArray()
-            ?.firstNotNullOfOrNull { (it as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } }
+            ?.mapNotNull { (it as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } }
+            ?.firstOrNull { it.allowed(showAdult) }
     }
 
     /** Up to [MAX_LOOKUP_BATCH] titles by AniList id, in no particular order. Unknown ids are simply absent. */

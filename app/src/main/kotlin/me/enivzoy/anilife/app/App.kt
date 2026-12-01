@@ -342,6 +342,9 @@ fun AniLifeApp(
     LaunchedEffect(settings.trackingProvider) {
         TrackingAccount.setPreferred(trackingProviderFromSetting(settings.trackingProvider))
     }
+    LaunchedEffect(isSillyMode, settings.strictFilter) {
+        repository.setContentFilter(disco = isSillyMode, strict = settings.strictFilter)
+    }
     LaunchedEffect(settings.expDiagnosticLogging) {
         if (me.enivzoy.anilife.app.data.DiagnosticLogging.active) MemoryProfiler.start(this) else MemoryProfiler.stop()
     }
@@ -717,13 +720,13 @@ fun AniLifeApp(
                 onSearch = { paletteOpen = true },
                 downloadProgress = downloadQueueProgress(if (isSillyMode) caveDownloadJobs else downloadJobs),
                 sillyMode = isSillyMode,
+                showDisco = settings.showDiscoButton,
                 onSillyMode = {
                     if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
                         me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
                         discordPresence.clear()
                     }
                     isSillyMode = !isSillyMode
-                    repository.setOnlyAdult(isSillyMode)
                     backStack.clear()
                     screen = Screen.Home
                 },

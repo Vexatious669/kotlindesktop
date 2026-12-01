@@ -54,6 +54,23 @@ class AppSettingsTest {
     }
 
     @Test
+    fun discoAndStrictFilterDefaultAndPersist() {
+        val root = Files.createTempDirectory("AniLife-settings-content")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            val store = AppSettingsStore(file)
+            assertTrue(store.settings.value.showDiscoButton)
+            assertFalse(store.settings.value.strictFilter)
+            store.update { it.copy(showDiscoButton = false, strictFilter = true) }
+            val restored = AppSettingsStore(file).settings.value
+            assertFalse(restored.showDiscoButton)
+            assertTrue(restored.strictFilter)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun fullscreenPreferenceDefaultsOnForNewAndExistingSettingsAndCanBeReenabled() {
         val root = Files.createTempDirectory("AniLife-settings-fullscreen")
         try {
