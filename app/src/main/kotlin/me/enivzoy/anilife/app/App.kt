@@ -334,12 +334,9 @@ fun AniLifeApp(
     LaunchedEffect(Unit) {
         Updater.reportPreviousInstall()
         AniListSync.restore()
-        MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
+        MyAnimeListSync.configure()
         MyAnimeListSync.restore()
         DiscordOAuth.restore()
-    }
-    LaunchedEffect(settings.malClientId, settings.malRedirectUri) {
-        MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
     }
     LaunchedEffect(settings.trackingProvider) {
         TrackingAccount.setPreferred(trackingProviderFromSetting(settings.trackingProvider))

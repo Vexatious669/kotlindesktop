@@ -121,7 +121,6 @@ fun ProfileScreen(
 ) {
     val identity by TrackingAccount.identity.collectAsState()
     val linked by TrackingAccount.linked.collectAsState()
-    val malConfigured by MyAnimeListSync.configured.collectAsState()
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -161,9 +160,6 @@ fun ProfileScreen(
             }
 
             ProfileState.Unlinked -> UnlinkedProfile(
-                malConfigured = malConfigured,
-                malClientId = settings.malClientId,
-                malRedirectUri = settings.malRedirectUri,
                 retryAvailable = identity != null,
                 onRetry = { reloadKey++ },
                 error = error,
@@ -196,22 +192,12 @@ fun ProfileScreen(
                         }
                     }
                 },
-                onSaveMalCredentials = { clientId, redirect ->
-                    onSettingsChange {
-                        it.copy(malClientId = clientId.trim(), malRedirectUri = redirect.trim())
-                    }
-                    MyAnimeListSync.configure(clientId, redirect)
-                },
                 onMal = {
                     scope.launch {
                         error = null
                         connecting = true
                         try {
-                            MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
-                            if (!MyAnimeListSync.isConfigured()) {
-                                error = "Add a MyAnimeList client ID first. It is free at myanimelist.net/apiconfig."
-                                return@launch
-                            }
+                            MyAnimeListSync.configure()
                             MyAnimeListSync.connect()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -301,9 +287,6 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
 
 @Composable
 private fun UnlinkedProfile(
-    malConfigured: Boolean,
-    malClientId: String,
-    malRedirectUri: String,
     retryAvailable: Boolean,
     onRetry: () -> Unit,
     error: String?,
@@ -313,11 +296,8 @@ private fun UnlinkedProfile(
     connecting: Boolean,
     onAniList: () -> Unit,
     onAniListToken: () -> Unit,
-    onSaveMalCredentials: (String, String) -> Unit,
     onMal: () -> Unit,
 ) {
-    var clientId by remember(malClientId) { mutableStateOf(malClientId) }
-    var redirectUri by remember(malRedirectUri) { mutableStateOf(malRedirectUri) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             Modifier.padding(32.dp).widthIn(max = 460.dp).verticalScroll(rememberScrollState())
@@ -365,38 +345,7 @@ private fun UnlinkedProfile(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            ProfileButton("Link MAL", onClick = onMal, enabled = malConfigured && !connecting, modifier = Modifier.fillMaxWidth())
-            if (!malConfigured) {
-                Text(
-                    "MyAnimeList needs a client ID. Register a free app at myanimelist.net/apiconfig " +
-                        "with the redirect URI below, then paste the client ID here.",
-                    color = AniLifeColors.MutedForeground,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
-                    textAlign = TextAlign.Center,
-                )
-                OutlinedTextField(
-                    value = clientId,
-                    onValueChange = { clientId = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("MyAnimeList client ID") },
-                    singleLine = true,
-                )
-                OutlinedTextField(
-                    value = redirectUri,
-                    onValueChange = { redirectUri = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Redirect URI (must match the MAL app)") },
-                    placeholder = { Text(MyAnimeListSync.DEFAULT_REDIRECT) },
-                    singleLine = true,
-                )
-                ProfileButton(
-                    "Save MyAnimeList settings",
-                    onClick = { onSaveMalCredentials(clientId, redirectUri) },
-                    enabled = clientId.isNotBlank() && !connecting,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            ProfileButton("Link MAL", onClick = onMal, enabled = !connecting, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
     }

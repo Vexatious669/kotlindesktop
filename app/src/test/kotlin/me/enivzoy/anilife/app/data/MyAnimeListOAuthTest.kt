@@ -44,6 +44,13 @@ class MyAnimeListOAuthTest {
     }
 
     @Test
+    fun malIsConfiguredOutOfTheBoxWithTheBuiltInApp() {
+        MyAnimeListSync.configure()
+        assertTrue(MyAnimeListSync.isConfigured())
+        assertEquals("http://localhost:8765", MyAnimeListSync.redirectUri())
+    }
+
+    @Test
     fun redirectTargetOnlyAcceptsLoopbackHttpWithAPort() {
         assertEquals(8765, malRedirectTarget("http://localhost:8765")?.port)
         assertEquals(9000, malRedirectTarget("http://127.0.0.1:9000/callback")?.port)

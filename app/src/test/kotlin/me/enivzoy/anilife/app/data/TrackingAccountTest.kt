@@ -137,21 +137,15 @@ class TrackingAccountTest {
     }
 
     @Test
-    fun settingsPersistTheProviderAndMalClientConfiguration() {
+    fun settingsPersistTheProviderSelection() {
         val root = Files.createTempDirectory("anilife-tracking-settings")
         try {
             val file = root.resolve("settings.properties").toFile()
             AppSettingsStore(file).update {
-                it.copy(
-                    trackingProvider = "MY_ANIME_LIST",
-                    malClientId = "  client-id  ",
-                    malRedirectUri = "http://localhost:8765",
-                )
+                it.copy(trackingProvider = "MY_ANIME_LIST")
             }
             val restored = AppSettingsStore(file).settings.value
             assertEquals("MY_ANIME_LIST", restored.trackingProvider)
-            assertEquals("client-id", restored.malClientId)
-            assertEquals("http://localhost:8765", restored.malRedirectUri)
         } finally {
             root.toFile().deleteRecursively()
         }

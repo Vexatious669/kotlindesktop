@@ -88,6 +88,7 @@ object MyAnimeListSync {
     internal const val TOKEN = "https://myanimelist.net/v1/oauth2/token"
     internal const val API = "https://api.myanimelist.net/v2"
     internal const val DEFAULT_REDIRECT = "http://localhost:8765"
+    private const val DEFAULT_CLIENT_ID = "36aa1562e34b37b32c2d3468934b5a91"
     private const val LOGIN_TIMEOUT_MS = 5 * 60 * 1000L
     private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()
     private val probeHttp = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
@@ -102,26 +103,14 @@ object MyAnimeListSync {
     val configured = mutableConfigured.asStateFlow()
     private val mutableStatus = MutableStateFlow(MalSyncStatus())
     val status = mutableStatus.asStateFlow()
-    @Volatile private var clientId: String = ""
+    @Volatile private var clientId: String = DEFAULT_CLIENT_ID
     @Volatile private var redirectUri: String = DEFAULT_REDIRECT
     @Volatile private var session: MalSession? = null
 
-    fun configure(clientIdOverride: String = "", redirectOverride: String = "") {
-        val override = clientIdOverride.trim()
-        val environment = configuredClientId("MAL_CLIENT_ID").trim()
-        clientId = when {
-            override.isNotBlank() -> override
-            environment.isNotBlank() -> environment
-            else -> clientId
-        }.take(128)
-        val redirectOverrideValue = redirectOverride.trim()
-        val redirectEnvironment = configuredClientId("MAL_REDIRECT_URI").trim()
-        redirectUri = when {
-            redirectOverrideValue.isNotBlank() -> redirectOverrideValue
-            redirectEnvironment.isNotBlank() -> redirectEnvironment
-            else -> redirectUri
-        }
-        mutableConfigured.value = clientId.isNotBlank() && malRedirectTarget(redirectUri) != null
+    fun configure() {
+        clientId = DEFAULT_CLIENT_ID
+        redirectUri = DEFAULT_REDIRECT
+        mutableConfigured.value = true
     }
 
     fun isConfigured(): Boolean = mutableConfigured.value
@@ -169,9 +158,7 @@ object MyAnimeListSync {
 
     suspend fun connect() {
         val id = clientId
-        require(id.isNotBlank()) {
-            "Add a MyAnimeList client ID in Settings > Accounts, or set MAL_CLIENT_ID before linking."
-        }
+        check(id.isNotBlank()) { "MyAnimeList app configuration is missing." }
         val redirect = malRedirectTarget(redirectUri)
             ?: error("The MyAnimeList redirect URI must be a local http address with an explicit port, such as $DEFAULT_REDIRECT.")
         val state = randomUrlToken()
@@ -522,8 +509,7 @@ object MyAnimeListSync {
             val body = response.body()
             if (body.contains("invalid_client") || body.contains("invalid_request")) {
                 error(
-                    "MyAnimeList rejected this sign-in (invalid_client). Register an app at " +
-                        "https://myanimelist.net/apiconfig with redirect URI $redirectUri, then enter its client ID.",
+                    "MyAnimeList rejected the sign-in request. Update AniLife if this keeps happening.",
                 )
             }
         }

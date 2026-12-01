@@ -84,8 +84,6 @@ data class AppSettings(
     val syncSavedToAccount: Boolean = true,
     /** AUTO, ANI_LIST or MY_ANIME_LIST. AUTO follows the only linked provider. */
     val trackingProvider: String = "AUTO",
-    val malClientId: String = "",
-    val malRedirectUri: String = "",
     val checkUpdatesOnLaunch: Boolean = true,
     val updateChannel: UpdateChannel = UpdateChannel.RELEASE,
     val captionFont: String = "sans-serif",
@@ -196,8 +194,6 @@ class AppSettingsStore(private val file: File = settingsFile()) {
                 .toIntOrNull()?.coerceIn(1, 100) ?: 80,
             syncSavedToAccount = properties.getProperty("syncSavedToAccount", "true").toBooleanStrictOrNull() ?: true,
             trackingProvider = properties.getProperty("trackingProvider", "AUTO"),
-            malClientId = properties.getProperty("malClientId", ""),
-            malRedirectUri = properties.getProperty("malRedirectUri", ""),
             resumePlayback = properties.getProperty("resumePlayback", "true").toBooleanStrictOrNull() ?: true,
             fullscreenOnPlayback = properties.getProperty("fullscreenOnPlayback", "true").toBooleanStrictOrNull() ?: true,
             playbackBufferSize = properties.getProperty("playbackBufferSize", "auto"),
@@ -302,8 +298,6 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("aniListSubmitPercent", settings.aniListSubmitPercent.toString())
             setProperty("syncSavedToAccount", settings.syncSavedToAccount.toString())
             setProperty("trackingProvider", settings.trackingProvider)
-            setProperty("malClientId", settings.malClientId)
-            setProperty("malRedirectUri", settings.malRedirectUri)
             setProperty("resumePlayback", settings.resumePlayback.toString())
             setProperty("fullscreenOnPlayback", settings.fullscreenOnPlayback.toString())
             setProperty("playbackBufferSize", settings.playbackBufferSize)
@@ -429,8 +423,6 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         captionPreset = captionPreset.takeIf { it in captionPresets } ?: "custom",
         keyBindings = keyBindings.withPlayerDefaults(),
         trackingProvider = trackingProvider.takeIf { it in setOf("AUTO", "ANI_LIST", "MY_ANIME_LIST") } ?: "AUTO",
-        malClientId = malClientId.trim().take(128),
-        malRedirectUri = malRedirectUri.trim().take(256),
         expSmartDownloadsStartAfter = expSmartDownloadsStartAfter.coerceIn(0, 3),
         autoDetectDirectories = autoDetectDirectories
             .map { it.trim() }
