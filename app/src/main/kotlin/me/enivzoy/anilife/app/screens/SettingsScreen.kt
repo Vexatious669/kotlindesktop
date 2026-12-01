@@ -1798,6 +1798,19 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
             onSelect = { value -> onSettingsChange { it.copy(titleLanguage = value) } },
         )
     }
+    SettingsRow("Disco Disco", "party all night") {
+        SettingsSwitch(settings.showDiscoButton) { enabled ->
+            onSettingsChange { it.copy(showDiscoButton = enabled) }
+        }
+    }
+    SettingsRow(
+        "Strict Filter",
+        "Blocks Ecchi and 18+ content. Ignored when Disco Mode is active.",
+    ) {
+        SettingsSwitch(settings.strictFilter) { enabled ->
+            onSettingsChange { it.copy(strictFilter = enabled) }
+        }
+    }
 }
 
 @Composable

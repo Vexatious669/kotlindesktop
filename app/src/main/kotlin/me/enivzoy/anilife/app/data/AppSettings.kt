@@ -147,6 +147,8 @@ data class AppSettings(
     val caveDiscoMode: Boolean = true,
     val caveMusic: Boolean = true,
     val caveIncognito: Boolean = false,
+    val showDiscoButton: Boolean = true,
+    val strictFilter: Boolean = false,
 ) {
     val subtitleAppearance: SubtitleAppearance
         get() = SubtitleAppearance(
@@ -264,6 +266,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             caveDiscoMode = properties.getProperty("caveDiscoMode", "true").toBooleanStrictOrNull() ?: true,
             caveMusic = properties.getProperty("caveMusic", "true").toBooleanStrictOrNull() ?: true,
             caveIncognito = properties.getProperty("caveIncognito", "false").toBooleanStrictOrNull() ?: false,
+            showDiscoButton = properties.getProperty("showDiscoButton", "true").toBooleanStrictOrNull() ?: true,
+            strictFilter = properties.getProperty("strictFilter", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
@@ -367,6 +371,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("caveDiscoMode", settings.caveDiscoMode.toString())
             setProperty("caveMusic", settings.caveMusic.toString())
             setProperty("caveIncognito", settings.caveIncognito.toString())
+            setProperty("showDiscoButton", settings.showDiscoButton.toString())
+            setProperty("strictFilter", settings.strictFilter.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())

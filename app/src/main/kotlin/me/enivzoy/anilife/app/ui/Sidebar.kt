@@ -52,6 +52,7 @@ fun AppSidebar(
     onSearch: () -> Unit = { onNavigate(Screen.Browse) },
     downloadProgress: Float? = null,
     sillyMode: Boolean = false,
+    showDisco: Boolean = true,
     onSillyMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -124,6 +125,7 @@ fun AppSidebar(
                 }
                 Spacer(Modifier.height(gap))
             }
+            if (showDisco || sillyMode) {
             NavIcon(
                 Icons.Rounded.VisibilityOff,
                 if (sillyMode) "Leave The Cave" else "Enter The Cave",
@@ -131,6 +133,7 @@ fun AppSidebar(
                 size = iconSize,
             ) { onSillyMode() }
             Spacer(Modifier.height(gap))
+            }
             if (!sillyMode) {
                 NavIcon(Icons.Rounded.Person, "Profile", selected = current is Screen.Profile, size = iconSize) { onNavigate(Screen.Profile) }
                 Spacer(Modifier.height(gap))
