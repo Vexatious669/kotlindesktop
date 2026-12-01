@@ -379,6 +379,7 @@ private fun relaunchWithSetupJre(beforeRelaunch: () -> Unit): Boolean {
     val command = buildList {
         add(java.absolutePath)
         add("-DAniLife.usingSetupJre=true")
+        add("-DAniLife.install.dir=${File(launcher).parentFile.absolutePath}")
         addAll(forwarded)
         add("-Djava.library.path=${appDir.absolutePath}")
         add("-cp")

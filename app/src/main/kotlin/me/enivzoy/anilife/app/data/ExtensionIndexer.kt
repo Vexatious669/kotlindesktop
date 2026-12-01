@@ -16,19 +16,14 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.URI
-import java.net.URLClassLoader
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicReference
-import javax.tools.DiagnosticCollector
-import javax.tools.JavaFileObject
-import javax.tools.ToolProvider
+import java.util.concurrent.TimeUnit
 
 internal data class IndexAsset(val name: String, val url: String)
 
@@ -125,61 +120,47 @@ object ExtensionIndexer {
     }
 
     private fun runScript(script: Path) {
-        val compiler = ToolProvider.getSystemJavaCompiler()
-        if (compiler == null) {
-            ProviderLog.warn("Extension script skipped: this runtime has no Java compiler")
+        val executable = installedJava()
+        if (executable == null) {
+            ProviderLog.warn("Extension script skipped: no Java 21 runtime found")
             return
         }
-        val source = Files.readString(script, StandardCharsets.UTF_8)
-        val output = script.parent.resolve("run-classes")
-        output.toFile().deleteRecursively()
-        Files.createDirectories(output)
-        val diagnostics = DiagnosticCollector<JavaFileObject>()
-        val self = runCatching {
-            object {}.javaClass.protectionDomain?.codeSource?.location?.toURI()?.path
-        }.getOrNull()
-        val classpath = listOfNotNull(System.getProperty("java.class.path"), self)
-            .filter(String::isNotBlank)
-            .joinToString(File.pathSeparator)
-        val compiled = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8).use { files ->
-            val units = files.getJavaFileObjects(script.toFile())
-            val options = buildList {
-                add("-proc:none")
-                add("-d")
-                add(output.toString())
-                if (classpath.isNotBlank()) {
-                    add("-classpath")
-                    add(classpath)
-                }
+        val classpath = System.getProperty("java.class.path").orEmpty()
+        val log = portableUserDataDirectory().toPath().resolve("extension-script.log")
+        val command = buildList {
+            add(executable.absolutePath)
+            if (classpath.isNotBlank()) {
+                add("-cp")
+                add(classpath)
             }
-            compiler.getTask(null, files, diagnostics, options, null, units).call()
+            add(script.toAbsolutePath().toString())
         }
-        if (compiled != true) {
-            val detail = diagnostics.diagnostics.firstOrNull()?.getMessage(null)
-            ProviderLog.warn("Extension script did not compile${detail?.let { ": $it" }.orEmpty()}")
+        val process = ProcessBuilder(command)
+            .directory(portableUserDataDirectory())
+            .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
+            .redirectError(ProcessBuilder.Redirect.appendTo(log.toFile()))
+            .start()
+        if (!process.waitFor(SCRIPT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly()
+            ProviderLog.warn("Extension script timed out")
             return
         }
-        val packageName = Regex("""(?m)^\s*package\s+([\w.]+)""").find(source)?.groupValues?.get(1)
-        val className = Regex("""(?m)^\s*(?:public\s+)?(?:final\s+)?class\s+(\w+)""").find(source)
-            ?.groupValues?.get(1) ?: "run"
-        val qualified = listOfNotNull(packageName, className).joinToString(".")
-        val loader = URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader)
-        val failure = AtomicReference<Throwable?>()
-        val thread = Thread({
-            try {
-                val type = Class.forName(qualified, true, loader)
-                type.getMethod("main", Array<String>::class.java).invoke(null, arrayOf<String>())
-            } catch (throwable: Throwable) {
-                failure.set(throwable)
-            }
-        }, "AniLife-ExtensionScript")
-        thread.contextClassLoader = javaClass.classLoader
-        thread.isDaemon = true
-        thread.start()
-        thread.join(SCRIPT_TIMEOUT_SECONDS * 1000)
-        if (thread.isAlive) ProviderLog.warn("Extension script still running after ${SCRIPT_TIMEOUT_SECONDS}s")
-        failure.get()?.let { ProviderLog.warn("Extension script failed", it) }
+        if (process.exitValue() != 0) ProviderLog.warn("Extension script exited with ${process.exitValue()}")
     }
+
+    private fun installedJava(): File? {
+        val install = System.getProperty("AniLife.install.dir")?.takeIf(String::isNotBlank)
+            ?: System.getProperty("jpackage.app-path")?.takeIf(String::isNotBlank)?.let {
+                File(it).parentFile.absolutePath
+            }
+        val bundled = install?.let { File(it, "runtime/bin/${javaName()}") }?.takeIf(File::isFile)
+        if (bundled != null) return bundled
+        val current = File(System.getProperty("java.home"), "bin/${javaName()}")
+        return current.takeIf(File::isFile)
+    }
+
+    private fun javaName(): String =
+        if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) "java.exe" else "java"
 
     private fun downloadProviders() {
         val assets = parseIndexAssets(getText(INDEX_URL, MAX_INDEX_BYTES))
