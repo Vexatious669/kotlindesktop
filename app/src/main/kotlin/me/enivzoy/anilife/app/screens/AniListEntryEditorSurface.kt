@@ -47,11 +47,22 @@ import me.enivzoy.anilife.app.data.AniListScoreFormat
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.appEnter
 
+internal data class EditorEntry(
+    val title: String,
+    val episodes: Int?,
+    val status: AniListListStatus,
+    val progress: Int,
+    val score: Double,
+)
+
+internal data class EditorScoreScale(val maximum: Double, val step: Double)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EntryEditorSurface(
-    entry: AniListListEntry,
-    scoreFormat: AniListScoreFormat,
+    entry: EditorEntry,
+    scale: EditorScoreScale,
+    providerLabel: String,
     busy: Boolean,
     status: AniListListStatus,
     onStatusChange: (AniListListStatus) -> Unit,
@@ -82,7 +93,7 @@ internal fun EntryEditorSurface(
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    entry.anime.title,
+                    entry.title,
                     color = AniLifeColors.Foreground,
                     fontSize = 20.sp,
                     lineHeight = 26.sp,
@@ -91,7 +102,7 @@ internal fun EntryEditorSurface(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (total == null) "AniList entry" else "$total episodes on AniList",
+                    if (total == null) "$providerLabel entry" else "$total episodes on $providerLabel",
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                 )
@@ -166,7 +177,7 @@ internal fun EntryEditorSurface(
                     EditorLabel("Score")
                     Spacer(Modifier.weight(1f))
                     Text(
-                        "${formatEditorScore(score, scoreFormat)} / ${formatEditorScore(scoreFormat.maximum, scoreFormat)}",
+                        "${formatEditorScore(score, scale)} / ${formatEditorScore(scale.maximum, scale)}",
                         color = AniLifeColors.Foreground,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -174,8 +185,8 @@ internal fun EntryEditorSurface(
                 }
                 Slider(
                     value = score.toFloat(),
-                    onValueChange = { onScoreChange(snapScore(it.toDouble(), scoreFormat)) },
-                    valueRange = 0f..scoreFormat.maximum.toFloat(),
+                    onValueChange = { onScoreChange(snapScore(it.toDouble(), scale)) },
+                    valueRange = 0f..scale.maximum.toFloat(),
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth(),
                     colors = SliderDefaults.colors(
@@ -184,7 +195,7 @@ internal fun EntryEditorSurface(
                         inactiveTrackColor = AniLifeColors.Secondary,
                     ),
                 )
-                if (scoreFormat.step < 1.0) {
+                if (scale.step < 1.0) {
                     Text(
                         "Use the slider or type a score with one decimal.",
                         color = AniLifeColors.MutedForeground,
@@ -238,4 +249,71 @@ private fun modalFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedContainerColor = AniLifeColors.Secondary,
     unfocusedContainerColor = AniLifeColors.Secondary,
     errorBorderColor = AniLifeColors.Destructive,
+)
+
+internal fun AniListListEntry.toEditorEntry() = EditorEntry(
+    title = anime.title,
+    episodes = anime.episodes,
+    status = status,
+    progress = progress,
+    score = score,
+)
+
+internal fun me.enivzoy.anilife.app.data.TrackingEntry.toEditorEntry() = EditorEntry(
+    title = anime.title,
+    episodes = anime.episodes,
+    status = status,
+    progress = progress,
+    score = score,
+)
+
+internal fun me.enivzoy.anilife.app.data.TrackingScoreScale.toEditorScale() = EditorScoreScale(maximum, step)
+
+internal fun AniListScoreFormat.toEditorScale() = EditorScoreScale(maximum, step)
+
+internal fun formatEditorScore(score: Double, scale: EditorScoreScale): String =
+    if (scale.step < 1.0) String.format(java.util.Locale.ROOT, "%.1f", score) else score.toInt().toString()
+
+internal fun snapScore(value: Double, scale: EditorScoreScale): Double {
+    val snapped = Math.round(value / scale.step) * scale.step
+    val decimals = if (scale.step >= 1.0) 0 else 1
+    val factor = if (decimals == 0) 1.0 else 10.0
+    return (Math.round(snapped * factor) / factor).coerceIn(0.0, scale.maximum)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EntryEditorSurface(
+    entry: AniListListEntry,
+    scoreFormat: AniListScoreFormat,
+    busy: Boolean,
+    status: AniListListStatus,
+    onStatusChange: (AniListListStatus) -> Unit,
+    progressText: String,
+    onProgressChange: (String) -> Unit,
+    progressValid: Boolean,
+    total: Int?,
+    score: Double,
+    onScoreChange: (Double) -> Unit,
+    dirty: Boolean,
+    onClose: () -> Unit,
+    onDeleteRequest: () -> Unit,
+    onSave: () -> Unit,
+) = EntryEditorSurface(
+    entry = entry.toEditorEntry(),
+    scale = scoreFormat.toEditorScale(),
+    providerLabel = "AniList",
+    busy = busy,
+    status = status,
+    onStatusChange = onStatusChange,
+    progressText = progressText,
+    onProgressChange = onProgressChange,
+    progressValid = progressValid,
+    total = total,
+    score = score,
+    onScoreChange = onScoreChange,
+    dirty = dirty,
+    onClose = onClose,
+    onDeleteRequest = onDeleteRequest,
+    onSave = onSave,
 )

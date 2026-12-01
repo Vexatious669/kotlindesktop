@@ -68,7 +68,7 @@ object NoAccountLists : AccountLists {
  * choice is [primary], which is nothing until the viewer picks one, so the PC's list stands.
  */
 class LiveAccountLists(
-    private val primary: () -> AccountService? = { null },
+    private val primary: () -> AccountService? = { TrackingAccount.active.value },
     private val pauseMillis: Long = 200L,
 ) : AccountLists {
     override fun active(): AccountService? {

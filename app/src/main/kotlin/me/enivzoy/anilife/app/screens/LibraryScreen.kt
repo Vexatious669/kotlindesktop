@@ -51,12 +51,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import me.enivzoy.anilife.app.data.AniListConnection
-import me.enivzoy.anilife.app.data.AniListListEntry
 import me.enivzoy.anilife.app.data.AniListListStatus
 import me.enivzoy.anilife.app.data.AniListRepository
-import me.enivzoy.anilife.app.data.AniListScoreFormat
-import me.enivzoy.anilife.app.data.AniListSync
+import me.enivzoy.anilife.app.data.TrackingAccount
+import me.enivzoy.anilife.app.data.TrackingConnection
+import me.enivzoy.anilife.app.data.TrackingEntry
+import me.enivzoy.anilife.app.data.TrackingIdentity
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.AnimePosterCard
 import me.enivzoy.anilife.app.ui.appEnter
@@ -76,9 +76,9 @@ fun LibraryScreen(
     val upscaledIds = remember(localEpisodes) {
         localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
     }
-    val user by AniListSync.user.collectAsState()
-    val remoteEntries by AniListSync.entries.collectAsState()
-    val syncStatus by AniListSync.status.collectAsState()
+    val user by TrackingAccount.identity.collectAsState()
+    val remoteEntries by TrackingAccount.entries.collectAsState()
+    val syncStatus by TrackingAccount.status.collectAsState()
 
     when {
         caveLibrary != null -> LocalLibrary(
@@ -88,13 +88,12 @@ fun LibraryScreen(
             onBrowse = onBrowse,
             caveMode = true,
         )
-        syncStatus.connection == AniListConnection.RESTORING -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        syncStatus.connection == TrackingConnection.RESTORING && user == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(color = AniLifeColors.Primary)
         }
-        user != null -> AniListLibrary(
+        user != null -> AccountLibrary(
             entries = remoteEntries.filterNot { it.anime.isAdult },
-            userName = user!!.name,
-            scoreFormat = user!!.scoreFormat,
+            identity = user!!,
             syncMessage = syncStatus.message,
             syncing = syncStatus.syncing,
             upscaledIds = upscaledIds,
@@ -146,7 +145,7 @@ private fun LocalLibrary(
                 Text("Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = if (caveMode) "${entries.size} saved title${if (entries.size == 1) "" else "s"}" else "${entries.size} local save${if (entries.size == 1) "" else "s"} · connect AniList to use your account list",
+                    text = if (caveMode) "${entries.size} saved title${if (entries.size == 1) "" else "s"}" else "${entries.size} local save${if (entries.size == 1) "" else "s"} · connect AniList or MyAnimeList to use your account list",
                     color = AniLifeColors.MutedForeground,
                     fontSize = 14.sp,
                 )
@@ -176,10 +175,9 @@ private fun LocalLibrary(
 }
 
 @Composable
-private fun AniListLibrary(
-    entries: List<AniListListEntry>,
-    userName: String,
-    scoreFormat: AniListScoreFormat,
+private fun AccountLibrary(
+    entries: List<TrackingEntry>,
+    identity: TrackingIdentity,
     syncMessage: String?,
     syncing: Boolean,
     upscaledIds: Set<Long>,
@@ -201,9 +199,9 @@ private fun AniListLibrary(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("AniList Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text("${identity.provider.label} Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "$userName · ${filteredEntries.size} of ${entries.size} titles · synced with AniList",
+                        "${identity.name} · ${filteredEntries.size} of ${entries.size} titles · synced with ${identity.provider.label}",
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                     )
@@ -238,7 +236,7 @@ private fun AniListLibrary(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyPanel(
                     icon = Icons.Rounded.VideoLibrary,
-                    title = "Your AniList list is empty",
+                    title = "Your ${identity.provider.label} list is empty",
                     message = "Add anime from its detail page or review local saves in Accounts.",
                     action = {
                         Button(
@@ -261,7 +259,7 @@ private fun AniListLibrary(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(22.dp),
                 ) {
-                    items(filteredEntries, key = { it.entryId }) { entry ->
+                    items(filteredEntries, key = { "${it.provider.name}-${it.entryId}" }) { entry ->
                         var showEditor by remember(entry.entryId) { mutableStateOf(false) }
                         Box(
                             Modifier.pointerInput(entry.entryId) {
@@ -279,15 +277,26 @@ private fun AniListLibrary(
                         ) {
                             AnimePosterCard(
                                 anime = entry.anime,
-                                onClick = { onOpen(entry.anime.id) },
+                                onClick = {
+                                    if (entry.anime.id > 0L) {
+                                        onOpen(entry.anime.id)
+                                    } else {
+                                        scope.launch {
+                                            val resolved = TrackingAccount.anilistIdFor(entry)
+                                            if (resolved != null) onOpen(resolved)
+                                            else error = "Couldn't find ${entry.anime.title} on AniList."
+                                        }
+                                    }
+                                },
                                 width = 160.dp,
                                 upscaled = entry.anime.id in upscaledIds,
                             )
                         }
                         if (showEditor) {
-                            AniListEntryEditorDialog(
-                                entry = entry,
-                                scoreFormat = scoreFormat,
+                            ListEntryEditorDialog(
+                                entry = entry.toEditorEntry(),
+                                scale = identity.scoreScale.toEditorScale(),
+                                providerLabel = identity.provider.label,
                                 busy = busyEntry == entry.entryId,
                                 onClose = { showEditor = false },
                                 onUpdate = { status, progress, score ->
@@ -295,11 +304,11 @@ private fun AniListLibrary(
                                         busyEntry = entry.entryId
                                         error = null
                                         try {
-                                            AniListSync.updateEntry(entry, status, progress, score)
+                                            TrackingAccount.updateEntry(entry, status, progress, score)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (failure: Throwable) {
-                                            error = failure.message ?: "Couldn't update AniList."
+                                            error = failure.message ?: "Couldn't update ${identity.provider.label}."
                                         } finally {
                                             busyEntry = null
                                         }
@@ -310,11 +319,11 @@ private fun AniListLibrary(
                                         busyEntry = entry.entryId
                                         error = null
                                         try {
-                                            AniListSync.deleteEntry(entry)
+                                            TrackingAccount.deleteEntry(entry)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (failure: Throwable) {
-                                            error = failure.message ?: "Couldn't remove this AniList entry."
+                                            error = failure.message ?: "Couldn't remove this ${identity.provider.label} entry."
                                         } finally {
                                             busyEntry = null
                                         }

@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.screens
+package me.enivzoy.anilife.app.screens
 
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -64,7 +64,6 @@ import androidx.compose.ui.window.DialogProperties
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AniListListStatus
-import me.enivzoy.anilife.app.data.AniListSync
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.HomeSection
 import me.enivzoy.anilife.app.data.isUpscaled
@@ -146,7 +145,7 @@ private fun HomeContent(
     val upscaledIds = remember(localEpisodes, caveMode) {
         if (caveMode) emptySet() else localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
     }
-    val aniListEntries by AniListSync.entries.collectAsState()
+    val aniListEntries by me.enivzoy.anilife.app.data.TrackingAccount.entries.collectAsState()
     LaunchedEffect(aniListEntries, caveMode) {
         if (!caveMode) aniListEntries.filter { it.status == AniListListStatus.CURRENT && !it.anime.isAdult }.forEach { entry ->
             continueStore.upsertFromAniList(entry.anime, entry.progress)

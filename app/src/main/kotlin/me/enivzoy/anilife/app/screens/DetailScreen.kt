@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.screens
+package me.enivzoy.anilife.app.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -72,7 +72,6 @@ import com.kashif_e.backdrop.backdrops.rememberLayerBackdrop
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.AppSettings
-import me.enivzoy.anilife.app.data.AniListSync
 import me.enivzoy.anilife.app.data.AnimeVideoProviders
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.AnimeVideoSource
@@ -140,8 +139,8 @@ internal fun DetailScreen(
     val library by (caveLibrary?.entries ?: repository.libraryEntries).collectAsState()
     val storedLocalEpisodes by (caveDownloads?.episodes ?: repository.localEpisodes).collectAsState()
     val localEpisodes = storedLocalEpisodes
-    val aniListUser by AniListSync.user.collectAsState()
-    val aniListEntries by AniListSync.entries.collectAsState()
+    val identity by me.enivzoy.anilife.app.data.TrackingAccount.identity.collectAsState()
+    val trackingEntries by me.enivzoy.anilife.app.data.TrackingAccount.entries.collectAsState()
     val scope = rememberCoroutineScope()
     var aniListActionError by remember(id) { mutableStateOf<String?>(null) }
     var aniListActionPending by remember(id) { mutableStateOf(false) }
@@ -175,7 +174,7 @@ internal fun DetailScreen(
                 ErrorPanel(current.message, onRetry = { attempt++ })
             }
             is LoadState.Ready -> {
-                val remoteEntry = aniListEntries.firstOrNull { it.anime.id == current.value.id }
+                val remoteEntry = trackingEntries.firstOrNull { it.matches(current.value.toCard()) }
                 DetailContent(
                     detail = current.value,
                     providers = providers,
@@ -204,15 +203,15 @@ internal fun DetailScreen(
                         }
                     },
                     recapLoading = isLoadingRecap,
-                    inLibrary = if (!caveMode && aniListUser != null) {
-                        aniListEntries.any { it.anime.id == current.value.id }
+                    inLibrary = if (!caveMode && identity != null) {
+                        trackingEntries.any { it.matches(current.value.toCard()) }
                     } else {
                         library.any { it.id == current.value.id }
                     },
-                    libraryUsesAniList = !caveMode && aniListUser != null,
+                    libraryProviderLabel = if (!caveMode) identity?.provider?.label else null,
                     libraryActionError = aniListActionError,
                     libraryActionPending = aniListActionPending,
-                    onEditAniListEntry = if (!caveMode && remoteEntry != null && aniListUser != null) {
+                    onEditAniListEntry = if (!caveMode && remoteEntry != null) {
                         ({ showEntryEditor = true })
                     } else null,
                     queueManager = if (caveMode) caveDownloads?.queue else queueManager,
@@ -221,18 +220,21 @@ internal fun DetailScreen(
                     upscaled = localEpisodes.any { it.matchesAnime(current.value.id, current.value.title) && it.isUpscaled() },
                     onDownloadClick = { showDownloadDialog = true },
                     onToggleLibrary = {
-                    val remoteEntry = aniListEntries.firstOrNull { it.anime.id == current.value.id }
-                    if (!caveMode && aniListUser != null) {
+                    val remoteEntry = trackingEntries.firstOrNull { it.matches(current.value.toCard()) }
+                    if (!caveMode && identity != null) {
                         scope.launch {
                             aniListActionPending = true
                             aniListActionError = null
                             try {
-                                if (remoteEntry != null) AniListSync.deleteEntry(remoteEntry)
-                                else AniListSync.addToList(current.value.toCard())
+                                if (remoteEntry != null) {
+                                    me.enivzoy.anilife.app.data.TrackingAccount.deleteEntry(remoteEntry)
+                                } else {
+                                    me.enivzoy.anilife.app.data.TrackingAccount.addToList(current.value.toCard())
+                                }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (failure: Throwable) {
-                                aniListActionError = failure.message ?: "Couldn't update your AniList list."
+                                aniListActionError = failure.message ?: "Couldn't update your account list."
                             } finally {
                                 aniListActionPending = false
                             }
@@ -254,11 +256,13 @@ internal fun DetailScreen(
                 },
             )
                 if (showEntryEditor) {
-                    val account = aniListUser
-                    if (remoteEntry != null && account != null) {
-                    AniListEntryEditorDialog(
-                        entry = remoteEntry,
-                        scoreFormat = account.scoreFormat,
+                    val account = identity
+                    val tracked = remoteEntry
+                    if (tracked != null && account != null) {
+                    ListEntryEditorDialog(
+                        entry = tracked.toEditorEntry(),
+                        scale = account.scoreScale.toEditorScale(),
+                        providerLabel = tracked.provider.label,
                         busy = aniListActionPending,
                         onClose = { showEntryEditor = false },
                         onUpdate = { status, progress, score ->
@@ -266,11 +270,11 @@ internal fun DetailScreen(
                                 aniListActionPending = true
                                 aniListActionError = null
                                 try {
-                                    AniListSync.updateEntry(remoteEntry, status, progress, score)
+                                    me.enivzoy.anilife.app.data.TrackingAccount.updateEntry(tracked, status, progress, score)
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (failure: Throwable) {
-                                    aniListActionError = failure.message ?: "Couldn't update your AniList list."
+                                    aniListActionError = failure.message ?: "Couldn't update your account list."
                                 } finally {
                                     aniListActionPending = false
                                 }
@@ -281,12 +285,12 @@ internal fun DetailScreen(
                                 aniListActionPending = true
                                 aniListActionError = null
                                 try {
-                                    AniListSync.deleteEntry(remoteEntry)
+                                    me.enivzoy.anilife.app.data.TrackingAccount.deleteEntry(tracked)
                                     showEntryEditor = false
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
                                 } catch (failure: Throwable) {
-                                    aniListActionError = failure.message ?: "Couldn't update your AniList list."
+                                    aniListActionError = failure.message ?: "Couldn't update your account list."
                                 } finally {
                                     aniListActionPending = false
                                 }
@@ -443,7 +447,7 @@ private fun DetailContent(
     onRecapClick: () -> Unit,
     recapLoading: Boolean,
     inLibrary: Boolean,
-    libraryUsesAniList: Boolean,
+    libraryProviderLabel: String?,
     libraryActionError: String?,
     libraryActionPending: Boolean,
     onToggleLibrary: () -> String?,
@@ -606,8 +610,8 @@ private fun DetailContent(
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     when {
-                                        libraryUsesAniList && inLibrary -> "Remove from AniList"
-                                        libraryUsesAniList -> "Add to AniList"
+                                        libraryProviderLabel != null && inLibrary -> "Remove from $libraryProviderLabel"
+                                        libraryProviderLabel != null -> "Add to $libraryProviderLabel"
                                         inLibrary -> "Remove from library"
                                         else -> "Add to library"
                                     },
@@ -658,7 +662,7 @@ private fun DetailContent(
                         }
                         onEditAniListEntry?.let { onEdit ->
                             TextButton(onClick = onEdit, enabled = !libraryActionPending) {
-                                Text("Edit AniList entry", fontSize = 12.sp, color = AniLifeColors.MutedForeground)
+                                Text("Edit list entry", fontSize = 12.sp, color = AniLifeColors.MutedForeground)
                             }
                         }
 
@@ -780,9 +784,9 @@ private fun DetailSections(
     onOpen: (Long) -> Unit,
     onWatch: (Double?) -> Unit,
 ) {
-    val aniListEntries by AniListSync.entries.collectAsState()
+    val aniListEntries by me.enivzoy.anilife.app.data.TrackingAccount.entries.collectAsState()
     val continueEntries by continueStore.entries.collectAsState()
-    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull { it.anime.id == detail.id }?.progress ?: 0
+    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull { it.matches(detail.toCard()) }?.progress ?: 0
     val continueProgress = if (privatePlayback) null else continueEntries.firstOrNull { it.anime.id == detail.id }?.progress
     val tabs = buildList {
         add("Episodes")

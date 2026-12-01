@@ -62,20 +62,20 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AniListEntryEditorDialog(
-    entry: AniListListEntry,
-    scoreFormat: AniListScoreFormat,
+internal fun ListEntryEditorDialog(
+    entry: EditorEntry,
+    scale: EditorScoreScale,
+    providerLabel: String,
     busy: Boolean,
     onClose: () -> Unit,
     onUpdate: (AniListListStatus, Int, Double) -> Unit,
     onDelete: () -> Unit,
 ) {
-    val total = entry.anime.episodes?.takeIf { it > 0 }
-    val maximum = scoreFormat.maximum
-    var status by remember(entry.entryId) { mutableStateOf(entry.status) }
-    var progressText by remember(entry.entryId) { mutableStateOf(entry.progress.toString()) }
-    var score by remember(entry.entryId) { mutableStateOf(entry.score.coerceIn(0.0, maximum)) }
-    var showDeleteConfirm by remember(entry.entryId) { mutableStateOf(false) }
+    val total = entry.episodes?.takeIf { it > 0 }
+    var status by remember(entry.title, providerLabel) { mutableStateOf(entry.status) }
+    var progressText by remember(entry.title, providerLabel) { mutableStateOf(entry.progress.toString()) }
+    var score by remember(entry.title, providerLabel) { mutableStateOf(entry.score.coerceIn(0.0, scale.maximum)) }
+    var showDeleteConfirm by remember(entry.title, providerLabel) { mutableStateOf(false) }
 
     val progress = progressText.toIntOrNull()
     val progressValid = progress != null && progress >= 0 && (total == null || progress <= total)
@@ -85,7 +85,8 @@ internal fun AniListEntryEditorDialog(
         Box(Modifier.padding(24.dp), contentAlignment = Alignment.Center) {
             EntryEditorSurface(
                 entry = entry,
-                scoreFormat = scoreFormat,
+                scale = scale,
+                providerLabel = providerLabel,
                 busy = busy,
                 status = status,
                 onStatusChange = { status = it },
@@ -115,9 +116,9 @@ internal fun AniListEntryEditorDialog(
                     .padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Remove from AniList?", color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Text("Remove from $providerLabel?", color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    "This removes ${entry.anime.title} from your AniList account list.",
+                    "This removes ${entry.title} from your $providerLabel account list.",
                     color = AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                     lineHeight = 19.sp,
@@ -141,6 +142,25 @@ internal fun AniListEntryEditorDialog(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AniListEntryEditorDialog(
+    entry: AniListListEntry,
+    scoreFormat: AniListScoreFormat,
+    busy: Boolean,
+    onClose: () -> Unit,
+    onUpdate: (AniListListStatus, Int, Double) -> Unit,
+    onDelete: () -> Unit,
+) = ListEntryEditorDialog(
+    entry = entry.toEditorEntry(),
+    scale = scoreFormat.toEditorScale(),
+    providerLabel = "AniList",
+    busy = busy,
+    onClose = onClose,
+    onUpdate = onUpdate,
+    onDelete = onDelete,
+)
 
 
 internal fun formatEditorScore(score: Double, format: AniListScoreFormat): String =

@@ -1835,7 +1835,17 @@ private fun AccountSettings(
         }
     }
     DiscordOAuthSection()
-    SettingsNote("MyAnimeList sync is available from Profile after signing in.")
+    SettingsRow(
+        "Tracking provider",
+        "Which linked account supplies the library, list edits and profile. Progress still goes to every linked account.",
+    ) {
+        SettingsSegmented(
+            choices = listOf("AUTO" to "Auto", "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
+            selected = settings.trackingProvider,
+            onSelect = { value -> onSettingsChange { it.copy(trackingProvider = value) } },
+        )
+    }
+    SettingsNote("Link AniList or MyAnimeList from Profile. The selected provider drives the library, list editing and profile stats; playback progress is sent to every linked account.")
 }
 
 @Composable

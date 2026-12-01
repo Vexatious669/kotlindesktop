@@ -31,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
@@ -61,11 +62,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import me.enivzoy.anilife.app.data.AniListListStatus
+import me.enivzoy.anilife.app.data.AccountService
 import me.enivzoy.anilife.app.data.AniListSync
-import me.enivzoy.anilife.app.data.MyAnimeListEntry
+import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.MyAnimeListSync
-import me.enivzoy.anilife.app.data.MyAnimeListUser
+import me.enivzoy.anilife.app.data.TrackingAccount
+import me.enivzoy.anilife.app.data.TrackingProfile
+import me.enivzoy.anilife.app.data.trackingSettingFor
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.GlassButton
 import me.enivzoy.anilife.app.ui.GlassTabBar
@@ -89,21 +92,21 @@ sealed interface ProfileState {
 }
 
 data class UnifiedProfile(
-    val platform: String,
+    val provider: AccountService,
     val name: String,
     val avatar: String?,
     val banner: String?,
     val joined: String,
     val profileUrl: String,
     val animeCount: Int,
-    val watchHours: Int,
-    val meanScore: Double,
+    val watchHours: Int?,
+    val meanScore: Double?,
     val statuses: Map<String, Int>,
     val watching: List<WatchingItem>,
 )
 
 data class WatchingItem(
-    val id: Long,
+    val anime: me.enivzoy.anilife.core.model.AnimeCard,
     val title: String,
     val cover: String?,
     val progressText: String,
@@ -111,10 +114,13 @@ data class WatchingItem(
 )
 
 @Composable
-fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
-    val anilistUser by AniListSync.user.collectAsState()
-    val anilistEntries by AniListSync.entries.collectAsState()
-    val malUser by MyAnimeListSync.user.collectAsState()
+fun ProfileScreen(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenAnime: (Long) -> Unit,
+) {
+    val identity by TrackingAccount.identity.collectAsState()
+    val linked by TrackingAccount.linked.collectAsState()
     val malConfigured by MyAnimeListSync.configured.collectAsState()
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ProfileState>(ProfileState.Loading) }
@@ -128,64 +134,23 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
     suspend fun loadProfile() {
         error = null
         state = ProfileState.Loading
-        val account = anilistUser
-        if (account != null) {
-            try {
-                val profile = AniListSync.viewerProfile()
-                state = ProfileState.Loaded(
-                    UnifiedProfile(
-                        platform = "AniList",
-                        name = profile.name.ifBlank { account.name },
-                        avatar = profile.avatar ?: account.avatar,
-                        banner = profile.banner,
-                        joined = joinedLabel(profile.createdAt),
-                        profileUrl = "https://anilist.co/user/${urlPart(account.name)}",
-                        animeCount = profile.animeCount,
-                        watchHours = (profile.minutesWatched / 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-                        // anilist reports 0-100 and mal 0-10, so both land on a 10-point scale.
-                        meanScore = profile.meanScore / 10.0,
-                        statuses = profile.statuses,
-                        watching = anilistEntries
-                            .filter { !it.anime.isAdult && (it.status == AniListListStatus.CURRENT || it.status == AniListListStatus.REPEATING) }
-                            .sortedByDescending { it.updatedAt }
-                            .map { entry ->
-                                val total = entry.anime.episodes?.takeIf { it > 0 } ?: (entry.progress + 1)
-                                WatchingItem(
-                                    id = entry.anime.id,
-                                    title = entry.anime.title,
-                                    cover = entry.anime.cover,
-                                    progressText = "Episode ${entry.progress} of $total",
-                                    progress = (entry.progress.toFloat() / total.toFloat()).coerceIn(0f, 1f),
-                                )
-                            },
-                    ),
-                )
-                return
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                error = failure.message?.takeIf(String::isNotBlank) ?: "Couldn't load your AniList profile."
-                state = ProfileState.Unlinked
-                return
-            }
+        val current = TrackingAccount.identity.value
+        if (current == null) {
+            state = ProfileState.Unlinked
+            return
         }
-        val malAccount = malUser
-        if (malAccount != null) {
-            try {
-                state = ProfileState.Loaded(malProfile(malAccount, MyAnimeListSync.list()))
-                return
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Throwable) {
-                error = failure.message?.takeIf(String::isNotBlank) ?: "Couldn't load your MyAnimeList profile."
-                state = ProfileState.Unlinked
-                return
-            }
+        try {
+            state = ProfileState.Loaded(unifiedProfile(TrackingAccount.profile()))
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            error = failure.message?.takeIf(String::isNotBlank)
+                ?: "Couldn't load your ${current.provider.label} profile."
+            state = ProfileState.Unlinked
         }
-        state = ProfileState.Unlinked
     }
 
-    LaunchedEffect(anilistUser?.id, malUser?.id, reloadKey) {
+    LaunchedEffect(identity?.provider, identity?.id, reloadKey) {
         loadProfile()
     }
 
@@ -197,6 +162,10 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
 
             ProfileState.Unlinked -> UnlinkedProfile(
                 malConfigured = malConfigured,
+                malClientId = settings.malClientId,
+                malRedirectUri = settings.malRedirectUri,
+                retryAvailable = identity != null,
+                onRetry = { reloadKey++ },
                 error = error,
                 token = tokenText,
                 onTokenChange = { tokenText = it },
@@ -227,16 +196,29 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
                         }
                     }
                 },
+                onSaveMalCredentials = { clientId, redirect ->
+                    onSettingsChange {
+                        it.copy(malClientId = clientId.trim(), malRedirectUri = redirect.trim())
+                    }
+                    MyAnimeListSync.configure(clientId, redirect)
+                },
                 onMal = {
                     scope.launch {
                         error = null
+                        connecting = true
                         try {
-                            MyAnimeListSync.configure()
+                            MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
+                            if (!MyAnimeListSync.isConfigured()) {
+                                error = "Add a MyAnimeList client ID first. It is free at myanimelist.net/apiconfig."
+                                return@launch
+                            }
                             MyAnimeListSync.connect()
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Throwable) {
                             error = failure.message ?: "MyAnimeList sign-in failed."
+                        } finally {
+                            connecting = false
                         }
                     }
                 },
@@ -244,10 +226,23 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
 
             is ProfileState.Loaded -> LoadedProfile(
                 data = current.data,
+                linkedProviders = linked,
                 tab = tab,
                 onTab = { tab = it },
+                onProvider = { provider ->
+                    onSettingsChange { it.copy(trackingProvider = trackingSettingFor(provider)) }
+                },
                 error = error,
-                onOpenAnime = onOpenAnime,
+                onOpenAnime = { anime ->
+                    scope.launch {
+                        val resolved = TrackingAccount.anilistIdFor(anime)
+                        if (resolved != null) {
+                            onOpenAnime(resolved)
+                        } else {
+                            error = "Couldn't find ${anime.title} on AniList."
+                        }
+                    }
+                },
                 onRefresh = { reloadKey++ },
                 onOpenProfile = { url ->
                     runCatching {
@@ -264,7 +259,11 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
                     scope.launch {
                         error = null
                         try {
-                            if (current.data.platform == "AniList") AniListSync.disconnect() else MyAnimeListSync.disconnect()
+                            if (current.data.provider == AccountService.ANI_LIST) {
+                                AniListSync.disconnect()
+                            } else {
+                                MyAnimeListSync.disconnect()
+                            }
                             state = ProfileState.Unlinked
                         } catch (cancelled: CancellationException) {
                             throw cancelled
@@ -278,9 +277,35 @@ fun ProfileScreen(onOpenAnime: (Long) -> Unit) {
     }
 }
 
+private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
+    provider = profile.identity.provider,
+    name = profile.identity.name,
+    avatar = profile.identity.avatar,
+    banner = profile.identity.banner,
+    joined = joinedLabel(profile.identity.joinedAt ?: 0L),
+    profileUrl = profile.identity.profileUrl,
+    animeCount = profile.animeCount ?: 0,
+    watchHours = profile.watchHours,
+    meanScore = profile.meanScore,
+    statuses = profile.statuses.mapKeys { it.key.apiValue },
+    watching = profile.watching.map { item ->
+        WatchingItem(
+            anime = item.anime,
+            title = item.anime.title,
+            cover = item.anime.cover,
+            progressText = item.progressText,
+            progress = item.progress,
+        )
+    },
+)
+
 @Composable
 private fun UnlinkedProfile(
     malConfigured: Boolean,
+    malClientId: String,
+    malRedirectUri: String,
+    retryAvailable: Boolean,
+    onRetry: () -> Unit,
     error: String?,
     token: String,
     onTokenChange: (String) -> Unit,
@@ -288,11 +313,14 @@ private fun UnlinkedProfile(
     connecting: Boolean,
     onAniList: () -> Unit,
     onAniListToken: () -> Unit,
+    onSaveMalCredentials: (String, String) -> Unit,
     onMal: () -> Unit,
 ) {
+    var clientId by remember(malClientId) { mutableStateOf(malClientId) }
+    var redirectUri by remember(malRedirectUri) { mutableStateOf(malRedirectUri) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
-            Modifier.padding(32.dp).widthIn(max = 460.dp)
+            Modifier.padding(32.dp).widthIn(max = 460.dp).verticalScroll(rememberScrollState())
                 .clip(RoundedCornerShape(18.dp))
                 .background(AniLifeColors.Card)
                 .border(1.dp, AniLifeColors.Border, RoundedCornerShape(18.dp))
@@ -309,6 +337,9 @@ private fun UnlinkedProfile(
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(4.dp))
+            if (retryAvailable) {
+                ProfileButton("Retry loading profile", onClick = onRetry, modifier = Modifier.fillMaxWidth())
+            }
             ProfileButton("Link AniList", onClick = onAniList, modifier = Modifier.fillMaxWidth())
             if (showTokenField) {
                 Text(
@@ -334,9 +365,37 @@ private fun UnlinkedProfile(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            ProfileButton("Link MAL", onClick = onMal, enabled = malConfigured, modifier = Modifier.fillMaxWidth())
+            ProfileButton("Link MAL", onClick = onMal, enabled = malConfigured && !connecting, modifier = Modifier.fillMaxWidth())
             if (!malConfigured) {
-                Text("MyAnimeList client configuration is unavailable.", color = AniLifeColors.Destructive, fontSize = 11.sp)
+                Text(
+                    "MyAnimeList needs a client ID. Register a free app at myanimelist.net/apiconfig " +
+                        "with the redirect URI below, then paste the client ID here.",
+                    color = AniLifeColors.MutedForeground,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    textAlign = TextAlign.Center,
+                )
+                OutlinedTextField(
+                    value = clientId,
+                    onValueChange = { clientId = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("MyAnimeList client ID") },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = redirectUri,
+                    onValueChange = { redirectUri = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Redirect URI (must match the MAL app)") },
+                    placeholder = { Text(MyAnimeListSync.DEFAULT_REDIRECT) },
+                    singleLine = true,
+                )
+                ProfileButton(
+                    "Save MyAnimeList settings",
+                    onClick = { onSaveMalCredentials(clientId, redirectUri) },
+                    enabled = clientId.isNotBlank() && !connecting,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
@@ -346,10 +405,12 @@ private fun UnlinkedProfile(
 @Composable
 private fun LoadedProfile(
     data: UnifiedProfile,
+    linkedProviders: Set<AccountService>,
     tab: Int,
     onTab: (Int) -> Unit,
+    onProvider: (AccountService) -> Unit,
     error: String?,
-    onOpenAnime: (Long) -> Unit,
+    onOpenAnime: (me.enivzoy.anilife.core.model.AnimeCard) -> Unit,
     onRefresh: () -> Unit,
     onOpenProfile: (String) -> Unit,
     onLogout: () -> Unit,
@@ -380,10 +441,23 @@ private fun LoadedProfile(
             Spacer(Modifier.height(68.dp))
             Text(data.name, color = AniLifeColors.Foreground, fontSize = 32.sp, fontWeight = FontWeight.Bold)
             val platformLine = listOfNotNull(
-                data.platform,
+                data.provider.label,
                 data.joined.takeIf(String::isNotBlank)?.let { "Joined $it" },
             ).joinToString(" · ")
             Text(platformLine, color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+            if (linkedProviders.size > 1) {
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Profile source", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    linkedProviders.sortedBy { it.ordinal }.forEach { provider ->
+                        FilterChip(
+                            selected = data.provider == provider,
+                            onClick = { onProvider(provider) },
+                            label = { Text(provider.label, fontSize = 12.sp) },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ProfileButton("View profile", onClick = { onOpenProfile(data.profileUrl) })
@@ -415,7 +489,7 @@ private fun LoadedProfile(
 }
 
 @Composable
-private fun OverviewTab(data: UnifiedProfile, onOpenAnime: (Long) -> Unit) {
+private fun OverviewTab(data: UnifiedProfile, onOpenAnime: (me.enivzoy.anilife.core.model.AnimeCard) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
         StatCards(data)
         Text("List status", color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -425,8 +499,8 @@ private fun OverviewTab(data: UnifiedProfile, onOpenAnime: (Long) -> Unit) {
             Text("Nothing in progress right now.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
         } else {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(data.watching, key = { it.id }) { item ->
-                    WatchingCard(item) { onOpenAnime(item.id) }
+                items(data.watching, key = { it.anime.id.takeIf { id -> id > 0L } ?: -(it.anime.malId ?: 0L) }) { item ->
+                    WatchingCard(item) { onOpenAnime(item.anime) }
                 }
             }
         }
@@ -435,11 +509,11 @@ private fun OverviewTab(data: UnifiedProfile, onOpenAnime: (Long) -> Unit) {
 
 @Composable
 private fun StatCards(data: UnifiedProfile) {
-    val labels = listOf(
-        "${data.animeCount} Anime",
-        "${data.watchHours} h Watch time",
-        "${String.format(Locale.ENGLISH, "%.1f", data.meanScore)} Mean score",
-    )
+    val labels = buildList {
+        add("${data.animeCount} Anime")
+        data.watchHours?.let { add("$it h Watch time") }
+        data.meanScore?.let { add("${String.format(Locale.ENGLISH, "%.1f", it)} Mean score") }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         labels.forEach { label ->
             Card(
@@ -636,57 +710,6 @@ private fun statusCounts(statuses: Map<String, Int>): Map<String, Int> {
     }
     return counts
 }
-
-private fun malProfile(user: MyAnimeListUser, entries: List<MyAnimeListEntry>): UnifiedProfile {
-    val statuses = linkedMapOf(
-        "CURRENT" to 0,
-        "COMPLETED" to 0,
-        "PLANNING" to 0,
-        "PAUSED" to 0,
-        "DROPPED" to 0,
-    )
-    entries.forEach { entry ->
-        val key = when {
-            entry.rewatching || entry.status.equals("watching", ignoreCase = true) -> "CURRENT"
-            entry.status.equals("completed", ignoreCase = true) -> "COMPLETED"
-            entry.status.equals("plan_to_watch", ignoreCase = true) -> "PLANNING"
-            entry.status.equals("on_hold", ignoreCase = true) -> "PAUSED"
-            entry.status.equals("dropped", ignoreCase = true) -> "DROPPED"
-            else -> null
-        }
-        if (key != null) statuses[key] = (statuses[key] ?: 0) + 1
-    }
-    val scores = entries.mapNotNull { it.score.takeIf { score -> score > 0 } }
-    val watched = entries.sumOf { it.watched.coerceAtLeast(0) }
-    // mal has no watch-time field, so each episode is counted as 24 minutes.
-    val watching = entries
-        .filter { it.rewatching || it.status.equals("watching", ignoreCase = true) }
-        .sortedByDescending(MyAnimeListEntry::updatedAt)
-        .map { entry ->
-            val total = entry.episodes?.takeIf { it > 0 } ?: (entry.watched + 1)
-            WatchingItem(
-                id = entry.id,
-                title = entry.title,
-                cover = null,
-                progressText = "Episode ${entry.watched} of $total",
-                progress = (entry.watched.toFloat() / total.toFloat()).coerceIn(0f, 1f),
-            )
-        }
-    return UnifiedProfile(
-        platform = "MyAnimeList",
-        name = user.name.ifBlank { "MyAnimeList user" },
-        avatar = user.picture,
-        banner = null,
-        joined = "",
-        profileUrl = "https://myanimelist.net/profile/${urlPart(user.name)}",
-        animeCount = entries.size,
-        watchHours = (watched.toLong() * 24L / 60L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
-        meanScore = if (scores.isEmpty()) 0.0 else scores.sum().toDouble() / scores.size.toDouble(),
-        statuses = statuses,
-        watching = watching,
-    )
-}
-
 private fun joinedLabel(epochSeconds: Long): String {
     if (epochSeconds <= 0L) return ""
     return runCatching {

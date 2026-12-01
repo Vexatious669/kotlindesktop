@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.screens
+package me.enivzoy.anilife.app.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -51,7 +51,6 @@ import me.enivzoy.anilife.app.data.AnimeEpisode
 import me.enivzoy.anilife.app.data.AnimeVideoProviders
 import me.enivzoy.anilife.app.data.AnimeVideoSource
 import me.enivzoy.anilife.app.data.AniListRepository
-import me.enivzoy.anilife.app.data.AniListSync
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.LocalEpisode
 import me.enivzoy.anilife.app.data.LocalPlayback
@@ -112,9 +111,11 @@ fun AnimeWatchScreen(
     val anilistId = detail.id
     val title = detail.title
     val currentServerPriority by rememberUpdatedState(serverPriority)
-    val aniListEntries by AniListSync.entries.collectAsState()
+    val aniListEntries by me.enivzoy.anilife.app.data.TrackingAccount.entries.collectAsState()
     val continueEntries by continueStore.entries.collectAsState()
-    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull { it.anime.id == anilistId }?.progress ?: 0
+    val watchedEpisodes = if (caveMode) 0 else aniListEntries.firstOrNull {
+        it.anime.id == anilistId || (it.malId != null && it.malId == detail.malId)
+    }?.progress ?: 0
     val continueProgress = if (privatePlayback) null else continueEntries.firstOrNull { it.anime.id == anilistId }?.progress
     var episodes by remember(anilistId) { mutableStateOf<List<AnimeEpisode>>(emptyList()) }
     var loading by remember(anilistId) { mutableStateOf(true) }

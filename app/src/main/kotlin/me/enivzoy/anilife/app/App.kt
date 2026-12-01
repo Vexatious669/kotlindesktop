@@ -86,6 +86,8 @@ import me.enivzoy.anilife.app.screens.ProfileScreen
 import me.enivzoy.anilife.app.screens.NotificationsScreen
 import me.enivzoy.anilife.app.data.MyAnimeListSync
 import me.enivzoy.anilife.app.data.AniListSync
+import me.enivzoy.anilife.app.data.TrackingAccount
+import me.enivzoy.anilife.app.data.trackingProviderFromSetting
 import me.enivzoy.anilife.app.data.Updater
 import me.enivzoy.anilife.app.data.UpdateState
 import me.enivzoy.anilife.app.data.UpdateException
@@ -184,6 +186,11 @@ fun AniLifeApp(
             titleLanguage = settingsStore.settings.value.titleLanguage,
             videoProviders = normalVideoProviders,
         )
+    }
+    LaunchedEffect(repository) {
+        TrackingAccount.cardResolver = { malIds ->
+            repository.lookupCards(malIds, byMalId = true, failFast = false).cards
+        }
     }
     val mediaProviders = remember { ProviderCatalog() }
     val discordPresence = remember { DiscordPresenceManager() }
@@ -327,9 +334,15 @@ fun AniLifeApp(
     LaunchedEffect(Unit) {
         Updater.reportPreviousInstall()
         AniListSync.restore()
-        MyAnimeListSync.configure()
+        MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
         MyAnimeListSync.restore()
         DiscordOAuth.restore()
+    }
+    LaunchedEffect(settings.malClientId, settings.malRedirectUri) {
+        MyAnimeListSync.configure(settings.malClientId, settings.malRedirectUri)
+    }
+    LaunchedEffect(settings.trackingProvider) {
+        TrackingAccount.setPreferred(trackingProviderFromSetting(settings.trackingProvider))
     }
     LaunchedEffect(settings.expDiagnosticLogging) {
         if (me.enivzoy.anilife.app.data.DiagnosticLogging.active) MemoryProfiler.start(this) else MemoryProfiler.stop()
@@ -812,7 +825,11 @@ fun AniLifeApp(
                         notifier = releaseNotifier,
                         onOpenAnime = { navigateTo(Screen.Detail(it)) },
                     )
-                    Screen.Profile -> ProfileScreen(onOpenAnime = { navigateTo(Screen.Detail(it)) })
+                    Screen.Profile -> ProfileScreen(
+                settings = settings,
+                onSettingsChange = ::updateSettings,
+                onOpenAnime = { navigateTo(Screen.Detail(it)) },
+            )
                     Screen.Downloads -> if (isSillyMode) me.enivzoy.anilife.app.screens.CaveDownloadsScreen(
                         downloads = caveDownloads,
                         onPlay = { entry -> navigateTo(localPlayerScreen(entry.anime.toDetail(), entry)) },

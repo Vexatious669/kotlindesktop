@@ -331,7 +331,7 @@ class MalListPagesTest {
         assertTrue("limit=1000" in url)
         assertTrue("nsfw=true" in url)
         val fields = java.net.URLDecoder.decode(url.substringAfter("fields=").substringBefore("&"), "UTF-8")
-        assertEquals("list_status{status,score,num_episodes_watched,is_rewatching,updated_at,tags},num_episodes,media_type", fields)
+        assertEquals("list_status{status,score,num_episodes_watched,is_rewatching,updated_at,tags},num_episodes,media_type,main_picture", fields)
     }
 
     @Test
