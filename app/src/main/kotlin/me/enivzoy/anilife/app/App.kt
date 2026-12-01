@@ -232,6 +232,7 @@ fun AniLifeApp(
     var updateCheckStatus by remember { mutableStateOf<String?>(null) }
     var checkingForUpdates by remember { mutableStateOf(false) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
+    var showProviderPrompt by remember { mutableStateOf(false) }
     var shareNotice by remember { mutableStateOf(false) }
 
     suspend fun checkForUpdates(showUpToDate: Boolean) {
@@ -529,7 +530,12 @@ fun AniLifeApp(
         if (selected == null) {
             me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$episode resolved=${resolved.size}")
             logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
-            screen = current.copy(audioError = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No streams are available for this episode.")
+            val message = when {
+                resolved.isNotEmpty() -> "All available servers are disabled in Settings > Servers."
+                !animeVideoProviders.hasProviders() -> "No providers installed. Import a .wasm or .json extension from Providers."
+                else -> "No streams are available for this episode."
+            }
+            screen = current.copy(audioError = message)
             return
         }
         val fallback = !target.url.isNullOrBlank() && resolved.none { it.url == target.url }
@@ -881,7 +887,13 @@ onWatch = { detail, episode, serverSelectionEnabled ->
     if (local != null) {
         navigateTo(localPlayerScreen(detail, local))
     } else {
-        navigateTo(Screen.Watch(detail, wanted, serverSelectionEnabled = serverSelectionEnabled))
+        scope.launch {
+            if (animeVideoProviders.hasProviders()) {
+                navigateTo(Screen.Watch(detail, wanted, serverSelectionEnabled = serverSelectionEnabled))
+            } else {
+                showProviderPrompt = true
+            }
+        }
     }
                         },
                         onPlayRecap = { title, stream ->
@@ -1101,6 +1113,38 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                     Text("Close", color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold)
                 }
             },
+        )
+    }
+
+    if (showProviderPrompt) {
+        AlertDialog(
+            onDismissRequest = { showProviderPrompt = false },
+            title = { Text("No providers installed", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "AniLife ships without default providers. Import a .wasm or .json extension from the Providers screen to start watching.",
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showProviderPrompt = false
+                        navigateTo(Screen.Providers)
+                    },
+                ) {
+                    Text("Open Providers", color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProviderPrompt = false }) {
+                    Text("Cancel", color = AniLifeColors.MutedForeground, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
         )
     }
 

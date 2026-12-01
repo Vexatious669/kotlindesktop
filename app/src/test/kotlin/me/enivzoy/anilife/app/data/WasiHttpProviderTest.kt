@@ -14,7 +14,7 @@ class WasiHttpProviderTest {
 		val path = root.resolve("http.wasm")
 		try {
 			javaClass.getResourceAsStream("/wasi-http-fixture.wasm")!!.use { Files.copy(it, path) }
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			val validation = loader.validateImported(path)
 			assertEquals(ImportedProviderState.Unsupported, validation.state)
 			assertTrue(validation.reason!!.contains("wasi:http/types@0.2.10"), validation.reason)

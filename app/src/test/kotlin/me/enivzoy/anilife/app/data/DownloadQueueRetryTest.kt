@@ -22,7 +22,7 @@ class DownloadQueueRetryTest {
 
     private fun source(url: String, headers: Map<String, String> = mapOf("Referer" to "https://p/")) =
         AnimeVideoSource(
-            provider = "miruro",
+            provider = "Imported",
             server = "cdn",
             audio = "Sub",
             format = "hls",

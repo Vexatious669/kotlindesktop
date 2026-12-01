@@ -16,7 +16,7 @@ class ProviderResourceRegressionTest {
 		val path = root.resolve("provider.wasm")
 		try {
 			Files.copy(java.nio.file.Path.of(source), path)
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			val validation = loader.validateImported(path)
 			if (validation.state != ImportedProviderState.Ready) {
 				assertEquals(0, loader.activeInstanceCount())
@@ -36,10 +36,10 @@ class ProviderResourceRegressionTest {
 	@Test
 	fun nativeInstancesAreReleasedAfterRepeatedLookupsAndFailures() {
 		val root = Files.createTempDirectory("provider-resources")
-		val path = root.resolve("zoko.wasm")
+		val path = root.resolve("provider-fixture.wasm")
 		try {
-			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, path) }
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, path) }
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			repeat(8) {
 				loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false)
 				assertEquals(0, loader.activeInstanceCount())
@@ -62,7 +62,7 @@ class ProviderResourceRegressionTest {
 		val path = root.resolve("http.wasm")
 		try {
 			javaClass.getResourceAsStream("/wasi-http-fixture.wasm")!!.use { Files.copy(it, path) }
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			repeat(8) {
 				assertFalse(loader.importedProviderStatus(path))
 				assertEquals(0, loader.activeInstanceCount())

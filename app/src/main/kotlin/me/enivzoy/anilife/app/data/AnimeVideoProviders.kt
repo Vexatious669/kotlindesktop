@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.data
+package me.enivzoy.anilife.app.data
 
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
@@ -87,12 +87,11 @@ class AnimeVideoProviders(
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
     private val malEpisodeTitleCache = ConcurrentHashMap<Long, Map<Int, String>>()
-    @Volatile private var streamingConfig: JsonObject? = null
     private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long)
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
-    private val wasmProviders by lazy {
-        if (manualOnly) WasmAnimeProviders(files = files, providerFiles = emptyList()) else WasmAnimeProviders(files = files)
-    }
+    private val wasmProviders by lazy { WasmAnimeProviders(files = files) }
+
+    suspend fun hasProviders(): Boolean = files.hasModules()
 
     suspend fun episodes(
         anilistId: Long,
@@ -211,14 +210,6 @@ class AnimeVideoProviders(
         else if (!manualOnly) sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
         val startedAt = System.nanoTime()
         ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
-        val result = try {
-            if (manualOnly) emptyList() else miruroSources(anilistId, episode, dub)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            ProviderLog.warn("Miruro lookup failed episode=$episode dub=$dub", failure)
-            emptyList()
-        }
         val extra = try {
             wasmProviders.sources(
                 WasmAnimeTitle(anilistId, malId, titles.filter(String::isNotBlank).distinct()),
@@ -232,11 +223,11 @@ class AnimeVideoProviders(
             ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
             emptyList()
         }
-        val combined = mergeVideoSources(result.filter { it.audio == if (dub) "Dub" else "Sub" } + extra)
+        val combined = mergeVideoSources(extra)
         onSourcesDiscovered(combined)
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
-        ProviderLog.info("Lookup completed episode=$episode dub=$dub miruro=${result.size} wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
+        ProviderLog.info("Lookup completed episode=$episode dub=$dub wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
         ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
         if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
         if (combined.isNotEmpty() && !manualOnly) {
@@ -252,77 +243,11 @@ class AnimeVideoProviders(
         combined
     }
 
-    private suspend fun miruroSources(anilistId: Long, episode: Double, dub: Boolean): List<AnimeVideoSource> {
-        val title = title(anilistId) ?: return emptyList()
-        val providers = providerConfig().obj("streaming").orEmpty()
-        val play = json.parseToJsonElement(get("v1/anime/${path(title)}/episodes/${number(episode)}/play")) as? JsonObject
-            ?: return emptyList()
-        val result = mutableListOf<AnimeVideoSource>()
-        play.array("tracks").orEmpty().forEach trackLoop@ { trackItem ->
-            val track = trackItem as? JsonObject ?: return@trackLoop
-            val audio = when (track.string("track")) {
-                "dub" -> "Dub"
-                "sub", "ssub" -> "Sub"
-                else -> return@trackLoop
-            }
-            if (audio != if (dub) "Dub" else "Sub") return@trackLoop
-            track.array("providers").orEmpty().forEach providerLoop@ { providerItem ->
-                val provider = providerItem as? JsonObject ?: return@providerLoop
-                val key = provider.string("provider") ?: return@providerLoop
-                val configEntry = providers[key] as? JsonObject
-                if (configEntry?.get("visible").let { (it as? JsonPrimitive)?.booleanOrNull } == false) return@providerLoop
-                val label = configEntry?.string("label")?.takeIf(String::isNotBlank) ?: key
-                val subtitles = provider.array("subtitles").orEmpty().mapNotNull { subtitleItem ->
-                    val subtitle = subtitleItem as? JsonObject ?: return@mapNotNull null
-                    val subtitleUrl = (subtitle.string("file") ?: subtitle.string("url"))?.takeIf(String::isNotBlank)
-                        ?: return@mapNotNull null
-                    AnimeSubtitleSource(
-                        url = subtitleUrl,
-                        label = subtitle.string("label") ?: subtitle.string("language") ?: "Subtitle",
-                        language = subtitle.string("language") ?: "en",
-                        headers = subtitle.obj("headers").orEmpty().mapNotNull { (name, value) ->
-                            (value as? JsonPrimitive)?.contentOrNull?.let { name to it }
-                        }.toMap(),
-                    )
-                }
-                provider.array("servers").orEmpty().forEach serverLoop@ { serverItem ->
-                    val server = serverItem as? JsonObject ?: return@serverLoop
-                    val serverName = server.string("server") ?: label
-                    val headers = server.obj("headers").orEmpty().mapNotNull { (name, value) ->
-                        (value as? JsonPrimitive)?.contentOrNull?.let { name to it }
-                    }.toMap()
-                    server.array("streams").orEmpty().forEach streamLoop@ { streamItem ->
-                        val stream = streamItem as? JsonObject ?: return@streamLoop
-                        val url = stream.string("url")?.takeIf(String::isNotBlank) ?: return@streamLoop
-                        result += AnimeVideoSource(
-                            provider = label,
-                            server = serverName,
-                            audio = audio,
-                            format = stream.string("format") ?: inferFormat(url),
-                            quality = stream.string("quality") ?: serverName.takeIf { it != label },
-                            url = url,
-                            headers = headers,
-                            subtitles = subtitles,
-                            language = server.string("language") ?: "",
-                        )
-                    }
-                }
-            }
-        }
-        return result
-    }
-
     private suspend fun title(anilistId: Long): String? {
         titleIds[anilistId]?.let { return it }
         val root = json.parseToJsonElement(get("v1/anime", mapOf("anilist_id_in" to anilistId.toString(), "limit" to "100"))) as? JsonObject
             ?: return null
         return (root.array("data")?.firstOrNull() as? JsonObject)?.string("id")?.also { titleIds[anilistId] = it }
-    }
-
-    private fun providerConfig(): JsonObject {
-        streamingConfig?.let { return it }
-        return (json.parseToJsonElement(get("config")) as? JsonObject)?.also { streamingConfig = it }
-            ?: throw IOException("The provider catalog returned an invalid configuration.")
     }
 
     private fun get(path: String, query: Map<String, String> = emptyMap()): String {

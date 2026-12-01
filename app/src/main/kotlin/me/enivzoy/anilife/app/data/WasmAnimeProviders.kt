@@ -70,14 +70,11 @@ internal fun wasmServerQuery(title: WasmAnimeTitle, episode: Double, dub: Boolea
 
 internal class WasmAnimeProviders(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
-    private val providerFiles: List<String> = PROVIDER_FILES,
     private val limits: WasmProviderLimits = WasmProviderLimits(),
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
     private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true).wasmComponentModel(true)) }
-    private val bundled: List<BundledModule> by lazy { loadProviders() }
-    private val compiled: List<LoadedProvider> get() = bundled.mapNotNull { it.provider }
 
     fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
         val owner = title.titles.firstOrNull() ?: "video provider"
@@ -85,12 +82,12 @@ internal class WasmAnimeProviders(
         ResourceTracker.webViewCreated(owner)
         try {
             val providers = try {
-                compiled + importedProviders()
+                importedProviders()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 ProviderLog.warn("Could not load imported video providers", failure)
-                compiled
+                emptyList()
             }
             providers.flatMap { provider ->
                 try {
@@ -105,25 +102,6 @@ internal class WasmAnimeProviders(
         } finally {
             ResourceTracker.webViewDestroyed()
         }
-    }
-
-    fun bundledProviderInfo(): List<ProviderInfo> = bundled.map { module ->
-        ProviderInfo(
-            name = module.provider?.name ?: module.file.removeSuffix(".wasm"),
-            source = if (module.provider != null) "Bundled · ${module.file}" else "Bundled · ${module.file} · Failed to initialize; enable diagnostic logging and restart for details",
-        )
-    }
-
-    private inner class BundledModule(val file: String, val provider: LoadedProvider?)
-
-    private fun loadProviders(): List<BundledModule> = providerFiles.map { file ->
-        val provider = runCatching {
-            val bytes = javaClass.getResourceAsStream("/providers/$file")?.use { it.readBytes() }
-                ?: error("Bundled provider $file is missing.")
-            loadModule(file, bytes)
-        }.onFailure { failure -> ProviderLog.warn("Could not initialize bundled provider $file", failure) }.getOrNull()
-        if (provider != null) ProviderLog.info("Initialized bundled provider $file as ${provider.name}")
-        BundledModule(file, provider)
     }
 
     private fun loadModule(label: String, bytes: ByteArray, imported: Boolean = false): LoadedProvider {
@@ -435,7 +413,6 @@ internal class WasmAnimeProviders(
     private companion object {
         // Wasmtime4j replays a process-global callback registry into each bounded WASI instance.
         val COMPONENT_LOCK = Any()
-        val PROVIDER_FILES = listOf("zoko.wasm", "megaplay.wasm", "animeonsen.wasm", "rift.wasm", "uniquestream.wasm", "anipm.wasm", "animeheaven.wasm", "animepahe.wasm", "anizone.wasm")
         val WIT_HOSTS = listOf("anilili:provider/host@1.0.0", "AniLife:provider/host@1.0.0")
         const val MAX_CACHE_TTL_SECONDS = 2_592_000L
         const val MAX_CACHE_ENTRIES = 4096

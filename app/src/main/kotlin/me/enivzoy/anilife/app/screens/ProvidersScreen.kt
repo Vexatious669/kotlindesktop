@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.ExtensionOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,17 +54,15 @@ import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ProviderCatalog
-import me.enivzoy.anilife.app.data.ProviderInfo
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import java.awt.datatransfer.DataFlavor
 import java.io.File
 
 /**
- * The video providers the app plays through.
+ * The video providers the viewer imported.
  *
- * Each provider is a WebAssembly module; the bundled ones cover the usual sites, and more can be
- * dropped in from disk.
+ * AniLife ships with none; a fresh install shows the empty state until a module is added.
  */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
@@ -70,7 +70,6 @@ fun ProvidersScreen(
     catalog: ProviderCatalog,
     modifier: Modifier = Modifier,
 ) {
-    var bundled by remember { mutableStateOf<List<ProviderInfo>>(emptyList()) }
     var imported by remember { mutableStateOf<List<ImportedProviderStatus>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -81,7 +80,6 @@ fun ProvidersScreen(
             loading = true
             error = null
             try {
-                bundled = catalog.bundled()
                 imported = catalog.importedWithStatus()
                 error = importFailures.takeIf { it.isNotEmpty() }?.joinToString("\n")
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -162,63 +160,98 @@ fun ProvidersScreen(
         }
 
         if (!loading) {
-            ProviderGroup(
-                title = "Bundled",
-                note = "Built-in catalog integration and bundled WebAssembly modules. Availability depends on initialization and the source.",
-                rows = bundled.map { info -> ProviderRowData(info.name, info.source, null) },
-            )
-
-            ProviderGroup(
-                title = "Added",
-                note = "Imported providers are checked before running: modules over 4 MiB, or ones that import WASI HTTP/sockets (typically JavaScript providers), are unsupported. Status here means the module passed those checks; it does not guarantee streams work.",
-                rows = imported.map { status ->
-                    val module = status.module
-                    ProviderRowData(
-                        name = module.name,
-                        note = "Imported · ${module.sizeBytes / 1024} KB · " + when (status.state) {
-                            ImportedProviderState.Ready -> "Ready"
-                            ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
-                            ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
-                        },
-                        onRemove = {
-                            scope.launch {
-                                runCatching { catalog.remove(module) }
-                                    .onFailure { error = it.message ?: "Couldn't remove the provider." }
-                                refresh()
+            if (imported.isEmpty()) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.ExtensionOff,
+                        contentDescription = null,
+                        tint = AniLifeColors.MutedForeground,
+                        modifier = Modifier.size(52.dp),
+                    )
+                    Text("No Providers Installed", color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "AniLife ships without default providers. Click 'Import' to add a .wasm or .json extension.",
+                        color = AniLifeColors.MutedForeground,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 460.dp),
+                    )
+                    Button(
+                        onClick = {
+                            val selected = chooseProviderFiles()
+                            if (selected.isNotEmpty()) {
+                                scope.launch { refresh(importProviderFiles(selected, catalog)) }
                             }
                         },
-                    )
-                },
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val selected = chooseProviderFiles()
-                        if (selected.isNotEmpty()) {
-                            scope.launch { refresh(importProviderFiles(selected, catalog)) }
-                        }
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AniLifeColors.Primary,
+                            contentColor = AniLifeColors.PrimaryForeground,
+                        ),
+                    ) {
+                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(onClick = { refresh() }) {
+                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                    }
+                }
+            } else {
+                ProviderGroup(
+                    title = "Installed",
+                    note = "Imported providers are checked before running: modules over 4 MiB, or ones that import WASI HTTP/sockets (typically JavaScript providers), are unsupported. Status here means the module passed those checks; it does not guarantee streams work.",
+                    rows = imported.map { status ->
+                        val module = status.module
+                        ProviderRowData(
+                            name = module.name,
+                            note = "Imported · ${module.sizeBytes / 1024} KB · " + when (status.state) {
+                                ImportedProviderState.Ready -> "Ready"
+                                ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
+                                ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
+                            },
+                            onRemove = {
+                                scope.launch {
+                                    runCatching { catalog.remove(module) }
+                                        .onFailure { error = it.message ?: "Couldn't remove the provider." }
+                                    refresh()
+                                }
+                            },
+                        )
                     },
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AniLifeColors.Primary,
-                        contentColor = AniLifeColors.PrimaryForeground,
-                    ),
-                ) {
-                    Text("Add provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
-                }
-                OutlinedButton(onClick = { refresh() }) {
-                    Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
-                }
-            }
+                )
 
-            Text(
-                "Bundled and imported WebAssembly providers are sandboxed. Miruro is a built-in catalog integration. " +
-                    "JSON imports contain an encoded WebAssembly module.",
-                color = AniLifeColors.MutedForeground,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-            )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val selected = chooseProviderFiles()
+                            if (selected.isNotEmpty()) {
+                                scope.launch { refresh(importProviderFiles(selected, catalog)) }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = AniLifeColors.Primary,
+                            contentColor = AniLifeColors.PrimaryForeground,
+                        ),
+                    ) {
+                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(onClick = { refresh() }) {
+                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                    }
+                }
+
+                Text(
+                    "Imported WebAssembly providers are sandboxed. JSON imports contain an encoded WebAssembly module.",
+                    color = AniLifeColors.MutedForeground,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                )
+            }
         }
     }
     PageScrollbar(scrollState, Modifier.align(Alignment.CenterEnd))
