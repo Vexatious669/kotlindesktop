@@ -136,6 +136,7 @@ compose.desktop {
                 "java.sql",
                 "java.xml",
                 "jdk.httpserver",
+                "jdk.compiler",
                 "jdk.unsupported",
             )
             linux {
