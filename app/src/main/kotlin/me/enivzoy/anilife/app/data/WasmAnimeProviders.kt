@@ -206,6 +206,10 @@ internal class WasmAnimeProviders(
     }
 
     private fun importedProviders(): List<LoadedProvider> {
+        if (!ExtensionIndexer.isProviderSystemEnabled) {
+            pruneImported(emptyList())
+            return emptyList()
+        }
         val directory = files.directory()
         if (!Files.isDirectory(directory)) {
             pruneImported(emptyList())

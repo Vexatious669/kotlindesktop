@@ -91,7 +91,8 @@ class AnimeVideoProviders(
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
     private val wasmProviders by lazy { WasmAnimeProviders(files = files) }
 
-    suspend fun hasProviders(): Boolean = files.hasModules()
+    suspend fun hasProviders(): Boolean =
+        ExtensionIndexer.isProviderSystemEnabled && files.hasModules()
 
     suspend fun episodes(
         anilistId: Long,

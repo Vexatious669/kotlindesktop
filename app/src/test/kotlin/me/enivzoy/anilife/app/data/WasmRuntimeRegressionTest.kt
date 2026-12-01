@@ -6,12 +6,18 @@ import ch.qos.logback.core.read.ListAppender
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WasmRuntimeRegressionTest {
+	@BeforeTest
+	fun enableProviders() {
+		ExtensionIndexer.setProviderSystemEnabledForTests(true)
+	}
+
 	@Test
 	fun fixtureInitializesWhenImported() = runBlocking {
 		val root = Files.createTempDirectory("valid-imported-provider")

@@ -43,6 +43,7 @@ import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.DiagnosticLogging
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
+import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.PortableUserDataMigration
 import me.enivzoy.anilife.app.data.SavedWindow
 import me.enivzoy.anilife.app.data.SingleInstance
@@ -142,6 +143,7 @@ fun main() {
     }
     if (relaunchWithSetupJre { instance?.close() }) return
     instance?.let { acquired -> Runtime.getRuntime().addShutdownHook(Thread { acquired.close() }) }
+    ExtensionIndexer.start()
     application {
     val setupScope = rememberCoroutineScope()
     val dependencyManager = remember { DependencyManager(setupScope, dependencyDirectory()) }

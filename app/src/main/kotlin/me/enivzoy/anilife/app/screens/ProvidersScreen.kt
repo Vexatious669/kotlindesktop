@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ProviderCatalog
@@ -74,6 +76,9 @@ fun ProvidersScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val indexSyncing by ExtensionIndexer.syncing.collectAsState()
+    val indexEnabled by ExtensionIndexer.enabled.collectAsState()
+    val indexChecked by ExtensionIndexer.checked.collectAsState()
 
     fun refresh(importFailures: List<String> = emptyList()) {
         scope.launch {
@@ -116,7 +121,9 @@ fun ProvidersScreen(
         }
     }
 
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(indexSyncing) {
+        if (!indexSyncing) refresh()
+    }
 
     val scrollState = rememberScrollState()
     Box(Modifier.fillMaxSize()) {
@@ -144,6 +151,33 @@ fun ProvidersScreen(
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
                 )
+            }
+        }
+
+        if (indexChecked && !indexEnabled) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AniLifeColors.Destructive.copy(alpha = 0.12f))
+                    .border(1.dp, AniLifeColors.Destructive.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    "Provider system is currently disabled by the developer. No extensions will load.",
+                    color = AniLifeColors.Destructive,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+
+        if (indexSyncing) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(color = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+                Text("Syncing extension index…", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
         }
 
