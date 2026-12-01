@@ -274,7 +274,7 @@ fun AniListAccountSettings(repository: AniListRepository) {
                                         importingId = anime.id
                                         actionError = null
                                         try {
-                                            AniListSync.addToList(anime)
+                                            me.enivzoy.anilife.app.data.TrackingAccount.addToList(anime)
                                         } catch (cancelled: CancellationException) {
                                             throw cancelled
                                         } catch (failure: Throwable) {

@@ -3,33 +3,29 @@ package me.enivzoy.anilife.app.data
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WasmRuntimeRegressionTest {
-	@Test
-	fun allBundledProvidersInitialize() = runBlocking {
-		val modules = ProviderCatalog().bundled().drop(1)
-		assertEquals(9, modules.size)
-		modules.forEach { assertFalse(it.source.contains("Failed"), "${it.name}: ${it.source}") }
+	@BeforeTest
+	fun enableProviders() {
+		ExtensionIndexer.setProviderSystemEnabledForTests(true)
 	}
 
 	@Test
-	fun bundledModuleInitializesAsImported() = runBlocking {
+	fun fixtureInitializesWhenImported() = runBlocking {
 		val root = Files.createTempDirectory("valid-imported-provider")
 		try {
-			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, root.resolve("zoko.wasm")) }
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, root.resolve("provider-fixture.wasm")) }
 			assertTrue(ProviderCatalog(WasmProviderFileStore(root)).importedWithStatus().single().initialized)
 		} finally {
-			Files.deleteIfExists(root.resolve("zoko.wasm"))
+			Files.deleteIfExists(root.resolve("provider-fixture.wasm"))
 			Files.deleteIfExists(root)
 		}
 	}
@@ -37,15 +33,15 @@ class WasmRuntimeRegressionTest {
 	@Test
 	fun importedProviderRunsServersWithoutNetwork() {
 		val root = Files.createTempDirectory("provider-servers")
-		val path = root.resolve("zoko.wasm")
+		val path = root.resolve("provider-fixture.wasm")
 		val logger = LoggerFactory.getLogger("AniLife.providers") as Logger
 		val events = ListAppender<ILoggingEvent>().apply { start() }
 		logger.addAppender(events)
 		try {
-			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, path) }
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, path) }
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
-			assertEquals(1, events.list.count { it.formattedMessage.contains("Provider zoko resolved episode=1.0") })
+			assertEquals(1, events.list.count { it.formattedMessage.contains("resolved episode=1.0") })
 		} finally {
 			logger.detachAppender(events)
 			events.stop()
@@ -65,15 +61,6 @@ class WasmRuntimeRegressionTest {
 		val withoutMal = wasmServerQuery(WasmAnimeTitle(0, null, emptyList()), 1.0, false).toJava()
 		assertFalse((withoutMal["mal-id"] as java.util.Optional<*>).isPresent)
 		assertEquals(emptyList<String>(), withoutMal["titles"])
-	}
-
-	@Test
-	fun concurrentCatalogsInitializeWithoutCallbackMixing() = runBlocking {
-		val catalogs = (1..3).map { async(Dispatchers.IO) { ProviderCatalog().bundled().drop(1) } }.awaitAll()
-		catalogs.forEach { providers ->
-			assertEquals(9, providers.size)
-			providers.forEach { assertFalse(it.source.contains("Failed"), "${it.name}: ${it.source}") }
-		}
 	}
 
 	@Test
@@ -125,7 +112,7 @@ class WasmRuntimeRegressionTest {
 				  (func (export "info") (result bool) (canon lift (core func ${'$'}i "info")))
 				)""",
 			)
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), WasmProviderLimits(timeoutMillis = 100))
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), WasmProviderLimits(timeoutMillis = 100))
 			assertTrue(loader.importedProviderStatus(path))
 			assertEquals(0, loader.activeInstanceCount())
 			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
@@ -144,7 +131,7 @@ class WasmRuntimeRegressionTest {
 		logger.addAppender(events)
 		try {
 			Files.writeString(path, wat)
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList(), limits)
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root), limits)
 			assertTrue(loader.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false).isEmpty())
 			assertTrue(events.list.any { it.formattedMessage.contains(expected, ignoreCase = true) }, events.list.joinToString { it.formattedMessage })
 		} finally {

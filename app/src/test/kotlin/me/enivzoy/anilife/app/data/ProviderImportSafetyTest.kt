@@ -15,7 +15,7 @@ class ProviderImportSafetyTest {
 		val root = Files.createTempDirectory("separate-provider-lists")
 		try {
 			val source = root.resolve("source.wasm")
-			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, source) }
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, source) }
 			val normal = ProviderCatalog(WasmProviderFileStore(root.resolve("normal")))
 			val cave = ProviderCatalog(WasmProviderFileStore(root.resolve("cave")))
 			val imported = normal.import(source)
@@ -55,7 +55,7 @@ class ProviderImportSafetyTest {
 		val path = root.resolve("large.wasm")
 		try {
 			Files.write(path, oversizedWasm())
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			val validation = loader.validateImported(path)
 			assertEquals(ImportedProviderState.Invalid, validation.state)
 			assertTrue(validation.reason!!.contains("4 MiB"), validation.reason)
@@ -85,12 +85,12 @@ class ProviderImportSafetyTest {
 	}
 
 	@Test
-	fun bundledRustProviderStillValidatesWithoutInstantiating() {
+	fun fixtureProviderStillValidatesWithoutInstantiating() {
 		val root = Files.createTempDirectory("provider-safe")
-		val path = root.resolve("zoko.wasm")
+		val path = root.resolve("provider-fixture.wasm")
 		try {
-			javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { Files.copy(it, path) }
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, path) }
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			assertEquals(ImportedProviderState.Ready, loader.validateImported(path).state)
 			assertTrue(loader.importedProviderStatus(path))
 			assertEquals(0, loader.activeInstanceCount())
@@ -104,17 +104,17 @@ class ProviderImportSafetyTest {
 	fun validJsonWrapperImportsBecauseItDecodesUnderTheCap() = runBlocking {
 		val root = Files.createTempDirectory("provider-json-valid")
 		val providers = root.resolve("providers")
-		val source = root.resolve("zoko.json")
+		val source = root.resolve("provider-fixture.json")
 		try {
-			val bytes = javaClass.getResourceAsStream("/providers/zoko.wasm")!!.use { it.readBytes() }
+			val bytes = javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { it.readBytes() }
 			val encoded = java.util.Base64.getEncoder().encodeToString(bytes)
 			Files.writeString(
 				source,
-				"""{"format":"anilife-provider","version":1,"fileName":"zoko.wasm","data":"$encoded"}""",
+				"""{"format":"anilife-provider","version":1,"fileName":"provider-fixture.wasm","data":"$encoded"}""",
 			)
 			val imported = ProviderCatalog(WasmProviderFileStore(providers)).import(source)
-			assertEquals("zoko.wasm", imported.name)
-			assertTrue(Files.isRegularFile(providers.resolve("zoko.wasm")))
+			assertEquals("provider-fixture.wasm", imported.name)
+			assertTrue(Files.isRegularFile(providers.resolve("provider-fixture.wasm")))
 		} finally {
 			root.toFile().deleteRecursively()
 		}
@@ -125,11 +125,11 @@ class ProviderImportSafetyTest {
 		val source = System.getenv("ANILIFE_TEST_JS_PROVIDER")
 		assumeTrue(source != null, "Set ANILIFE_TEST_JS_PROVIDER to a componentize-js bundle")
 		val root = Files.createTempDirectory("provider-js-bundle")
-		val path = root.resolve("jkanime.wasm")
+		val path = root.resolve("unknown-provider.wasm")
 		val before = usedHeapBytes()
 		try {
 			Files.copy(Path.of(source), path)
-			val loader = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val loader = WasmAnimeProviders(WasmProviderFileStore(root))
 			val validation = loader.validateImported(path)
 			assertEquals(ImportedProviderState.Invalid, validation.state)
 			assertTrue(validation.reason!!.contains("4 MiB"), validation.reason)
@@ -151,7 +151,7 @@ class ProviderImportSafetyTest {
 	fun missingFileIsReportedAsInvalidRatherThanCrashing() {
 		val root = Files.createTempDirectory("provider-missing")
 		try {
-			val validation = WasmAnimeProviders(WasmProviderFileStore(root), emptyList())
+			val validation = WasmAnimeProviders(WasmProviderFileStore(root))
 				.validateImported(root.resolve(Path.of("missing.wasm")))
 			assertEquals(ImportedProviderState.Invalid, validation.state)
 			assertTrue(validation.reason!!.contains("missing"), validation.reason)

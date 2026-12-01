@@ -9,7 +9,7 @@ import kotlinx.serialization.json.jsonObject
 
 class AnimeVideoProvidersTest {
     @Test
-    fun manualOnlyLookupWithoutImportsDoesNotUseBundledOrMiruroSources() = runBlocking {
+    fun manualOnlyLookupWithoutImportsHasNoSources() = runBlocking {
         val root = Files.createTempDirectory("cave-provider-test")
         try {
             val providers = AnimeVideoProviders(manualOnly = true, files = WasmProviderFileStore(root))

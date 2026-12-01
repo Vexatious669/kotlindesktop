@@ -5,30 +5,11 @@ import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
 
-/**
- * The video providers the app ships with, plus any the viewer drops in.
- *
- * A provider is a WebAssembly module that answers for one streaming site. The bundled ones live in
- * the app's resources; extra ones can be imported from disk and are read from the provider
- * directory next to the rest of AniLife's data.
- */
+/** The video providers the viewer imported. AniLife ships without any. */
 class ProviderCatalog(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
 ) {
     private val loader by lazy { WasmAnimeProviders(files) }
-
-    /** The built-in catalog integration and bundled modules, including initialization failures. */
-    suspend fun bundled(): List<ProviderInfo> = withContext(Dispatchers.IO) {
-        try {
-            listOf(ProviderInfo(name = "Miruro", source = "Built-in · Kotlin catalog integration")) +
-                loader.bundledProviderInfo()
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            ProviderLog.warn("Could not read bundled provider inventory", failure)
-            throw failure
-        }
-    }
 
     /** The providers the viewer added from disk. */
     suspend fun imported(): List<ImportedWasmProvider> = try {
@@ -48,7 +29,7 @@ class ProviderCatalog(
         }
     }
 
-    /** Where extra provider modules are kept. */
+    /** Where imported provider modules are kept. */
     fun directory(): Path = files.directory()
 
     suspend fun import(source: Path): ImportedWasmProvider = try {
@@ -69,8 +50,8 @@ class ProviderCatalog(
         throw failure
     }
 
-    /** Every provider module the app will load, bundled first. */
-    suspend fun all(): List<ProviderInfo> = bundled() + imported().map {
+    /** Every provider module the app will load. */
+    suspend fun all(): List<ProviderInfo> = imported().map {
         ProviderInfo(
             name = it.name.removeSuffix(".wasm"),
             source = "Imported",

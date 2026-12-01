@@ -118,9 +118,6 @@ import me.enivzoy.anilife.app.data.AutoDetectService
 import me.enivzoy.anilife.app.data.BackupDocument
 import me.enivzoy.anilife.app.data.DataTransfer
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
-import me.enivzoy.anilife.app.data.DiscordOAuth
-import me.enivzoy.anilife.app.data.DiscordOAuthState
-import me.enivzoy.anilife.app.data.DiscordOAuthStatus
 import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
@@ -394,6 +391,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Export MyAnimeList XML", SettingsPage.Data, "mal export xml list"),
     SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
     SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
+    SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
     SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix updates"),
     SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup"),
     SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check"),
@@ -1732,73 +1730,12 @@ private fun ServerSettings(
 }
 
 @Composable
-private fun DiscordOAuthSection() {
-    val state by DiscordOAuth.state.collectAsState()
-    val scope = rememberCoroutineScope()
-    var error by remember { mutableStateOf<String?>(null) }
-    val connecting = state.status == DiscordOAuthStatus.CONNECTING
-
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(AniLifeColors.Card).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Rounded.Link, contentDescription = null, tint = AniLifeColors.Primary)
-            Column(Modifier.weight(1f)) {
-                Text("Discord account", color = AniLifeColors.Foreground, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    state.user?.displayName?.let { "Connected as $it" } ?: "Sign in with Discord (OAuth2) to link your account.",
-                    color = AniLifeColors.MutedForeground,
-                    fontSize = 12.sp,
-                )
-            }
-            if (state.user != null) {
-                TextButton(onClick = { DiscordOAuth.disconnect() }) { Text("Disconnect") }
-            }
-        }
-        if (state.user != null) {
-            state.user?.avatarUrl?.let { url ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Avatar:", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
-                    Text(url, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                }
-            }
-            Text("User ID: ${state.user?.id}", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
-        } else {
-            Button(
-                onClick = {
-                    scope.launch {
-                        error = null
-                        try {
-                            DiscordOAuth.signIn()
-                        } catch (e: Throwable) {
-                            error = e.message ?: "Discord sign-in failed."
-                        }
-                    }
-                },
-                enabled = !connecting,
-            ) {
-                if (connecting) CircularProgressIndicator(Modifier.width(16.dp), strokeWidth = 2.dp)
-                else Icon(Icons.Rounded.Link, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Sign in with Discord")
-            }
-        }
-        state.message?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
-        error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp) }
-    }
-}
-
-@Composable
 private fun AccountSettings(
     settings: AppSettings,
     discordState: DiscordPresenceState,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onDiscordConnect: () -> Unit,
 ) {
-    val uriHandler = LocalUriHandler.current
-    val oauthState by DiscordOAuth.state.collectAsState()
     SettingsRow(
         "Discord Rich Presence",
         "Show \"Watching AniLife\" with an elapsed timer, or the anime open in the player, on your Discord profile.",
@@ -1814,9 +1751,9 @@ private fun AccountSettings(
         modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
     )
     DiscordProfilePreview(
-        displayName = oauthState.user?.displayName ?: discordState.accountName ?: "FleurdelysLover",
-        username = oauthState.user?.username ?: discordState.username ?: "witherbl_de",
-        avatarUrl = oauthState.user?.avatarUrl ?: discordState.avatarUrl,
+        displayName = discordState.accountName ?: "FleurdelysLover",
+        username = discordState.username ?: "witherbl_de",
+        avatarUrl = discordState.avatarUrl,
         activityDetails = "On S01E11",
         activityArtworkUrl = ANILIFE_ICON_URL,
     )
@@ -1828,13 +1765,17 @@ private fun AccountSettings(
             onConnect = onDiscordConnect,
         )
     }
-    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
-        SettingsButton("Star on GitHub") {
-            try { uriHandler.openUri("https://github.com/anilifecommunity/kotlindesktop") } catch (_: Exception) {}
-        }
+    SettingsRow(
+        "Tracking provider",
+        "Which linked account supplies the library, list edits and profile. Progress still goes to every linked account.",
+    ) {
+        SettingsSegmented(
+            choices = listOf("AUTO" to "Auto", "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
+            selected = settings.trackingProvider,
+            onSelect = { value -> onSettingsChange { it.copy(trackingProvider = value) } },
+        )
     }
-    DiscordOAuthSection()
-    SettingsNote("MyAnimeList sync is available from Profile after signing in.")
+    SettingsNote("Link AniList or MyAnimeList from Profile. The selected provider drives the library, list editing and profile stats; playback progress is sent to every linked account.")
 }
 
 @Composable
@@ -2314,6 +2255,14 @@ private fun AppSettingsPage(
             "Show the AniLife animation when the app opens.",
         ) {
             SettingsSwitch(settings.playIntro) { enabled -> onSettingsChange { it.copy(playIntro = enabled) } }
+        }
+        SettingsRow(
+            "Minimize to System Tray",
+            "Closing the window will hide AniLife in the system tray instead of quitting. Use the tray icon to reopen or quit.",
+        ) {
+            SettingsSwitch(settings.minimizeToTray) { enabled ->
+                onSettingsChange { it.copy(minimizeToTray = enabled) }
+            }
         }
     }
 

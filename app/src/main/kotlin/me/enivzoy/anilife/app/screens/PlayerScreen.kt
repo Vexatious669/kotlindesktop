@@ -491,7 +491,12 @@ fun PlayerScreen(
             val duration = player.durationSeconds
             if (duration > 0.0 && player.positionSeconds / duration * 100.0 >= settings.aniListSubmitPercent) {
                 aniListSubmitted = true
-                privacyLatch.whenAllowedSuspending { AniListSync.syncCompletedEpisode(anime, watched) }
+                privacyLatch.whenAllowedSuspending {
+                    AniListSync.syncCompletedEpisode(anime, watched)
+                    anime.malId?.let { malId ->
+                        runCatching { MyAnimeListSync.syncCompletedEpisode(malId, watched.toInt()) }
+                    }
+                }
             }
         }
     }

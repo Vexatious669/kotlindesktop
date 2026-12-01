@@ -75,7 +75,7 @@ dependencies {
 }
 
 // Overridable from CI: -PappVersion=1.2.3-HOTFIX -Pportable=true
-val defaultVersion = "1.1.3-RELEASE"
+val defaultVersion = "1.1.4-RELEASE"
 val appVersion = providers.gradleProperty("appVersion").orNull ?: defaultVersion
 // App version may carry a release suffix (e.g. 1.1.1-HOTFIX), but jpackage/MSI
 // only accept a plain numeric MAJOR.MINOR.PATCH.
@@ -136,6 +136,7 @@ compose.desktop {
                 "java.sql",
                 "java.xml",
                 "jdk.httpserver",
+                "jdk.compiler",
                 "jdk.unsupported",
             )
             linux {

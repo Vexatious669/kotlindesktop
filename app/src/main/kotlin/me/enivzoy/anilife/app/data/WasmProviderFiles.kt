@@ -47,6 +47,16 @@ class WasmProviderFileStore(private val directory: Path = providerDirectory()) {
         }
     }
 
+    suspend fun hasModules(): Boolean = withContext(Dispatchers.IO) {
+        if (!Files.isDirectory(directory)) return@withContext false
+        Files.list(directory).use { paths ->
+            paths.anyMatch { path ->
+                val name = path.fileName.toString()
+                Files.isRegularFile(path) && name.endsWith(".wasm", true) && !name.startsWith(".")
+            }
+        }
+    }
+
     suspend fun import(source: Path): ImportedWasmProvider = withContext(Dispatchers.IO) {
         val normalizedSource = source.toAbsolutePath().normalize()
         require(Files.isRegularFile(normalizedSource)) { "Select an existing provider file." }

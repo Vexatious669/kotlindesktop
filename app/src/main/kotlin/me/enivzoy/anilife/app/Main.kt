@@ -17,6 +17,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.isTraySupported
+import androidx.compose.ui.window.rememberTrayState
+import androidx.compose.ui.graphics.painter.ColorPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.sun.jna.Library
@@ -34,9 +39,11 @@ import me.enivzoy.anilife.app.ui.GlassShowcase
 import me.enivzoy.anilife.app.ui.ProvideHighRefresh
 import me.enivzoy.anilife.app.ui.FrameProbe
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.DiagnosticLogging
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
+import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.PortableUserDataMigration
 import me.enivzoy.anilife.app.data.SavedWindow
 import me.enivzoy.anilife.app.data.SingleInstance
@@ -136,6 +143,7 @@ fun main() {
     }
     if (relaunchWithSetupJre { instance?.close() }) return
     instance?.let { acquired -> Runtime.getRuntime().addShutdownHook(Thread { acquired.close() }) }
+    ExtensionIndexer.start()
     application {
     val setupScope = rememberCoroutineScope()
     val dependencyManager = remember { DependencyManager(setupScope, dependencyDirectory()) }
@@ -163,9 +171,45 @@ fun main() {
     val windowedStyle = remember { androidx.compose.runtime.mutableStateOf<Long?>(null) }
     val windowedScale = remember { androidx.compose.runtime.mutableStateOf<AffineTransform?>(null) }
     val icon = remember { loadWindowIcon() }
+    val trayState = rememberTrayState()
+    val traySupported = remember { isTraySupported }
+    var isQuitting by remember { mutableStateOf(false) }
+
+    if (traySupported) {
+        Tray(
+            state = trayState,
+            icon = trayIcon(),
+            tooltip = "AniLife",
+            onAction = {
+                restoreMainWindow()
+            },
+            menu = {
+                Item("Open AniLife", onClick = {
+                    restoreMainWindow()
+                })
+                Separator()
+                Item("Exit", onClick = {
+                    isQuitting = true
+                    exitApplication()
+                })
+            },
+        )
+    }
 
     Window(
-        onCloseRequest = ::exitApplication,
+        onCloseRequest = {
+            if (closeActionFor(appSettings, traySupported, isQuitting) == CloseAction.HideToTray) {
+                hideToTray()
+                trayState.sendNotification(
+                    androidx.compose.ui.window.Notification(
+                        title = "AniLife is still running",
+                        message = "AniLife was minimized to the system tray.",
+                    ),
+                )
+            } else {
+                exitApplication()
+            }
+        },
         title = "AniLife",
         state = state,
         icon = icon,
@@ -335,6 +379,7 @@ private fun relaunchWithSetupJre(beforeRelaunch: () -> Unit): Boolean {
     val command = buildList {
         add(java.absolutePath)
         add("-DAniLife.usingSetupJre=true")
+        add("-DAniLife.install.dir=${File(launcher).parentFile.absolutePath}")
         addAll(forwarded)
         add("-Djava.library.path=${appDir.absolutePath}")
         add("-cp")
@@ -421,6 +466,30 @@ private fun minimumWindowSize(): Dimension {
 }
 
  
+internal enum class CloseAction { HideToTray, Quit }
+
+internal fun closeActionFor(settings: AppSettings, traySupported: Boolean, quitting: Boolean): CloseAction =
+    if (settings.minimizeToTray && traySupported && !quitting) CloseAction.HideToTray else CloseAction.Quit
+
+private fun hideToTray() {
+    EventQueue.invokeLater { mainWindow?.isVisible = false }
+}
+
+private fun restoreMainWindow() {
+    EventQueue.invokeLater {
+        val window = mainWindow ?: return@invokeLater
+        if (window is javax.swing.JFrame && window.state == javax.swing.JFrame.ICONIFIED) {
+            window.state = javax.swing.JFrame.NORMAL
+        }
+        window.isVisible = true
+        window.toFront()
+        window.requestFocus()
+    }
+}
+
+internal fun trayIcon(): Painter =
+    AniLifeIcon.load(32)?.let(::BitmapPainter) ?: ColorPainter(androidx.compose.ui.graphics.Color(0xFF87D66A))
+
 private fun loadWindowIcon(): BitmapPainter? = AniLifeIcon.load(64)?.let(::BitmapPainter)
 
  
