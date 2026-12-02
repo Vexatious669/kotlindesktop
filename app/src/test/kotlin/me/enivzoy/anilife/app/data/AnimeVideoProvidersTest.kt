@@ -2,6 +2,7 @@ package me.enivzoy.anilife.app.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
@@ -9,6 +10,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
 class AnimeVideoProvidersTest {
+    @Test
+    fun adultProviderLookupOnlyForAdultOrEcchi() {
+        assertTrue(adultProviderLookup(isAdult = true, genres = emptyList()))
+        assertTrue(adultProviderLookup(isAdult = false, genres = listOf("Action", "Ecchi")))
+        assertFalse(adultProviderLookup(isAdult = false, genres = listOf("Action", "Comedy")))
+    }
+
     @Test
     fun manualOnlyLookupWithoutImportsHasNoSources() = runBlocking {
         val root = Files.createTempDirectory("cave-provider-test")

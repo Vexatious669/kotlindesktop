@@ -71,34 +71,53 @@ internal fun wasmServerQuery(title: WasmAnimeTitle, episode: Double, dub: Boolea
 internal class WasmAnimeProviders(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
     private val limits: WasmProviderLimits = WasmProviderLimits(),
+    private val providerPriority: () -> List<String> = { emptyList() },
+    private val maxSources: Int = Int.MAX_VALUE,
+    private val maxLookupMillis: Long = Long.MAX_VALUE,
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
     private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true).wasmComponentModel(true)) }
 
-    fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
+    fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false, adult: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
         val owner = title.titles.firstOrNull() ?: "video provider"
         // wasm provider stores are browser sandboxes; close them after each lookup
         ResourceTracker.webViewCreated(owner)
         try {
             val providers = try {
-                importedProviders()
+                importedProviders(includeAdult = adult)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 ProviderLog.warn("Could not load imported video providers", failure)
                 emptyList()
             }
-            providers.flatMap { provider ->
+            val priority = providerPriority().map { it.lowercase() }
+            val ranked = if (priority.isEmpty()) {
+                providers
+            } else {
+                providers.sortedBy { provider ->
+                    priority.indexOf(provider.name.lowercase()).let { if (it < 0) Int.MAX_VALUE else it }
+                }
+            }
+            val ordered = if (adult) ranked else ranked.filterNot(::isAdultProvider)
+            val collected = mutableListOf<AnimeVideoSource>()
+            val deadline = if (maxLookupMillis == Long.MAX_VALUE) {
+                Long.MAX_VALUE
+            } else {
+                System.nanoTime() + maxLookupMillis * 1_000_000L
+            }
+            for (provider in ordered) {
+                if (collected.size >= maxSources || System.nanoTime() >= deadline) break
                 try {
-                    provider.sources(title, episode, dub, refresh)
+                    collected += provider.sources(title, episode, dub, refresh)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     ProviderLog.warn("Provider ${provider.name} failed resolving episode=$episode dub=$dub", failure)
-                    emptyList()
                 }
             }
+            collected
         } finally {
             ResourceTracker.webViewDestroyed()
         }
@@ -205,7 +224,16 @@ internal class WasmAnimeProviders(
         validationCache.keys.filterNot { it in retained }.forEach(validationCache::remove)
     }
 
-    private fun importedProviders(): List<LoadedProvider> {
+    /** Adult-only modules are never queried for a title that is not 18+/Ecchi. */
+    private fun isAdultProvider(provider: LoadedProvider): Boolean =
+        isAdultModuleName(provider.name)
+
+    private fun isAdultModuleName(name: String): Boolean {
+        val value = name.lowercase()
+        return value.contains("hentai") || value.contains("hanime")
+    }
+
+    private fun importedProviders(includeAdult: Boolean = true): List<LoadedProvider> {
         if (!ExtensionIndexer.isProviderSystemEnabled) {
             pruneImported(emptyList())
             return emptyList()
@@ -222,7 +250,8 @@ internal class WasmAnimeProviders(
             }.sorted(compareBy(String.CASE_INSENSITIVE_ORDER) { it.fileName.toString() }).toList()
         }
         pruneImported(modules)
-        return modules.mapNotNull(::loadImported)
+        val visible = if (includeAdult) modules else modules.filterNot { isAdultModuleName(it.fileName.toString()) }
+        return visible.mapNotNull(::loadImported)
     }
 
     private fun invokeInfo(component: Component): Pair<String, Set<String>> =

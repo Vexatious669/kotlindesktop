@@ -240,6 +240,7 @@ fun AnimeWatchScreen(
             return@LaunchedEffect
         }
         val startedAt = System.nanoTime()
+        resolving = activeEpisode
         try {
             val resolved = providers.sources(
                 anilistId = anilistId,
@@ -247,6 +248,7 @@ fun AnimeWatchScreen(
                 titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms,
                 episode = activeEpisode,
                 dub = dub,
+                adult = me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
             )
             val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
             sources = enabled
