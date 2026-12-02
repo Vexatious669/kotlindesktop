@@ -166,11 +166,11 @@ fun AniLifeApp(
             }
         })
     }
-    val caveProviderFiles = remember { me.enivzoy.anilife.app.data.WasmProviderFileStore.cave() }
-    val caveCatalog = remember { ProviderCatalog(caveProviderFiles) }
     val caveLibrary = remember { me.enivzoy.anilife.app.data.LocalLibraryStore.cave() }
+    // Cave streams share the modules downloaded by ExtensionIndexer instead of keeping a second,
+    // usually empty, cave-providers copy.
     val caveVideoProviders = remember(settingsStore) {
-        AnimeVideoProviders(manualOnly = true, files = caveProviderFiles, onSourcesDiscovered = { sources ->
+        AnimeVideoProviders(manualOnly = true, files = me.enivzoy.anilife.app.data.WasmProviderFileStore(), onSourcesDiscovered = { sources ->
             val current = settingsStore.settings.value.caveServerPriority
             if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
                 settingsStore.update { settings ->
@@ -809,8 +809,6 @@ fun AniLifeApp(
                     Screen.Settings -> SettingsScreen(
                         settings = settings,
                         caveMode = isSillyMode,
-                        caveCatalog = caveCatalog,
-                        normalCatalog = mediaProviders,
                         repository = repository,
                         videoProviders = normalVideoProviders,
                         discordState = discordState,
