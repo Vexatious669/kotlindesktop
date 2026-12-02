@@ -2,6 +2,7 @@ package me.enivzoy.anilife.app.player
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import me.enivzoy.anilife.app.data.AnimeVideoSource
@@ -155,9 +156,47 @@ class AudioTracksTest {
         )
 
         assertEquals(1, choices.size)
-        assertEquals("unknown", choices.single().language.key)
-        assertEquals("Unknown", AudioLanguages.displayName(choices.single().language))
+        assertEquals("dubbed", choices.single().language.key)
+        assertEquals("Dubbed", choices.single().label)
         assertTrue(choices.single().selected)
+    }
+
+    @Test
+    fun unknownDubSourceIsNotHiddenByAnUnknownEmbeddedTrack() {
+        val tracks = listOf(
+            PlayerAudioTrack(1, "Japanese", AudioLanguage("ja"), "aac", 2, true),
+            PlayerAudioTrack(2, "Audio 2", AudioLanguage(), "aac", 2, false),
+        )
+        val choices = buildAudioChoices(
+            tracks = tracks,
+            sources = listOf(
+                source("https://cdn.example/sub.m3u8", "", audio = "Sub"),
+                source("https://cdn.example/dub.m3u8", "", audio = "Dub"),
+            ),
+            currentSourceUrl = "https://cdn.example/sub.m3u8",
+        )
+
+        val dub = choices.single { it.source?.audio == "Dub" }
+        assertEquals("Dubbed", dub.label)
+        assertTrue(!dub.selected)
+        assertTrue(choices.none { it.source?.audio == "Sub" })
+    }
+
+    @Test
+    fun aCurrentDubStreamStillOffersTheDubRowWhenJapaneseIsSelected() {
+        val tracks = listOf(
+            PlayerAudioTrack(1, "Japanese", AudioLanguage("ja"), "aac", 2, true),
+        )
+        val choices = buildAudioChoices(
+            tracks = tracks,
+            sources = listOf(source("https://cdn.example/dub.m3u8", "", audio = "Dub")),
+            currentSourceUrl = "https://cdn.example/dub.m3u8",
+        )
+
+        val dub = choices.single { it.source?.audio == "Dub" }
+        assertEquals("Dubbed", dub.label)
+        assertTrue(!dub.selected)
+        assertTrue(choices.single { it.embedded }.selected)
     }
 
     @Test
@@ -173,7 +212,7 @@ class AudioTracksTest {
     }
 
     @Test
-    fun anUnknownEmbeddedTrackLeavesTheSourceRowMarked() {
+    fun anUnknownEmbeddedTrackDoesNotClaimAKnownSourceLanguage() {
         val track = PlayerAudioTrack(1, "Audio 1", AudioLanguage(), "aac", 2, true)
         val choices = buildAudioChoices(
             tracks = listOf(track),
@@ -181,10 +220,24 @@ class AudioTracksTest {
             currentSourceUrl = "https://cdn.example/pt.m3u8",
         )
 
-        assertEquals(listOf("pt-br", "unknown"), choices.map { it.language.key })
-        assertTrue(choices.first().selected)
-        assertTrue(choices.first().source != null)
-        assertTrue(choices.none { it.embedded && it.selected })
+        val embedded = choices.single { it.embedded }
+        val provider = choices.single { it.source != null }
+        assertTrue(embedded.selected)
+        assertEquals("Audio 1", embedded.label)
+        assertFalse(provider.selected)
+        assertEquals("Portuguese (Brazil)", provider.label)
+    }
+
+    @Test
+    fun prefersANonJapaneseTrackForADubSource() {
+        val japanese = PlayerAudioTrack(1, "Japanese", AudioLanguage("ja"), "aac", 2, true)
+        val english = PlayerAudioTrack(2, "English", AudioLanguage("en"), "aac", 2, false)
+        val unknown = PlayerAudioTrack(3, "Audio 3", AudioLanguage(), "aac", 2, false)
+
+        assertEquals(2, preferredDubTrack(listOf(japanese, english))?.id)
+        // A dub stream with a Japanese default and an unlabelled alternate: the alternate is the likely dub.
+        assertEquals(3, preferredDubTrack(listOf(japanese, unknown))?.id)
+        assertNull(preferredDubTrack(listOf(PlayerAudioTrack(4, "Only", AudioLanguage(), "aac", 2, true))))
     }
 
     @Test

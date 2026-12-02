@@ -74,7 +74,6 @@ import me.enivzoy.anilife.app.data.Presence
 import me.enivzoy.anilife.app.data.PlayerAction
 import me.enivzoy.anilife.app.data.ScreenshotSaver
 import me.enivzoy.anilife.app.data.AniListSync
-import me.enivzoy.anilife.app.data.AudioLanguages
 import me.enivzoy.anilife.app.data.MyAnimeListSync
 import me.enivzoy.anilife.app.player.MpvPlaybackEngine
 import me.enivzoy.anilife.app.player.PlayerAudioChoice
@@ -206,6 +205,7 @@ fun PlayerScreen(
                 gpuAcceleration = settings.gpuAcceleration,
                 experimentalBuffering = settings.expMpvBuffering,
                 preferredAudioLanguage = selectedSource?.audioLanguage,
+                preferredAudioIsDub = selectedSource?.audio.equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
                 onSourceFailure = { failedUrl, reason ->
@@ -225,13 +225,14 @@ fun PlayerScreen(
             headers = headers,
             subtitles = selectedSource?.subtitles.orEmpty(),
             audioLanguage = selectedSource?.audioLanguage,
+            audioIsDub = selectedSource?.audio.equals("Dub", true),
             label = selectedSource?.let { source ->
                 listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · ")
             },
         )
     }
-    val audioChoices = remember(engine?.audioTracks, alternatives, url) {
-        buildAudioChoices(engine?.audioTracks.orEmpty(), alternatives, url)
+    val audioChoices = remember(engine?.audioTracks, alternatives, url, engine?.currentLoadedUrl) {
+        buildAudioChoices(engine?.audioTracks.orEmpty(), alternatives, engine?.currentLoadedUrl ?: url)
     }
     LaunchedEffect(engine, settings.subtitleAppearance) {
         engine?.applySubtitleAppearance(settings.subtitleAppearance)
@@ -820,9 +821,9 @@ fun PlayerScreen(
                     onClick = { openPanel = "episodes" },
                     showLabel = true,
                 )
-                val currentAudio = audioChoices.firstOrNull(PlayerAudioChoice::selected) ?: audioChoices.firstOrNull()
+                val currentAudio = audioChoices.firstOrNull(PlayerAudioChoice::selected)
                 if (audioChoices.size > 1 || audioResolving) PlayerActionPill(
-                    label = currentAudio?.language?.let { "Audio · ${AudioLanguages.shortName(it)}" } ?: "Audio",
+                    label = currentAudio?.label?.let { "Audio · $it" } ?: "Audio",
                     icon = Icons.Rounded.GraphicEq,
                     onClick = { openPanel = "audio" },
                     showLabel = true,
@@ -866,7 +867,11 @@ fun PlayerScreen(
                     openPanel = null
                 } else if (source != null) {
                     openPanel = null
-                    onSourceSelect(source)
+                    if (engine?.currentLoadedUrl == source.url) {
+                        engine.selectAudioForSource(source.audioLanguage, source.audio.equals("Dub", true))
+                    } else {
+                        onSourceSelect(source)
+                    }
                 }
             },
             onSourceSelect = { source -> openPanel = null; onSourceSelect(source) },

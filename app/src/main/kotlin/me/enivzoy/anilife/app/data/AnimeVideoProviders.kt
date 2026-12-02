@@ -54,13 +54,14 @@ data class AnimeVideoSource(
     val language: String = "",
 ) {
     val label: String get() = listOfNotNull(provider, server, quality, format.uppercase()).joinToString(" · ")
-    val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(provider, server, language, audio)
+    val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(language, audio)
     val resolvedLanguage: String get() = AudioLanguages.displayName(audioLanguage)
 }
 
-// same url can arrive twice with different metadata; keep quality and borrow language
+// Same URL can arrive twice with different metadata. Keep audio variants apart so a dub cannot
+// borrow the language of the original stream (or collapse into it).
 internal fun mergeVideoSources(sources: List<AnimeVideoSource>): List<AnimeVideoSource> =
-    sources.groupBy(AnimeVideoSource::url).values
+    sources.groupBy { "${it.url}\u0000${it.audio.lowercase()}" }.values
         .map { duplicates ->
             val best = duplicates.maxWith(
                 compareBy<AnimeVideoSource> { resolutionOf(it.quality) }
