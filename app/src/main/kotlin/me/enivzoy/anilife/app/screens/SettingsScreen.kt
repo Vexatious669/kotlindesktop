@@ -390,7 +390,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
     SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
     SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
-    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix updates"),
+    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix candidate updates"),
     SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup"),
     SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check"),
     SettingSearchEntry("About AniLife", SettingsPage.About, "app version metadata player credits links website discord shortcuts repository"),
@@ -2157,7 +2157,7 @@ private fun AppSettingsPage(
     SettingsSection("Updates") {
         SettingsRow(
             "Update channel",
-            "Choose which release tags to check. Release is the stable default; other channels may contain less-tested builds.",
+            "Choose which release tags to check. Release is the stable default; other channels may contain less-tested builds. Candidate follows publication chronology across every channel.",
         ) {
             SettingsDropdown(
                 choices = UpdateChannel.entries.map { it.name to it.label },

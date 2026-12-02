@@ -54,6 +54,32 @@ class AppVersionTest {
     }
 
     @Test
+    fun candidateChannelAcceptsEveryReleaseChannel() {
+        assertTrue(UpdateChannel.CANDIDATE.accepts(assertNotNull(parseAppVersion("1.1.1-TESTING"))))
+        assertTrue(UpdateChannel.CANDIDATE.accepts(assertNotNull(parseAppVersion("1.1.1-PRE"))))
+        assertTrue(UpdateChannel.CANDIDATE.accepts(assertNotNull(parseAppVersion("1.1.1-HOTFIX"))))
+        assertTrue(UpdateChannel.CANDIDATE.accepts(assertNotNull(parseAppVersion("1.1.1-RELEASE"))))
+        assertTrue(UpdateChannel.CANDIDATE.accepts(assertNotNull(parseAppVersion("1.1.1"))))
+        assertTrue(
+            isUpdateAllowed(
+                assertNotNull(parseAppVersion("1.1.1-RELEASE")),
+                assertNotNull(parseAppVersion("1.0.9-HOTFIX")),
+                UpdateChannel.CANDIDATE,
+            ),
+        )
+    }
+
+    @Test
+    fun releaseTagParsingIsCaseInsensitiveAndKeepsSuffixIdentity() {
+        assertEquals("1.1.1-HOTFIX", parseReleaseTag("v1.1.1-hotfix")?.normalized())
+        assertEquals("1.1.1-RELEASE", parseReleaseTag("V1.1.1-Release")?.normalized())
+        assertEquals("1.1.1-PRE", parseReleaseTag("1.1.1-pre")?.normalized())
+        assertNull(parseReleaseTag("1.1.1-beta"))
+        // Strict application-version parsing remains unchanged.
+        assertNull(parseAppVersion("v1.1.1-hotfix"))
+    }
+
+    @Test
     fun rejectsMalformedVersions() {
         val malformed = listOf(
             "1.1.1-beta",

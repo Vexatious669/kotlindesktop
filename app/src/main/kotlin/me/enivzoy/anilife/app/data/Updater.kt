@@ -59,6 +59,8 @@ private const val PARALLEL_MIN_BYTES = 8L * 1024L * 1024L
 private const val MIN_SEGMENT_BYTES = 4L * 1024L * 1024L
 private const val INSTALL_SUCCESS = 0
 private const val INSTALL_RESTART_REQUIRED = 3010
+private const val CANDIDATE_RELEASE_PAGE_SIZE = 100
+private const val CANDIDATE_MAX_RELEASE_PAGES = 20
 
 open class UpdateException(message: String) : IOException(message)
 
@@ -141,6 +143,7 @@ class Updater(
     private val manifestUrl: String = DEFAULT_MANIFEST_URL,
     private val fallbackManifestUrl: String = FALLBACK_MANIFEST_URL,
     private val releasesUrl: String = Updater.RELEASES_URL,
+    private val portableInstall: Boolean = isPortableInstall(),
 ) {
     /**
      * Release-list discovery only applies to the canonical repository. Custom manifest endpoints
@@ -149,6 +152,10 @@ class Updater(
     private val releaseListEnabled: Boolean =
         releasesUrl.isNotBlank() &&
             (manifestUrl == DEFAULT_MANIFEST_URL || fallbackManifestUrl == FALLBACK_MANIFEST_URL)
+
+    /** A custom release-list endpoint is allowed even when manifests are overridden (tests/mirrors). */
+    private val candidateReleaseListEnabled: Boolean =
+        releasesUrl.isNotBlank() && (releaseListEnabled || releasesUrl != RELEASES_URL)
 
     private val mutableUpdate = MutableStateFlow<Update?>(null)
     val update: StateFlow<Update?> = mutableUpdate.asStateFlow()
@@ -417,6 +424,9 @@ class Updater(
 
     private suspend fun fetchUpdate(currentVersion: String, updateChannel: UpdateChannel): Update? {
         logger.info { "update check start current=$currentVersion channel=${updateChannel.name}" }
+        if (updateChannel == UpdateChannel.CANDIDATE) {
+            return fetchCandidateUpdate(currentVersion)
+        }
         val failures = mutableListOf<String>()
         val sources = buildList {
             add(manifestUrl)
@@ -457,9 +467,9 @@ class Updater(
                 }
                 successfulResponses++
                 val update = if (url == releasesUrl) {
-                    parseReleaseList(response.body(), currentVersion, currentPlatform(), updateChannel)
+                    parseReleaseList(response.body(), currentVersion, currentPlatform(), updateChannel, portableInstall)
                 } else {
-                    parseUpdateManifest(response.body(), currentVersion, currentPlatform(), updateChannel)
+                    parseUpdateManifest(response.body(), currentVersion, currentPlatform(), updateChannel, portable = portableInstall)
                 }
                 if (update != null) return update
                 logger.info { "manifest returned no compatible update url=$safeUrl" }
@@ -478,6 +488,76 @@ class Updater(
         }
         logger.info { "update check complete current=$currentVersion no compatible update" }
         return null
+    }
+
+    private suspend fun fetchCandidateUpdate(currentVersion: String): Update? {
+        if (!candidateReleaseListEnabled) {
+            throw UpdateException(
+                "Candidate discovery requires the canonical GitHub release list.",
+            )
+        }
+        val pages = fetchCandidateReleasePages()
+        logger.info { "candidate release pages fetched=${pages.size}" }
+        return parseCandidateReleases(pages, currentVersion, currentPlatform(), portableInstall)
+    }
+
+    private suspend fun fetchCandidateReleasePages(): List<String> {
+        val pages = mutableListOf<String>()
+        var page = 1
+        while (page <= CANDIDATE_MAX_RELEASE_PAGES) {
+            val url = releasePageUrl(releasesUrl, page)
+            val safeUrl = redactForLog(url)
+            logger.info { "candidate release page=$page url=$safeUrl" }
+            val uri = URI.create(url)
+            val request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofSeconds(30))
+                .header("User-Agent", "AniLife-Updater")
+                .header("Accept", "application/vnd.github+json")
+                .GET()
+                .build()
+            val response = try {
+                ResourceTracker.networkOpened(uri.host).use {
+                    http.send(request, HttpResponse.BodyHandlers.ofString())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                throw UpdateException(
+                    "Candidate release page $page failed: " +
+                        "${failure::class.java.simpleName}: ${redactForLog(failure.message.orEmpty())}",
+                )
+            }
+            val status = response.statusCode()
+            val remaining = response.headers().firstValue("X-RateLimit-Remaining").orElse("n/a")
+            val reset = response.headers().firstValue("X-RateLimit-Reset").orElse("n/a")
+            logger.info {
+                "candidate release page=$page status=$status " +
+                    "ratelimit-remaining=$remaining ratelimit-reset=$reset"
+            }
+            if (status == 403 || status == 429) {
+                throw UpdateException(
+                    if (remaining == "0") rateLimitMessage(reset) else "GitHub releases request failed (HTTP $status).",
+                )
+            }
+            if (status >= 400) {
+                throw UpdateException("GitHub releases page $page failed (HTTP $status).")
+            }
+            val body = response.body()
+            pages += body
+            val count = runCatching {
+                (Json.parseToJsonElement(body) as? JsonArray)?.size ?: 0
+            }.getOrDefault(0)
+            logger.info { "candidate release page=$page releases=$count" }
+            if (count < CANDIDATE_RELEASE_PAGE_SIZE) break
+            page++
+        }
+        if (page > CANDIDATE_MAX_RELEASE_PAGES) {
+            logger.warn {
+                "candidate release pagination stopped at $CANDIDATE_MAX_RELEASE_PAGES pages; " +
+                    "older releases were not inspected"
+            }
+        }
+        return pages
     }
 
     companion object {
@@ -548,6 +628,25 @@ class Updater(
     }
 }
 
+internal fun isPortableInstall(
+    installDir: String? = System.getProperty("AniLife.install.dir"),
+    appPath: String? = System.getProperty("jpackage.app-path"),
+): Boolean {
+    val path = installDir?.takeIf(String::isNotBlank)
+        ?: appPath?.takeIf(String::isNotBlank)?.let { File(it).parent }
+    return path?.contains("AniLifePortableApp", ignoreCase = true) == true
+}
+
+private fun releasePageUrl(base: String, page: Int): String {
+    val uri = URI.create(base)
+    val query = uri.rawQuery.orEmpty().split('&')
+        .filter { it.isNotBlank() && !it.startsWith("page=") && !it.startsWith("per_page=") }
+        .toMutableList()
+    query += "per_page=$CANDIDATE_RELEASE_PAGE_SIZE"
+    query += "page=$page"
+    return URI(uri.scheme, uri.authority, uri.path, query.joinToString("&"), null).toASCIIString()
+}
+
 /** Bare `1`, `1.2` or `1.2.3` padded to a triple; null when the string is anything else. */
 private val LEGACY_NUMERIC_VERSION = Regex("""^\d+(?:\.\d+){0,2}$""")
 
@@ -573,23 +672,28 @@ internal fun parseUpdateManifest(
     currentVersion: String,
     platform: String,
     updateChannel: UpdateChannel = UpdateChannel.RELEASE,
+    requireNewer: Boolean = true,
+    portable: Boolean = false,
 ): Update? {
     val json = Json { ignoreUnknownKeys = true }
     val root = json.parseToJsonElement(body) as? JsonObject ?: return null
     val tagName = root.string("tag_name")?.trim()?.takeIf { it.isNotEmpty() }
     val declaredVersion = root.string("version")?.trim()?.takeIf { it.isNotEmpty() }
-    val rawVersion = declaredVersion ?: tagName ?: return null
-    val candidate = parseAppVersion(rawVersion) ?: return null
+    val candidate = if (declaredVersion != null) {
+        parseAppVersion(declaredVersion)
+    } else {
+        tagName?.let(::parseReleaseTag)
+    } ?: return null
     val version = candidate.normalized()
     if (tagName != null && declaredVersion != null) {
-        val tagVersion = parseAppVersion(tagName) ?: return null
+        val tagVersion = parseReleaseTag(tagName) ?: return null
         if (tagVersion.normalized() != version) {
             logger.warn { "manifest tag/version mismatch tag=$tagName version=$declaredVersion" }
             return null
         }
     }
     val current = parseAppVersion(currentVersion) ?: ZERO_APP_VERSION
-    if (!isUpdateAllowed(current, candidate, updateChannel)) return null
+    if (requireNewer && !isUpdateAllowed(current, candidate, updateChannel)) return null
     val declaredChannel = root.string("channel")?.trim()?.lowercase()
     if (declaredChannel != null) {
         val suffixChannel = candidate.channel.name.lowercase()
@@ -622,17 +726,22 @@ internal fun parseUpdateManifest(
     }
 
     val platformAsset = assets.firstOrNull {
-        it.string("platform").equals(platform, ignoreCase = true) && it.isUsableAsset()
+        val name = it.string("name").orEmpty()
+        val portableNamed = name.contains("portable", ignoreCase = true)
+        it.string("platform").equals(platform, ignoreCase = true) &&
+            (if (portable) portableNamed else !portableNamed || name.isBlank()) &&
+            it.isUsableAsset()
     }
     val releaseAsset = if (isReleasePayload) {
-        assets.firstOrNull {
-            val name = it.string("name").orEmpty()
-            (name.endsWith(".base.msi", ignoreCase = true) ||
-                name.endsWith("#base.msi", ignoreCase = true)) && it.isUsableAsset()
-        } ?: assets.firstOrNull {
-            val name = it.string("name").orEmpty()
-            (name.endsWith(".base.exe", ignoreCase = true) ||
-                name.endsWith("#base.exe", ignoreCase = true)) && it.isUsableAsset()
+        val suffixes = if (portable) {
+            listOf(".portable.msi", "#portable.msi", ".portable.exe", "#portable.exe")
+        } else {
+            listOf(".base.msi", "#base.msi", ".base.exe", "#base.exe")
+        }
+        suffixes.firstNotNullOfOrNull { suffix ->
+            assets.firstOrNull {
+                it.string("name").orEmpty().endsWith(suffix, ignoreCase = true) && it.isUsableAsset()
+            }
         }
     } else {
         null
@@ -673,7 +782,9 @@ internal fun parseReleaseList(
     currentVersion: String,
     platform: String,
     updateChannel: UpdateChannel = UpdateChannel.RELEASE,
+    portable: Boolean = false,
 ): Update? {
+    if (updateChannel == UpdateChannel.CANDIDATE) return null
     val json = Json { ignoreUnknownKeys = true }
     val releases = json.parseToJsonElement(body) as? JsonArray ?: return null
     val current = parseAppVersion(currentVersion) ?: ZERO_APP_VERSION
@@ -681,16 +792,173 @@ internal fun parseReleaseList(
     var bestUpdate: Update? = null
     for (element in releases) {
         val release = element as? JsonObject ?: continue
-        val candidate = parseAppVersion(release.string("tag_name")) ?: continue
+        val candidate = parseReleaseTag(release.string("tag_name")) ?: continue
         if (!isUpdateAllowed(current, candidate, updateChannel)) continue
         val best = bestVersion
         if (best != null && !candidate.isNewerThan(best)) continue
-        val update = parseUpdateManifest(release.toString(), currentVersion, platform, updateChannel) ?: continue
+        val update = parseUpdateManifest(
+            release.toString(),
+            currentVersion,
+            platform,
+            updateChannel,
+            portable = portable,
+        ) ?: continue
         bestVersion = candidate
         bestUpdate = update
     }
     return bestUpdate
 }
+
+/**
+ * Candidate discovery: find the release whose tag exactly identifies the installed build, then
+ * select the newest release published strictly after that release, regardless of channel suffix.
+ * Publication chronology is authoritative; semantic version ordering is deliberately not used.
+ */
+internal fun parseCandidateReleases(
+    pages: List<String>,
+    currentVersion: String,
+    platform: String,
+    portable: Boolean = false,
+): Update? {
+    val json = Json { ignoreUnknownKeys = true }
+    val releases = pages.flatMap { page ->
+        runCatching { json.parseToJsonElement(page) as? JsonArray }.getOrNull()
+            ?.mapNotNull { it as? JsonObject }
+            .orEmpty()
+    }
+    val current = parseReleaseTag(currentVersion)
+        ?: throw UpdateException("Candidate discovery cannot parse installed version '$currentVersion'.")
+
+    val records = releases.mapIndexedNotNull { index, release ->
+        val tag = release.string("tag_name")?.trim()?.takeIf { it.isNotEmpty() }
+        if (tag == null) {
+            logger.warn { "candidate skipped release without a tag" }
+            return@mapIndexedNotNull null
+        }
+        val version = parseReleaseTag(tag)
+        if (version == null) {
+            logger.warn { "candidate skipped unsupported tag=$tag" }
+            return@mapIndexedNotNull null
+        }
+        CandidateRelease(
+            tag = tag,
+            version = version,
+            publishedAt = release.publishedAtEpochSeconds() ?: 0L,
+            json = release,
+            order = index,
+        )
+    }
+
+    val exactKey = current.normalized()
+    val exactMatches = records.filter { it.version.normalized() == exactKey }
+    val aliasMatches = records.filter { sameReleaseIdentity(current, it.version) }
+    val baseline = exactMatches.firstOrNull { it.json.boolean("draft") != true && it.publishedAt > 0L }
+        ?: exactMatches.firstOrNull()
+        ?: aliasMatches.firstOrNull { it.json.boolean("draft") != true && it.publishedAt > 0L }
+        ?: aliasMatches.firstOrNull()
+        ?: throw UpdateException(
+            "Candidate discovery could not find the GitHub release for installed version " +
+                "$currentVersion. Use another channel or install a released build.",
+        )
+    if (baseline.json.boolean("draft") == true) {
+        throw UpdateException(
+            "Candidate discovery found installed release ${baseline.tag} only as a draft; " +
+                "a published baseline is required.",
+        )
+    }
+    if (baseline.publishedAt <= 0L) {
+        throw UpdateException(
+            "Candidate discovery could not read the publication date for installed release ${baseline.tag}.",
+        )
+    }
+    logger.info {
+        "candidate baseline tag=${baseline.tag} publishedAt=${baseline.publishedAt} " +
+            "iso=${isoInstant(baseline.publishedAt)}"
+    }
+
+    val eligible = records.filter { release ->
+        when {
+            release.json.boolean("draft") == true -> {
+                logger.info { "candidate skipped draft tag=${release.tag}" }
+                false
+            }
+            release.publishedAt <= 0L -> {
+                logger.info { "candidate skipped unpublished tag=${release.tag}" }
+                false
+            }
+            release.publishedAt <= baseline.publishedAt -> {
+                logger.info {
+                    "candidate skipped tag=${release.tag} reason=not-after-baseline " +
+                        "publishedAt=${release.publishedAt} iso=${isoInstant(release.publishedAt)}"
+                }
+                false
+            }
+            else -> true
+        }
+    }.sortedWith(compareBy<CandidateRelease> { it.publishedAt }.thenBy { it.order })
+
+    logger.info { "candidate releases total=${records.size} afterBaseline=${eligible.size}" }
+    eligible.forEach { release ->
+        logger.info {
+            "candidate eligible tag=${release.tag} publishedAt=${release.publishedAt} " +
+                "iso=${isoInstant(release.publishedAt)}"
+        }
+    }
+    if (eligible.isEmpty()) {
+        logger.info { "candidate no releases published after ${baseline.tag}" }
+        return null
+    }
+
+    for (release in eligible.sortedWith(
+        compareByDescending<CandidateRelease> { it.publishedAt }.thenBy { it.order },
+    )) {
+        val update = parseUpdateManifest(
+            body = release.json.toString(),
+            currentVersion = currentVersion,
+            platform = platform,
+            updateChannel = UpdateChannel.CANDIDATE,
+            requireNewer = false,
+            portable = portable,
+        )
+        if (update != null) {
+            logger.info {
+                "candidate selected tag=${release.tag} version=${update.version} " +
+                    "url=${redactForLog(update.url)} size=${update.sizeBytes}"
+            }
+            return update
+        }
+        logger.warn {
+            "candidate skipped tag=${release.tag}: no compatible " +
+                (if (portable) "portable" else "standard") + " installer asset"
+        }
+    }
+    logger.info { "candidate no release after ${baseline.tag} has a compatible installer" }
+    return null
+}
+
+internal data class CandidateRelease(
+    val tag: String,
+    val version: AppVersion,
+    val publishedAt: Long,
+    val json: JsonObject,
+    val order: Int,
+)
+
+private fun sameReleaseIdentity(current: AppVersion, candidate: AppVersion): Boolean {
+    if (current.normalized() == candidate.normalized()) return true
+    val currentAlias = current.suffix == null || current.suffix == ReleaseSuffix.RELEASE
+    val candidateAlias = candidate.suffix == null || candidate.suffix == ReleaseSuffix.RELEASE
+    return currentAlias && candidateAlias &&
+        current.major == candidate.major &&
+        current.minor == candidate.minor &&
+        current.patch == candidate.patch
+}
+
+private fun JsonObject.publishedAtEpochSeconds(): Long? =
+    string("published_at")?.let { runCatching { Instant.parse(it).epochSecond }.getOrNull() }
+
+private fun isoInstant(epochSeconds: Long): String =
+    runCatching { Instant.ofEpochSecond(epochSeconds).toString() }.getOrDefault("unknown")
 
 /**
  * True for an http(s) URL that serves file bytes. GitHub's REST release/asset endpoints return
@@ -775,3 +1043,5 @@ private fun normalizeAssetUrl(url: String): String? {
 
 private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+private fun JsonObject.boolean(key: String): Boolean? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()

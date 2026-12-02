@@ -367,12 +367,19 @@ fun AniLifeApp(
     DisposableEffect(Unit) {
         onDispose { MemoryProfiler.stop() }
     }
-    LaunchedEffect(settings.checkUpdatesOnLaunch, settings.updateChannel) {
+    LaunchedEffect(settings.checkUpdatesOnLaunch) {
         if (settings.checkUpdatesOnLaunch) {
             checkForUpdates(showUpToDate = false)
         } else {
             updater.clear()
             updateCheckStatus = null
+        }
+    }
+    var lastUpdateChannel by remember { mutableStateOf(settings.updateChannel) }
+    LaunchedEffect(settings.updateChannel) {
+        if (lastUpdateChannel != settings.updateChannel) {
+            lastUpdateChannel = settings.updateChannel
+            checkForUpdates(showUpToDate = false)
         }
     }
     LaunchedEffect(Unit) {
