@@ -535,7 +535,12 @@ fun AniLifeApp(
             logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
             val message = when {
                 resolved.isNotEmpty() -> "All available servers are disabled in Settings > Servers."
-                !animeVideoProviders.hasProviders() -> "No providers installed. Import a .wasm or .json extension from Providers."
+                !animeVideoProviders.hasProviders() ->
+                    if (isSillyMode) {
+                        "No providers installed. Leave the Cave and import a .wasm or .json extension from Providers."
+                    } else {
+                        "No providers installed. Import a .wasm or .json extension from Providers."
+                    }
                 else -> "No streams are available for this episode."
             }
             screen = current.copy(audioError = message)
