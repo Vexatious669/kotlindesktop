@@ -176,10 +176,11 @@ private fun ColumnScope.AudioPanel(
     Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(choices, key = { choice ->
-                choice.embeddedTrackId?.let { "track-$it" } ?: "source-${choice.source?.url ?: choice.language.key}"
+                choice.embeddedTrackId?.let { "track-$it" }
+                    ?: "source-${choice.source?.url ?: choice.language.key}-${choice.source?.audio ?: ""}-${choice.language.key}"
             }) { choice ->
                 PanelChoice(
-                    title = AudioLanguages.displayName(choice.language),
+                    title = choice.label,
                     subtitle = buildString {
                         if (choice.selected) append("Playing now")
                         if (single) {

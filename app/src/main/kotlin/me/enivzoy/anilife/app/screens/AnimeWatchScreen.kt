@@ -100,6 +100,7 @@ fun AnimeWatchScreen(
     repository: AniListRepository,
     providers: AnimeVideoProviders,
     initialEpisode: Double? = null,
+    initialDub: Boolean = false,
     serverSelectionEnabled: Boolean = false,
     serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
     caveMode: Boolean = false,
@@ -127,7 +128,7 @@ fun AnimeWatchScreen(
     var playWhenResolved by remember(anilistId, initialEpisode, serverSelectionEnabled) {
         mutableStateOf(initialEpisode.takeUnless { serverSelectionEnabled })
     }
-    var dub by remember(anilistId) { mutableStateOf(false) }
+    var dub by remember(anilistId) { mutableStateOf(initialDub) }
     val storedLocalEntries by repository.localEpisodes.collectAsState()
     val localEntries = if (caveMode) emptyList() else storedLocalEntries
     var onlineOverride by remember(anilistId, selectedEpisode) { mutableStateOf(false) }

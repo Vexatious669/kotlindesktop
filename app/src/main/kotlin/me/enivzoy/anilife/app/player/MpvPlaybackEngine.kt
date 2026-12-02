@@ -26,11 +26,15 @@ import org.jetbrains.skia.ImageInfo
 import java.io.File
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 
 private val logger = KotlinLogging.logger {}
+
+private const val AUDIO_SWITCH_CONFIRM_TICKS = 12
+private const val AUDIO_SWITCH_CONFIRM_INTERVAL_MS = 100L
 
 data class PlayerSubtitleTrack(
     val id: Int,
@@ -63,6 +67,21 @@ internal fun subtitleLanguageMatches(code: String?, wanted: String): Boolean {
 }
 
 internal fun hwdecFor(gpuAcceleration: String): String = if (gpuAcceleration == "auto") "auto-copy-safe" else "no"
+
+/**
+ * Picks the best embedded track for a provider dub. Prefer a known non-Japanese track; if the
+ * file has a Japanese default plus an unlabelled alternate, the alternate is the likely dub.
+ */
+internal fun preferredDubTrack(tracks: List<PlayerAudioTrack>): PlayerAudioTrack? {
+    val selected = tracks.firstOrNull { it.selected }
+    if (selected?.language?.known == true && selected.language.code != "ja") return selected
+    tracks.firstOrNull { it.language.known && it.language.code != "ja" }?.let { return it }
+    return if (selected?.language?.known == true && selected.language.code == "ja") {
+        tracks.firstOrNull { !it.selected }
+    } else {
+        null
+    }
+}
 
 internal fun withHwdec(options: List<Pair<String, String>>, hwdec: String): List<Pair<String, String>> =
     options.filterNot { it.first == "hwdec" } + ("hwdec" to hwdec)
@@ -107,6 +126,7 @@ private val playbackBufferSize: String = "auto",
     private val gpuAcceleration: String = "off",
     private val experimentalBuffering: Boolean = true,
     private val preferredAudioLanguage: AudioLanguage? = null,
+    private val preferredAudioIsDub: Boolean = false,
     /** Series metadata needed for Rich Presence; playback state is supplied by this engine. */
     private var presenceInfo: DiscordPlaybackInfo? = null,
     private val onPresence: (Presence?) -> Unit = {},
@@ -135,6 +155,8 @@ private val playbackBufferSize: String = "auto",
         private set
     var switchError by mutableStateOf<String?>(null)
         private set
+    var audioSwitchPending by mutableStateOf(false)
+        private set
     var isMuted by mutableStateOf(false)
         private set
     var subtitleDelaySeconds by mutableStateOf(0.0)
@@ -144,11 +166,11 @@ private val playbackBufferSize: String = "auto",
     // the source mpv actually opened; may lag currentUrl while a switch is loading
     val currentLoadedUrl: String? get() = loadedUrl
 
-    // embedded track first because a source label can lag the real stream
+    // The selected embedded track is the only authoritative answer once tracks are loaded. An
+    // unlabelled selected track must stay unknown rather than borrowing the source's role/language.
     val currentAudioLanguage: AudioLanguage?
-        get() = audioTracks.firstOrNull { it.selected }?.language?.takeIf(AudioLanguage::known)
+        get() = audioTracks.firstOrNull { it.selected }?.language
             ?: sourceAudioLanguage
-            ?: audioTracks.firstOrNull { it.selected }?.language
 
     private val closed = AtomicBoolean(false)
     @Volatile private var player: Mpv? = null
@@ -158,17 +180,21 @@ private val playbackBufferSize: String = "auto",
     @Volatile private var sourceHeaders = headers
     @Volatile private var sourceSubtitles = serverSubtitles
     @Volatile private var sourceAudioLanguage = preferredAudioLanguage
+    @Volatile private var sourceAudioIsDub = preferredAudioIsDub
     @Volatile private var loadedUrl: String? = null
     @Volatile private var externalAudioAttached = false
     @Volatile private var lastGoodSource: LoadedSource? = null
     @Volatile private var pendingRestore: PlaybackRestore? = null
     @Volatile private var pendingSwitchLabel: String? = null
     @Volatile private var rollingBack = false
+    @Volatile private var previousAudioTrackId: Int? = null
+    private val audioSwitchGeneration = AtomicInteger()
     private data class LoadedSource(
         val url: String,
         val headers: Map<String, String>,
         val subtitles: List<AnimeSubtitleSource>,
         val language: AudioLanguage?,
+        val isDub: Boolean,
     )
     @Volatile private var activeSubtitleAppearance = subtitleAppearance
     @Volatile private var lastPresenceReportAt = 0L
@@ -285,7 +311,7 @@ private val playbackBufferSize: String = "auto",
                 }
                 refreshTracks()
                 player?.let(::applyDefaultSubtitlesInternal)
-                lastGoodSource = LoadedSource(sourceUrl, sourceHeaders, sourceSubtitles, sourceAudioLanguage)
+                lastGoodSource = LoadedSource(sourceUrl, sourceHeaders, sourceSubtitles, sourceAudioLanguage, sourceAudioIsDub)
                 loadedUrl = sourceUrl
                 pendingSwitchLabel = null
                 rollingBack = false
@@ -301,6 +327,9 @@ private val playbackBufferSize: String = "auto",
                     runCatching { player?.seekTo(target) }
                 }
                 refreshTracks()
+                if (firstLoad) {
+                    applyPreferredAudioInternal(preferredAudioLanguage, preferredAudioIsDub)
+                }
                 reportPresence(force = true)
             }
             is Event.EndFile -> {
@@ -435,9 +464,82 @@ private val playbackBufferSize: String = "auto",
     }
 
     fun selectAudioTrack(id: Int?) {
-        player?.setPropertyValue("aid", id?.toString() ?: "no")
+        val mpv = player
+        if (mpv == null) {
+            switchError = "The player is not ready yet."
+            return
+        }
+        val generation = audioSwitchGeneration.incrementAndGet()
+        previousAudioTrackId = audioTracks.firstOrNull { it.selected }?.id
+        audioSwitchPending = true
         switchError = null
+        val result = runCatching { mpv.setPropertyValue("aid", id?.toString() ?: "no") }
+        if (result.isFailure) {
+            finishAudioSwitch(generation, id, result.exceptionOrNull())
+            return
+        }
         refreshTracks()
+        thread(name = "AniLife-audio-confirm", isDaemon = true) {
+            repeat(AUDIO_SWITCH_CONFIRM_TICKS) {
+                Thread.sleep(AUDIO_SWITCH_CONFIRM_INTERVAL_MS)
+                if (audioSwitchGeneration.get() != generation) return@thread
+                refreshTracks()
+                val active = runCatching { mpv.getStringProperty("aid")?.trim() }.getOrNull()
+                val selected = audioTracks.firstOrNull { it.selected }?.id
+                val matches = if (id == null) {
+                    active == null || active == "no" || selected == null
+                } else {
+                    active?.toIntOrNull() == id || selected == id
+                }
+                if (matches) {
+                    if (audioSwitchGeneration.get() == generation) {
+                        previousAudioTrackId = null
+                        audioSwitchPending = false
+                        switchError = null
+                    }
+                    return@thread
+                }
+            }
+            finishAudioSwitch(generation, id, null)
+        }
+    }
+
+    /** Applies a provider/source audio preference without reloading the current stream. */
+    fun selectAudioForSource(language: AudioLanguage?, isDub: Boolean) {
+        switchError = null
+        val applied = applyPreferredAudioInternal(language, isDub)
+        if (!applied && audioTracks.size > 1) {
+            switchError = "This stream doesn't expose a matching audio track."
+        }
+    }
+
+    private fun finishAudioSwitch(generation: Int, requested: Int?, failure: Throwable?) {
+        if (audioSwitchGeneration.get() != generation) return
+        audioSwitchPending = false
+        switchError = "Couldn't switch to that audio track. Keeping the previous audio."
+        logger.warn { "audio switch failed requested=$requested reason=${failure?.message ?: "mpv did not select the track"}" }
+        previousAudioTrackId?.let { previous ->
+            runCatching { player?.setPropertyValue("aid", previous.toString()) }
+        }
+        previousAudioTrackId = null
+        refreshTracks()
+    }
+
+    private fun applyPreferredAudioInternal(language: AudioLanguage?, isDub: Boolean): Boolean {
+        val mpv = player ?: return false
+        if (audioTracks.isEmpty()) return false
+        // A single audio track is the stream's audio by definition; there is nothing to switch.
+        if (audioTracks.size == 1) return true
+        val track = when {
+            language?.known == true -> chooseAudioTrack(audioTracks, language)
+            isDub -> preferredDubTrack(audioTracks)
+            else -> audioTracks.firstOrNull { it.language.code == "ja" }
+        } ?: return false
+        if (!track.selected) {
+            runCatching { mpv.setPropertyValue("aid", track.id.toString()) }
+                .onFailure { logger.warn { "could not select preferred audio track=${track.id}: ${it.message}" } }
+        }
+        return true
     }
 
     // loadfile keeps volume, speed and mute alive; a failed load falls back to the last good stream
@@ -447,6 +549,7 @@ private val playbackBufferSize: String = "auto",
         subtitles: List<AnimeSubtitleSource>,
         audioLanguage: AudioLanguage?,
         label: String? = null,
+        audioIsDub: Boolean = false,
     ) {
         if (url.isBlank() || url == sourceUrl) return
         synchronized(this) {
@@ -462,17 +565,23 @@ private val playbackBufferSize: String = "auto",
                 paused = !isPlaying && lastGoodSource != null,
                 subtitlePreference = subtitlePreference(),
                 audioLanguage = wantedAudio,
+                audioIsDub = audioIsDub,
             )
             pendingSwitchLabel = label
             sourceUrl = url
             sourceHeaders = headers
             sourceSubtitles = subtitles
             sourceAudioLanguage = audioLanguage
+            sourceAudioIsDub = audioIsDub
             switchError = null
             rollingBack = false
             error = null
             hasEnded = false
             loadedUrl = null
+            audioSwitchGeneration.incrementAndGet()
+            audioSwitchPending = false
+            audioTracks = emptyList()
+            subtitleTracks = emptyList()
             val mpv = player
             if (mpv != null) {
                 applyHeaders(mpv, headers)
@@ -546,11 +655,7 @@ private val playbackBufferSize: String = "auto",
     }
 
     private fun applyRestore(mpv: Mpv, restore: PlaybackRestore) {
-        restore.audioLanguage?.let { wanted ->
-            chooseAudioTrack(audioTracks, wanted)?.let { track ->
-                runCatching { mpv.setPropertyValue("aid", track.id.toString()) }
-            }
-        }
+        applyPreferredAudioInternal(restore.audioLanguage, restore.audioIsDub)
         when (val preference = restore.subtitlePreference) {
             null -> Unit
             "off" -> runCatching { mpv.setPropertyValue("sid", "no") }
@@ -585,8 +690,8 @@ private val playbackBufferSize: String = "auto",
     private fun rollBackAfterFailedSwitch(): Boolean {
         val good = lastGoodSource ?: return false
         val mpv = player ?: return false
-        val restore = pendingRestore
-        if (restore == null || rollingBack || good.url == sourceUrl) return false
+        val restore = pendingRestore?.copy(audioLanguage = good.language, audioIsDub = good.isDub) ?: return false
+        if (rollingBack || good.url == sourceUrl) return false
         val failedLabel = pendingSwitchLabel
         rollingBack = true
         switchError = if (failedLabel != null) {
@@ -598,6 +703,7 @@ private val playbackBufferSize: String = "auto",
         sourceHeaders = good.headers
         sourceSubtitles = good.subtitles
         sourceAudioLanguage = good.language
+        sourceAudioIsDub = good.isDub
         pendingRestore = restore
         applyHeaders(mpv, good.headers)
         runCatching { mpv.command("sub-remove") }
@@ -620,6 +726,8 @@ private val playbackBufferSize: String = "auto",
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        audioSwitchGeneration.incrementAndGet()
+        audioSwitchPending = false
         onPresence(null)
         worker?.let { runCatching { it.join(3_000L) } }
         release()
