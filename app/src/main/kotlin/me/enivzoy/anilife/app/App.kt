@@ -153,31 +153,47 @@ fun AniLifeApp(
 ) {
     var isSillyMode by remember { mutableStateOf(false) }
     val normalVideoProviders = remember(settingsStore) {
-        AnimeVideoProviders(onSourcesDiscovered = { sources ->
-            val current = settingsStore.settings.value.serverPriority
-            if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
-                settingsStore.update { settings ->
-                    val merged = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.serverPriority, sources)
-                    merged.drop(settings.serverPriority.size).forEach { server ->
-                        me.enivzoy.anilife.app.data.ServerLog.info("Discovered provider=${server.provider} server=${server.server}")
+        AnimeVideoProviders(
+            providerPriority = { settingsStore.settings.value.serverPriority.map { it.provider }.distinct() },
+            maxSources = 4,
+            maxLookupMillis = 45_000L,
+            onSourcesDiscovered = { sources ->
+                val current = settingsStore.settings.value.serverPriority
+                if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
+                    settingsStore.update { settings ->
+                        val merged = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.serverPriority, sources)
+                        merged.drop(settings.serverPriority.size).forEach { server ->
+                            me.enivzoy.anilife.app.data.ServerLog.info("Discovered provider=${server.provider} server=${server.server}")
+                        }
+                        settings.copy(serverPriority = merged)
                     }
-                    settings.copy(serverPriority = merged)
                 }
-            }
-        })
+            },
+        )
     }
     val caveProviderFiles = remember { me.enivzoy.anilife.app.data.WasmProviderFileStore.cave() }
     val caveCatalog = remember { ProviderCatalog(caveProviderFiles) }
     val caveLibrary = remember { me.enivzoy.anilife.app.data.LocalLibraryStore.cave() }
     val caveVideoProviders = remember(settingsStore) {
-        AnimeVideoProviders(manualOnly = true, files = caveProviderFiles, onSourcesDiscovered = { sources ->
-            val current = settingsStore.settings.value.caveServerPriority
-            if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
-                settingsStore.update { settings ->
-                    settings.copy(caveServerPriority = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.caveServerPriority, sources))
+        AnimeVideoProviders(
+            manualOnly = true,
+            files = caveProviderFiles,
+            providerPriority = {
+                (settingsStore.settings.value.caveServerPriority + settingsStore.settings.value.serverPriority)
+                    .map { it.provider }
+                    .distinct()
+            },
+            maxSources = 4,
+            maxLookupMillis = 45_000L,
+            onSourcesDiscovered = { sources ->
+                val current = settingsStore.settings.value.caveServerPriority
+                if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
+                    settingsStore.update { settings ->
+                        settings.copy(caveServerPriority = me.enivzoy.anilife.app.data.mergeDiscoveredServers(settings.caveServerPriority, sources))
+                    }
                 }
-            }
-        })
+            },
+        )
     }
     val animeVideoProviders = if (isSillyMode) caveVideoProviders else normalVideoProviders
     val continueStore = if (isSillyMode) me.enivzoy.anilife.app.data.CaveContinueStoreInstance else ContinueStoreInstance

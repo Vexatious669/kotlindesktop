@@ -84,13 +84,23 @@ class AnimeVideoProviders(
     private val onSourcesDiscovered: (List<AnimeVideoSource>) -> Unit = {},
     private val manualOnly: Boolean = false,
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
+    private val providerPriority: () -> List<String> = { emptyList() },
+    private val maxSources: Int = Int.MAX_VALUE,
+    private val maxLookupMillis: Long = Long.MAX_VALUE,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
     private val malEpisodeTitleCache = ConcurrentHashMap<Long, Map<Int, String>>()
     private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long)
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
-    private val wasmProviders by lazy { WasmAnimeProviders(files = files) }
+    private val wasmProviders by lazy {
+        WasmAnimeProviders(
+            files = files,
+            providerPriority = providerPriority,
+            maxSources = maxSources,
+            maxLookupMillis = maxLookupMillis,
+        )
+    }
 
     suspend fun hasProviders(): Boolean =
         ExtensionIndexer.isProviderSystemEnabled && files.hasModules()

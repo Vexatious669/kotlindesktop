@@ -71,6 +71,9 @@ internal fun wasmServerQuery(title: WasmAnimeTitle, episode: Double, dub: Boolea
 internal class WasmAnimeProviders(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
     private val limits: WasmProviderLimits = WasmProviderLimits(),
+    private val providerPriority: () -> List<String> = { emptyList() },
+    private val maxSources: Int = Int.MAX_VALUE,
+    private val maxLookupMillis: Long = Long.MAX_VALUE,
 ) {
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
@@ -89,16 +92,31 @@ internal class WasmAnimeProviders(
                 ProviderLog.warn("Could not load imported video providers", failure)
                 emptyList()
             }
-            providers.flatMap { provider ->
+            val priority = providerPriority().map { it.lowercase() }
+            val ordered = if (priority.isEmpty()) {
+                providers
+            } else {
+                providers.sortedBy { provider ->
+                    priority.indexOf(provider.name.lowercase()).let { if (it < 0) Int.MAX_VALUE else it }
+                }
+            }
+            val collected = mutableListOf<AnimeVideoSource>()
+            val deadline = if (maxLookupMillis == Long.MAX_VALUE) {
+                Long.MAX_VALUE
+            } else {
+                System.nanoTime() + maxLookupMillis * 1_000_000L
+            }
+            for (provider in ordered) {
+                if (collected.size >= maxSources || System.nanoTime() >= deadline) break
                 try {
-                    provider.sources(title, episode, dub, refresh)
+                    collected += provider.sources(title, episode, dub, refresh)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     ProviderLog.warn("Provider ${provider.name} failed resolving episode=$episode dub=$dub", failure)
-                    emptyList()
                 }
             }
+            collected
         } finally {
             ResourceTracker.webViewDestroyed()
         }
