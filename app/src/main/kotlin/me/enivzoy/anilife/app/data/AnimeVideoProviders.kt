@@ -35,6 +35,13 @@ data class AnimeEpisode(
     val label: String get() = "Episode ${if (number % 1.0 == 0.0) number.toLong() else number}"
 }
 
+/** Static episode metadata overlaid by number; provider ids and numbering are never changed. */
+data class ProviderEpisodeMetadata(
+    val title: String? = null,
+    val thumbnail: String? = null,
+    val airedOn: String? = null,
+)
+
 data class AnimeSubtitleSource(
     val url: String,
     val label: String,
@@ -87,6 +94,7 @@ class AnimeVideoProviders(
     private val providerPriority: () -> List<String> = { emptyList() },
     private val maxSources: Int = Int.MAX_VALUE,
     private val maxLookupMillis: Long = Long.MAX_VALUE,
+    private val episodeMetadata: (suspend (Long) -> Map<Int, ProviderEpisodeMetadata>)? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
@@ -120,16 +128,44 @@ class AnimeVideoProviders(
         val episodes = catalogEpisodes.ifEmpty {
             (1..expectedCount.orZero().coerceIn(0, MAX_FALLBACK_EPISODES)).map { AnimeEpisode(it.toDouble(), null) }
         }
-        val missingTitleNumbers = episodes
+        val indexed = if (episodeMetadata == null) {
+            emptyMap()
+        } else {
+            try {
+                episodeMetadata.invoke(anilistId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                System.err.println("Media Index episode metadata failed: ${failure.message}")
+                emptyMap()
+            }
+        }
+        val merged = if (indexed.isEmpty()) {
+            episodes
+        } else {
+            episodes.map { episode ->
+                val metadata = if (episode.number % 1.0 == 0.0) indexed[episode.number.toInt()] else null
+                if (metadata == null) {
+                    episode
+                } else {
+                    episode.copy(
+                        title = episode.title?.takeIf(String::isNotBlank) ?: metadata.title,
+                        thumbnail = episode.thumbnail?.takeIf(String::isNotBlank) ?: metadata.thumbnail,
+                        airedOn = episode.airedOn?.takeIf(String::isNotBlank) ?: metadata.airedOn,
+                    )
+                }
+            }
+        }
+        val missingTitleNumbers = merged
             .filter { it.title.isNullOrBlank() && it.number % 1.0 == 0.0 }
             .map { it.number.toInt() }
             .toSet()
-        if (malId == null || missingTitleNumbers.isEmpty()) return@withContext episodes
+        if (malId == null || missingTitleNumbers.isEmpty()) return@withContext merged
 
         val titles = runCatching { episodeTitles(malId, missingTitleNumbers.maxOrNull() ?: return@runCatching emptyMap()) }
             .onFailure { System.err.println("MyAnimeList episode-title lookup failed: ${it.message}") }
             .getOrDefault(emptyMap())
-        episodes.map { episode ->
+        merged.map { episode ->
             if (episode.title.isNullOrBlank() && episode.number % 1.0 == 0.0) {
                 episode.copy(title = titles[episode.number.toInt()])
             } else {

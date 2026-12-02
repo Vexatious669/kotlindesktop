@@ -152,11 +152,21 @@ fun AniLifeApp(
     onExitApplication: () -> Unit = {},
 ) {
     var isSillyMode by remember { mutableStateOf(false) }
-    val normalVideoProviders = remember(settingsStore) {
+    val mediaIndex = remember { me.enivzoy.anilife.app.media.MediaIndexRepository() }
+    val normalVideoProviders = remember(settingsStore, mediaIndex) {
         AnimeVideoProviders(
             providerPriority = { settingsStore.settings.value.serverPriority.map { it.provider }.distinct() },
             maxSources = 4,
             maxLookupMillis = 45_000L,
+            episodeMetadata = { id ->
+                mediaIndex.episodeMetadata(id).mapValues { (_, episode) ->
+                    me.enivzoy.anilife.app.data.ProviderEpisodeMetadata(
+                        title = episode.title,
+                        thumbnail = episode.still,
+                        airedOn = episode.airDate,
+                    )
+                }
+            },
             onSourcesDiscovered = { sources ->
                 val current = settingsStore.settings.value.serverPriority
                 if (me.enivzoy.anilife.app.data.mergeDiscoveredServers(current, sources) != current) {
@@ -201,6 +211,7 @@ fun AniLifeApp(
         AniListRepository(
             titleLanguage = settingsStore.settings.value.titleLanguage,
             videoProviders = normalVideoProviders,
+            mediaIndex = mediaIndex,
         )
     }
     LaunchedEffect(repository) {

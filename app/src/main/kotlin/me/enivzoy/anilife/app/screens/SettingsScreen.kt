@@ -2441,6 +2441,22 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                 }
             }
         }
+
+        AboutCard {
+            Text("Metadata", color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                me.enivzoy.anilife.app.media.MediaIndexAttribution.SOURCES,
+                color = AniLifeColors.MutedForeground,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+            Text(
+                me.enivzoy.anilife.app.media.MediaIndexAttribution.TMDB,
+                color = AniLifeColors.MutedForeground,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+        }
     }
 }
 
