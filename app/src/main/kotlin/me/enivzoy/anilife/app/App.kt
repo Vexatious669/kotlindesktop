@@ -244,6 +244,7 @@ fun AniLifeApp(
     var homeLoaded by remember { mutableStateOf(false) }
     var playerFullscreen by remember { mutableStateOf(false) }
     var isPipMode by remember { mutableStateOf(false) }
+    val playerResolveGeneration = remember { java.util.concurrent.atomic.AtomicLong() }
     val clipboard = LocalClipboardManager.current
     var updateCheckStatus by remember { mutableStateOf<String?>(null) }
     var checkingForUpdates by remember { mutableStateOf(false) }
@@ -503,11 +504,17 @@ fun AniLifeApp(
         )
     }
 
-    suspend fun resolvePlayerEpisode(target: Screen.Player, episode: Double, audio: String) {
+    suspend fun resolvePlayerEpisode(
+        target: Screen.Player,
+        episode: Double,
+        audio: String,
+        generation: Long,
+    ) {
         val modeAtStart = isSillyMode
         val anime = target.detail ?: return
         val current = screen as? Screen.Player ?: return
-        if (current.detail?.id != anime.id) return
+        if (current.detail?.id != anime.id || current.episode != episode) return
+        if (generation != playerResolveGeneration.get()) return
         val label = formatPlayerEpisode(episode)
         val localEpisodes = if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value
         val local = me.enivzoy.anilife.app.data.LocalPlayback.find(
@@ -518,6 +525,7 @@ fun AniLifeApp(
             audio = audio,
         )
         if (local != null) {
+            if (generation != playerResolveGeneration.get()) return
             val quality = if (local.isUpscaled()) "4K" else "Downloaded"
             logger.info { "local playback used episode=$episode audio=${local.audio}" }
             screen = current.copy(
@@ -553,6 +561,9 @@ fun AniLifeApp(
             adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
         )
         if (modeAtStart != isSillyMode || screen !is Screen.Player) return
+        if (generation != playerResolveGeneration.get()) return
+        val currentAfterResolve = screen as? Screen.Player ?: return
+        if (currentAfterResolve.episode != episode || currentAfterResolve.detail?.id != anime.id) return
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority)
         val selected = enabled.firstOrNull()
@@ -569,7 +580,7 @@ fun AniLifeApp(
                     }
                 else -> "No streams are available for this episode."
             }
-            screen = current.copy(audioError = message)
+            screen = currentAfterResolve.copy(audioError = message)
             return
         }
         val fallback = !target.url.isNullOrBlank() && resolved.none { it.url == target.url }
@@ -580,7 +591,8 @@ fun AniLifeApp(
         }
         if (fallback) logger.warn { "fallback server used for episode=$episode selected=${selected.provider}/${selected.server}" }
         val now = screen as? Screen.Player ?: return
-        if (now.detail?.id != anime.id) return
+        if (now.detail?.id != anime.id || now.episode != episode) return
+        if (generation != playerResolveGeneration.get()) return
         val localNumbers = me.enivzoy.anilife.app.data.LocalPlayback.availableEpisodes(
             localEpisodes,
             anime.id,
@@ -1058,7 +1070,9 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                 val serverName = source.server.takeIf(String::isNotBlank) ?: source.provider
                                 ActionBreadcrumbs.record("Clicked server: $serverName")
                                 me.enivzoy.anilife.app.data.ServerLog.info("Playback manually selected ${me.enivzoy.anilife.app.data.ServerLog.label(source)}")
-                                logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality} url=${source.url}" }
+                                // A manual choice supersedes any in-flight automatic resolution.
+                                playerResolveGeneration.incrementAndGet()
+                                logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality} url=${redactForLog(source.url)}" }
                                 screen = target.copy(
                                     title = "${target.detail?.title ?: target.title.substringBefore(" · Episode ")} · Episode ${formatPlayerEpisode(target.episode ?: 1.0)} · ${source.provider} ${source.quality ?: source.format.uppercase()}",
                                     url = source.url,
@@ -1073,8 +1087,14 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                             },
                             onSmartDelete = { oldEpisode -> deleteSmartDownload(target.detail, oldEpisode) },
                             onEpisodeChange = { episode ->
-                                if (target.detail != null) scope.launch { resolvePlayerEpisode(target, episode, target.audioTrack) }
-                                else screen = target.copy(episode = episode, episodeTitle = target.episodeTitles[episode])
+                                if (target.detail != null) {
+                                    val generation = playerResolveGeneration.incrementAndGet()
+                                    scope.launch {
+                                        resolvePlayerEpisode(target, episode, target.audioTrack, generation)
+                                    }
+                                } else {
+                                    screen = target.copy(episode = episode, episodeTitle = target.episodeTitles[episode])
+                                }
                             },
                             onPresence = { presence ->
                                 if (privatePlayback) {
@@ -1220,8 +1240,9 @@ private fun shortUpdateFailureMessage(failure: Exception): String = when (failur
 private fun Screen.animatedContentKey(): String = when (this) {
     is Screen.Detail -> "detail:$id"
     is Screen.Watch -> "watch:$navId"
-    // One playback session per title and episode. Source/audio/error updates keep the key.
-    is Screen.Player -> "player:${detail?.id ?: title}:${episode ?: 0.0}"
+    // One player composition per title. Episode, source, audio and error updates keep the key;
+// PlayerScreen disposes the old engine before creating the next one.
+    is Screen.Player -> "player:${detail?.id ?: title}"
     else -> this::class.simpleName ?: toString()
 }
 
