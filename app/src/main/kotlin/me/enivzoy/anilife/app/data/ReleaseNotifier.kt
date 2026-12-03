@@ -46,19 +46,13 @@ class ReleaseNotifier(
             val entry = byId[anime.id] ?: return@forEach
             val episode = entry.episode
 
-            if (store.hasAnnounced(anime.id, episode)) {
-                return@forEach
-            }
-
-            store.add(
-                kind = "airing",
-                title = anime.title,
-                body = "Episode $episode is out",
+            val posted = store.addAiringIfNew(
                 animeId = anime.id,
+                episode = episode,
+                title = anime.title,
                 image = anime.cover,
             )
-
-            added++
+            if (posted) added++
         }
 
         mutableLastCheck.value = System.currentTimeMillis()

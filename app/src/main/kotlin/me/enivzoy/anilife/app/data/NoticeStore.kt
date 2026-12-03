@@ -29,6 +29,7 @@ data class Notice(
 
 class NoticeStore(private val file: File = noticeFile()) {
     private val lock = Any()
+    private val announced = readAnnounced()
     private val mutableNotices = MutableStateFlow(readNotices())
     val notices: StateFlow<List<Notice>> = mutableNotices.asStateFlow()
 
@@ -40,6 +41,69 @@ class NoticeStore(private val file: File = noticeFile()) {
         image: String? = null,
         createdAt: Long = System.currentTimeMillis(),
     ): Notice = synchronized(lock) {
+        // Keep the legacy `add(kind = "airing", body = "Episode N is out")` contract working:
+        // episode markers are recorded even when the caller does not use addAiringIfNew.
+        if (kind == "airing" && animeId != null) {
+            AIRING_BODY.find(body.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { episode ->
+                recordAnnouncement(animeId, episode, createdAt)
+            }
+        }
+        addLocked(kind, title, body, animeId, image, createdAt)
+    }
+
+    /**
+     * Atomically records and posts an airing alert. The announcement ledger is independent of the
+     * capped notification log, so deduplication survives the log rolling over and two concurrent
+     * checks cannot both post the same episode.
+     */
+    fun addAiringIfNew(
+        animeId: Long,
+        episode: Int,
+        title: String,
+        image: String? = null,
+        createdAt: Long = System.currentTimeMillis(),
+    ): Boolean = synchronized(lock) {
+        if (hasAnnouncedLocked(animeId, episode)) return@synchronized false
+        recordAnnouncement(animeId, episode, createdAt)
+        addLocked(
+            kind = "airing",
+            title = title,
+            body = "Episode $episode is out",
+            animeId = animeId,
+            image = image,
+            createdAt = createdAt,
+        )
+        true
+    }
+
+    /**
+     * Whether an episode of a title has already been announced, so the same alert is never posted
+     * twice: the feed and the local alert can both see an episode air.
+     */
+    fun hasAnnounced(animeId: Long, episode: Int): Boolean = synchronized(lock) {
+        hasAnnouncedLocked(animeId, episode)
+    }
+
+    private fun hasAnnouncedLocked(animeId: Long, episode: Int): Boolean {
+        if (announced.containsKey(announcementKey(animeId, episode))) return true
+        // Migrate markers written by versions that only kept the notification body.
+        val marker = "Episode $episode is out"
+        return mutableNotices.value.any { it.animeId == animeId && it.body == marker }
+    }
+
+    private fun recordAnnouncement(animeId: Long, episode: Int, at: Long) {
+        announced[announcementKey(animeId, episode)] = at
+        pruneAnnouncements(at)
+    }
+
+    private fun addLocked(
+        kind: String,
+        title: String,
+        body: String?,
+        animeId: Long?,
+        image: String?,
+        createdAt: Long,
+    ): Notice {
         val notice = Notice(
             id = nextId(),
             kind = kind,
@@ -52,16 +116,7 @@ class NoticeStore(private val file: File = noticeFile()) {
         val updated = (listOf(notice) + mutableNotices.value).take(MAX_NOTICES)
         writeNotices(updated)
         mutableNotices.value = updated
-        notice
-    }
-
-    /**
-     * Whether an episode of a title has already been announced, so the same alert is never posted
-     * twice: the feed and the local alert can both see an episode air.
-     */
-    fun hasAnnounced(animeId: Long, episode: Int): Boolean = synchronized(lock) {
-        val marker = "Episode $episode is out"
-        mutableNotices.value.any { it.animeId == animeId && it.body == marker }
+        return notice
     }
 
     fun markAllRead() = synchronized(lock) {
@@ -79,26 +134,52 @@ class NoticeStore(private val file: File = noticeFile()) {
 
     private fun nextId(): Long = (mutableNotices.value.maxOfOrNull { it.id } ?: 0L) + 1L
 
-    private fun readNotices(): List<Notice> {
-        if (!file.isFile) return emptyList()
+    private fun readProperties(): Properties? {
+        if (!file.isFile) return null
         val properties = Properties()
-        file.inputStream().use(properties::load)
-        val count = properties.getProperty("count")?.toIntOrNull() ?: return emptyList()
+        return try {
+            file.inputStream().use(properties::load)
+            properties
+        } catch (failure: Exception) {
+            // A corrupt notification log must not prevent the app from starting.
+            null
+        }
+    }
+
+    private fun readNotices(): List<Notice> {
+        val properties = readProperties() ?: return emptyList()
+        val count = properties.getProperty("count")?.toIntOrNull()?.coerceIn(0, MAX_NOTICES) ?: return emptyList()
         return (0 until count).mapNotNull { index ->
-            val prefix = "notice.$index."
-            val id = properties.getProperty(prefix + "id")?.toLongOrNull() ?: return@mapNotNull null
-            val title = properties.getProperty(prefix + "title")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            Notice(
-                id = id,
-                kind = properties.getProperty(prefix + "kind") ?: "app",
-                title = title,
-                body = properties.getProperty(prefix + "body")?.takeIf(String::isNotBlank),
-                animeId = properties.getProperty(prefix + "animeId")?.toLongOrNull(),
-                image = properties.getProperty(prefix + "image")?.takeIf(String::isNotBlank),
-                createdAt = properties.getProperty(prefix + "createdAt")?.toLongOrNull() ?: 0L,
-                read = properties.getProperty(prefix + "read")?.toBooleanStrictOrNull() ?: false,
-            )
+            runCatching {
+                val prefix = "notice.$index."
+                val id = properties.getProperty(prefix + "id")?.toLongOrNull() ?: return@runCatching null
+                val title = properties.getProperty(prefix + "title")?.takeIf(String::isNotBlank)
+                    ?: return@runCatching null
+                Notice(
+                    id = id,
+                    kind = properties.getProperty(prefix + "kind") ?: "app",
+                    title = title,
+                    body = properties.getProperty(prefix + "body")?.takeIf(String::isNotBlank),
+                    animeId = properties.getProperty(prefix + "animeId")?.toLongOrNull(),
+                    image = properties.getProperty(prefix + "image")?.takeIf(String::isNotBlank),
+                    createdAt = properties.getProperty(prefix + "createdAt")?.toLongOrNull() ?: 0L,
+                    read = properties.getProperty(prefix + "read")?.toBooleanStrictOrNull() ?: false,
+                )
+            }.getOrNull()
         }.sortedByDescending { it.createdAt }
+    }
+
+    private fun readAnnounced(): MutableMap<String, Long> {
+        val properties = readProperties() ?: return mutableMapOf()
+        val count = properties.getProperty("announced.count")?.toIntOrNull()
+            ?.coerceIn(0, MAX_ANNOUNCEMENTS) ?: return mutableMapOf()
+        val result = linkedMapOf<String, Long>()
+        for (index in 0 until count) {
+            val key = properties.getProperty("announced.$index.key")?.takeIf(String::isNotBlank) ?: continue
+            val at = properties.getProperty("announced.$index.at")?.toLongOrNull() ?: 0L
+            result[key] = at
+        }
+        return result
     }
 
     private fun writeNotices(notices: List<Notice>) {
@@ -115,6 +196,11 @@ class NoticeStore(private val file: File = noticeFile()) {
             properties.setProperty(prefix + "createdAt", notice.createdAt.toString())
             properties.setProperty(prefix + "read", notice.read.toString())
         }
+        properties.setProperty("announced.count", announced.size.toString())
+        announced.entries.forEachIndexed { index, entry ->
+            properties.setProperty("announced.$index.key", entry.key)
+            properties.setProperty("announced.$index.at", entry.value.toString())
+        }
         val parent = file.parentFile ?: return
         Files.createDirectories(parent.toPath())
         val temporary = File(parent, "${file.name}.tmp")
@@ -129,8 +215,23 @@ class NoticeStore(private val file: File = noticeFile()) {
         }
     }
 
+    private fun pruneAnnouncements(now: Long) {
+        val cutoff = now - ANNOUNCEMENT_RETENTION_MS
+        announced.entries.removeAll { entry -> entry.value in 1 until cutoff }
+        if (announced.size <= MAX_ANNOUNCEMENTS) return
+        announced.entries
+            .sortedBy { it.value }
+            .take(announced.size - MAX_ANNOUNCEMENTS)
+            .forEach { (key, _) -> announced.remove(key) }
+    }
+
+    private fun announcementKey(animeId: Long, episode: Int): String = "$animeId:$episode"
+
     companion object {
         private const val MAX_NOTICES = 200
+        private const val MAX_ANNOUNCEMENTS = 5_000
+        private const val ANNOUNCEMENT_RETENTION_MS = 90L * 24L * 60L * 60L * 1_000L
+        private val AIRING_BODY = Regex("""Episode\s+(\d+)\s+is\s+out""", RegexOption.IGNORE_CASE)
 
         private fun noticeFile(): File {
             return File(portableUserDataDirectory(), "notices.properties")

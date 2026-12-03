@@ -2311,6 +2311,7 @@ private fun AppSettingsPage(
             title = "Fast 4K after smart downloads",
             description = "Off by default. Requires Smart downloads. Convert newly downloaded next episodes using Fast 4K, not AI. Uses extra GPU/CPU and disk space. Manual/existing downloads are unchanged; cancel existing conversions in Downloads.",
             checked = settings.expSmartDownloadsFast4K,
+            enabled = settings.expSmartDownloads,
         ) { enabled -> onSettingsChange { it.copy(expSmartDownloadsFast4K = enabled) } }
         if (settings.expSmartDownloads) {
             SettingsRow(
@@ -2337,10 +2338,11 @@ private fun ExperimentalRow(
     title: String,
     description: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     SettingsRow(title, description) {
-        SettingsSwitch(checked, onChange = onChange)
+        SettingsSwitch(checked, enabled = enabled, onChange = onChange)
     }
 }
 
@@ -2374,6 +2376,11 @@ private fun DiagnosticsSettings(
             SettingsNote(
                 "Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. " +
                     "Your saved preference is restored when the last experimental feature is disabled.",
+            )
+        }
+        if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
+            SettingsNote(
+                "Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.",
             )
         }
     }

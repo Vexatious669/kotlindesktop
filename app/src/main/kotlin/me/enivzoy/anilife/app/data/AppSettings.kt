@@ -1,11 +1,18 @@
 ﻿package me.enivzoy.anilife.app.data
 
 import androidx.compose.ui.input.key.Key
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.util.Properties
+import java.util.UUID
+
+private val settingsLogger = KotlinLogging.logger("AniLife.settings")
 
 const val DEFAULT_DISCORD_APPLICATION_ID = "1567301811604553728"
 val gpuAccelerationModes = setOf("auto", "off")
@@ -172,7 +179,7 @@ data class AppSettings(
             expInfiniteHome ||
             expServerSelectionAvailability ||
             expSmartDownloads ||
-            expSmartDownloadsFast4K
+            (expSmartDownloads && expSmartDownloadsFast4K)
 
     val experimentalFeatureNames: List<String>
         get() = buildList {
@@ -181,7 +188,7 @@ data class AppSettings(
             if (expInfiniteHome) add("infinite-home")
             if (expServerSelectionAvailability) add("server-selection")
             if (expSmartDownloads) add("smart-downloads")
-            if (expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
+            if (expSmartDownloads && expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
         }
 
     /**
@@ -202,7 +209,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
     val settings = mutableSettings.asStateFlow()
 
     fun update(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
-        val updated = transform(mutableSettings.value).validated()
+        val current = mutableSettings.value
+        val updated = transform(current).validated()
+        if (updated == current) return@synchronized
         writeSettings(updated)
         mutableSettings.value = updated
     }
@@ -210,7 +219,14 @@ class AppSettingsStore(private val file: File = settingsFile()) {
     private fun readSettings(): AppSettings {
         if (!file.isFile) return AppSettings()
         val properties = Properties()
-        file.inputStream().use(properties::load)
+        try {
+            file.inputStream().use(properties::load)
+        } catch (failure: Exception) {
+            settingsLogger.warn(failure) {
+                "Could not read settings; keeping the file for recovery and using defaults."
+            }
+            return AppSettings()
+        }
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
             serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
@@ -414,7 +430,28 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("autoDetectDirectories", settings.autoDetectDirectories.joinToString("\n"))
             setProperty("autoDetectSettleSeconds", settings.autoDetectSettleSeconds.toString())
         }
-        file.outputStream().use { properties.store(it, null) }
+        val target = file.absoluteFile
+        val parent = target.parentFile ?: throw IllegalStateException("Settings file has no parent: $target")
+        Files.createDirectories(parent.toPath())
+        val temporary = File(parent, "${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            temporary.outputStream().use { properties.store(it, null) }
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (failure: Exception) {
+            settingsLogger.warn(failure) { "Could not persist app settings." }
+            throw failure
+        } finally {
+            Files.deleteIfExists(temporary.toPath())
+        }
     }
 
     private fun AppSettings.validated(): AppSettings = copy(
@@ -424,7 +461,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         gpuAcceleration = gpuAcceleration.takeIf { it in gpuAccelerationModes } ?: "auto",
         contentScale = contentScale.takeIf { it in contentScales } ?: "fit",
         screenshotResolution = screenshotResolution.takeIf { it in screenshotResolutions } ?: "native",
-        skipButtonSeconds = skipButtonSeconds.coerceIn(10, 300),
+        skipButtonSeconds = skipButtonSeconds.coerceIn(10, 180),
+        aniListSubmitPercent = aniListSubmitPercent.coerceIn(10, 100),
         volume = volume.coerceIn(0, 100),
         subtitleScale = subtitleScale.takeIf(Float::isFinite)?.coerceIn(0.5f, 2f) ?: 1f,
         captionFont = captionFont.trim().take(128).ifBlank { "sans-serif" }
@@ -463,6 +501,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         keyBindings = keyBindings.withPlayerDefaults(),
         trackingProvider = trackingProvider.takeIf { it in setOf("AUTO", "ANI_LIST", "MY_ANIME_LIST") } ?: "AUTO",
         expSmartDownloadsStartAfter = expSmartDownloadsStartAfter.coerceIn(0, 3),
+        expSmartDownloadsFast4K = expSmartDownloadsFast4K && expSmartDownloads,
         autoDetectDirectories = autoDetectDirectories
             .map { it.trim() }
             .filter(String::isNotBlank)
