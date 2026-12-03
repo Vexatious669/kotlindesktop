@@ -23,6 +23,7 @@ data class PlayerAudioChoice(
     val embeddedTrackId: Int? = null,
     val source: AnimeVideoSource? = null,
     val selected: Boolean = false,
+    val label: String = AudioLanguages.displayName(language),
 ) {
     val embedded: Boolean get() = embeddedTrackId != null
 }
@@ -77,33 +78,80 @@ internal fun chooseAudioTrack(tracks: List<PlayerAudioTrack>, wanted: AudioLangu
 private fun exactLanguageMatch(actual: AudioLanguage, wanted: AudioLanguage): Boolean =
     actual.code != null && actual.code == wanted.code && actual.region == wanted.region
 
-// embedded wins because it switches without a reload; sources fill the languages it lacks
+// Embedded wins when it exposes the same known language because it switches without a reload.
+// Provider sources are still shown when the language is unknown, so an unlabelled dub cannot be
+// hidden behind an unlabelled embedded track.
 internal fun buildAudioChoices(
     tracks: List<PlayerAudioTrack>,
     sources: List<AnimeVideoSource>,
     currentSourceUrl: String?,
 ): List<PlayerAudioChoice> {
     val choices = mutableListOf<PlayerAudioChoice>()
-    val currentEmbedded = tracks.firstOrNull { it.selected }?.language
-    val currentSourceKnown = sources.firstOrNull { it.url == currentSourceUrl }
-        ?.audioLanguage?.known == true
-    // an unlabelled default track and its source describe the same audio; mark only the named one
-    val foldUnknownIntoSource = currentSourceKnown && currentEmbedded?.known == false
+    val selectedEmbedded = tracks.firstOrNull { it.selected }
+    val currentSource = sources.firstOrNull { it.url == currentSourceUrl }
+    val currentSourceIsDub = currentSource?.audio.equals("Dub", true)
+    val foldUnknownIntoDubSource = currentSourceIsDub &&
+        currentSource?.audioLanguage?.known == false &&
+        selectedEmbedded?.language?.known == false
+    val embeddedLanguages = tracks.map { it.language.key }.toSet()
+    val embeddedHasJapanese = tracks.any { it.language.code == "ja" }
+
     tracks.forEach { track ->
         choices += PlayerAudioChoice(
             language = track.language,
             embeddedTrackId = track.id,
-            selected = track.selected && !(foldUnknownIntoSource && !track.language.known),
+            selected = track.selected && !(foldUnknownIntoDubSource && !track.language.known),
+            label = if (track.language.known) {
+                AudioLanguages.displayName(track.language)
+            } else {
+                track.label
+            },
         )
     }
-    val embeddedLanguages = tracks.map { it.language.key }.toSet()
-    sources.groupBy { it.audioLanguage.key }.forEach { (key, group) ->
-        if (key in embeddedLanguages) return@forEach
+
+    sources.groupBy { it.audio.lowercase() to it.audioLanguage.key }.forEach { (identity, group) ->
+        val (role, languageKey) = identity
+        val isDub = role == "dub"
+        val language = group.first().audioLanguage
+        val coveredByEmbedded = languageKey in embeddedLanguages
+        if (!isDub) {
+            // The original stream is already represented by an embedded Japanese track, or by an
+            // unknown embedded track when nothing named Japanese is exposed. Keep one source row
+            // only when the player has not exposed the original track yet.
+            if (language.known && coveredByEmbedded) return@forEach
+            if (!language.known && (embeddedHasJapanese || "unknown" in embeddedLanguages)) return@forEach
+        } else if (language.known && coveredByEmbedded) {
+            return@forEach
+        }
         val picked = group.firstOrNull { it.url == currentSourceUrl } ?: group.first()
-        val selected = picked.url == currentSourceUrl &&
-            (currentEmbedded == null || !currentEmbedded.known || audioLanguageMatches(currentEmbedded, picked.audioLanguage))
-        choices += PlayerAudioChoice(language = picked.audioLanguage, source = picked, selected = selected)
+        val currentEmbedded = selectedEmbedded?.language
+        val sourceIsCurrent = picked.url == currentSourceUrl
+        val selected = sourceIsCurrent && when {
+            currentEmbedded == null -> true
+            currentEmbedded.known -> audioLanguageMatches(currentEmbedded, picked.audioLanguage) ||
+                (!picked.audioLanguage.known && isDub && currentEmbedded.code != "ja")
+            else -> isDub && !picked.audioLanguage.known
+        }
+        // Once a dubbed stream exposes the matching non-Japanese embedded track, that row is the
+        // actionable one; do not duplicate it with the provider stream row. An unknown-language
+        // dub row folds into any selected non-Japanese track.
+        if (sourceIsCurrent && isDub && currentEmbedded?.known == true && currentEmbedded.code != "ja" &&
+            (!picked.audioLanguage.known || audioLanguageMatches(currentEmbedded, picked.audioLanguage))
+        ) {
+            return@forEach
+        }
+        choices += PlayerAudioChoice(
+            language = language,
+            source = picked,
+            selected = selected,
+            label = when {
+                language.known -> AudioLanguages.displayName(language)
+                isDub -> "Dubbed"
+                else -> "Original"
+            },
+        )
     }
+
     return choices.sortedWith(
         compareByDescending<PlayerAudioChoice> { it.selected }
             .thenByDescending { it.embedded }
@@ -117,6 +165,7 @@ internal data class PlaybackRestore(
     val paused: Boolean,
     val subtitlePreference: String?,
     val audioLanguage: AudioLanguage?,
+    val audioIsDub: Boolean = false,
 )
 
 internal fun restorePosition(position: Double, duration: Double): Double =

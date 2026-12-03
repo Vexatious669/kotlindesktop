@@ -39,6 +39,19 @@ class SourceMergeTest {
     }
 
     @Test
+    fun keepsDubAndSubVariantsOfTheSameUrlApart() {
+        val merged = mergeVideoSources(
+            listOf(
+                source("https://cdn.example/a.m3u8", audio = "Sub", language = "ja"),
+                source("https://cdn.example/a.m3u8", audio = "Dub", language = ""),
+            ),
+        )
+
+        assertEquals(2, merged.size)
+        assertEquals(setOf("Sub", "Dub"), merged.map { it.audio }.toSet())
+    }
+
+    @Test
     fun aDuplicateThatNamesItsLanguageWins() {
         val merged = mergeVideoSources(
             listOf(

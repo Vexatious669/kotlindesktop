@@ -92,10 +92,13 @@ object AudioLanguages {
             ?: parse(title)
             ?: AudioLanguage(label = title?.takeIf(String::isNotBlank))
 
-    fun forSource(provider: String, server: String, language: String, audio: String): AudioLanguage {
+    fun forSource(language: String, audio: String): AudioLanguage {
         parse(language)?.let { return it }
-        parse("$provider $server")?.let { return it }
-        return if (audio.equals("dub", true)) AudioLanguage() else AudioLanguage(code = "ja")
+        return if (audio.equals("dub", true)) {
+            AudioLanguage(label = "Dubbed")
+        } else {
+            AudioLanguage(label = "Original")
+        }
     }
 
     fun shortName(language: AudioLanguage): String =

@@ -85,21 +85,21 @@ class AudioLanguageTest {
     }
 
     @Test
-    fun subStreamsAreJapaneseAndUnlabelledDubsStayUnknown() {
-        assertEquals(AudioLanguage("ja"), source(audio = "Sub").audioLanguage)
-        assertEquals(AudioLanguage(), source(audio = "Dub").audioLanguage)
-        assertEquals("Japanese", source(audio = "Sub").resolvedLanguage)
-        assertEquals("Unknown", source(audio = "Dub").resolvedLanguage)
+    fun unlabelledSourcesKeepOnlyTheirRole() {
+        assertEquals(AudioLanguage(label = "Original"), source(audio = "Sub").audioLanguage)
+        assertEquals(AudioLanguage(label = "Dubbed"), source(audio = "Dub").audioLanguage)
+        assertEquals("Original", source(audio = "Sub").resolvedLanguage)
+        assertEquals("Dubbed", source(audio = "Dub").resolvedLanguage)
     }
 
     @Test
-    fun detectsLanguageFromProviderMetadataForTheEpisode() {
+    fun doesNotInferLanguageFromProviderNames() {
         assertEquals(
-            AudioLanguage("es", "419"),
+            AudioLanguage(label = "Dubbed"),
             source(audio = "Dub", server = "Servidor Latino").audioLanguage,
         )
         assertEquals(
-            AudioLanguage("pt", "BR"),
+            AudioLanguage(label = "Dubbed"),
             source(audio = "Dub", provider = "Anime Brasil").audioLanguage,
         )
         assertEquals(

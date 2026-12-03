@@ -59,10 +59,10 @@ class ProviderServerParserTest {
         val dub = ProviderServerParser.parse(server(language = null, dub = true), "Provider", requestedDub = true)
         val sub = ProviderServerParser.parse(server(language = null, dub = false), "Provider", requestedDub = false)
 
-        assertEquals(AudioLanguage(), dub.single().audioLanguage)
-        assertEquals("Unknown", dub.single().resolvedLanguage)
-        assertEquals(AudioLanguage("ja"), sub.single().audioLanguage)
-        assertEquals("Japanese", sub.single().resolvedLanguage)
+        assertEquals(AudioLanguage(label = "Dubbed"), dub.single().audioLanguage)
+        assertEquals("Dubbed", dub.single().resolvedLanguage)
+        assertEquals(AudioLanguage(label = "Original"), sub.single().audioLanguage)
+        assertEquals("Original", sub.single().resolvedLanguage)
     }
 
     @Test

@@ -943,6 +943,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         repository = repository,
                         providers = animeVideoProviders,
                         initialEpisode = target.initialEpisode,
+                        initialDub = settings.audio.equals("dub", ignoreCase = true),
                         serverSelectionEnabled = target.serverSelectionEnabled,
                         serverPriority = if (isSillyMode) settings.caveServerPriority else settings.serverPriority,
                         caveMode = isSillyMode,
@@ -985,7 +986,6 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                                 return@LaunchedEffect
                             }
                             val fetchDub = !currentAudio.equals("Dub", true)
-                            mergedAudioKeys.value = mergedAudioKeys.value + key
                             screen = current.copy(audioResolving = true, audioError = null)
                             var failure = false
                             val others = try {
@@ -1007,6 +1007,9 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             }
                             val now = screen as? Screen.Player ?: return@LaunchedEffect
                             if (now.detail?.id != anime.id || now.episode != episodeNumber) return@LaunchedEffect
+                            if (others.isNotEmpty()) {
+                                mergedAudioKeys.value = mergedAudioKeys.value + key
+                            }
                             screen = now.copy(
                                 alternatives = me.enivzoy.anilife.app.data.prioritizeServers(mergeVideoSources(now.alternatives + others), if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority),
                                 audioResolving = false,
