@@ -97,6 +97,22 @@ class ProviderServerParserTest {
     }
 
     @Test
+    fun titlePagesAreNotEmittedAsStreams() {
+        val sources = ProviderServerParser.parse(
+            server(
+                streams = listOf(
+                    mapOf("url" to "https://gotaku.to/title/f6i767", "quality" to "1080p"),
+                    mapOf("url" to "https://cdn.example/real/master.m3u8"),
+                ),
+            ),
+            "Gotaku",
+            requestedDub = false,
+        )
+        assertEquals(1, sources.size)
+        assertEquals("https://cdn.example/real/master.m3u8", sources.single().url)
+    }
+
+    @Test
     fun copiesHeadersAndKeepsDistinctStreams() {
         val sources = ProviderServerParser.parse(
             value = server(

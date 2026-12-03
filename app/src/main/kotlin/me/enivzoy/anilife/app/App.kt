@@ -636,7 +636,8 @@ fun AniLifeApp(
         me.enivzoy.anilife.app.data.ServerLog.info("Playback selected episode=$episode ${me.enivzoy.anilife.app.data.ServerLog.label(selected)}")
         logger.info {
             "stream resolved episode=$episode audio=$audio servers=${resolved.size} elapsedMs=$elapsedMs " +
-                "fallback=$fallback selected=${selected.provider}/${selected.server}"
+                "fallback=$fallback selected=${selected.provider}/${selected.server} " +
+                "headers=${selected.headers.keys.sorted().joinToString(",")}"
         }
         if (fallback) logger.warn { "fallback server used for episode=$episode selected=${selected.provider}/${selected.server}" }
         val now = screen as? Screen.Player ?: return
@@ -1165,7 +1166,11 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                         source.audioLanguage.code ?: source.language,
                                     )
                                 }
-                                logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality} url=${redactForLog(source.url)}" }
+                                logger.info {
+                                    "server selected provider=${source.provider} server=${source.server} " +
+                                        "quality=${source.quality} url=${redactForLog(source.url)} " +
+                                        "headers=${source.headers.keys.sorted().joinToString(",")}"
+                                }
                                 screen = target.copy(
                                     title = "${target.detail?.title ?: target.title.substringBefore(" · Episode ")} · Episode ${formatPlayerEpisode(target.episode ?: 1.0)} · ${source.provider} ${source.quality ?: source.format.uppercase()}",
                                     url = source.url,

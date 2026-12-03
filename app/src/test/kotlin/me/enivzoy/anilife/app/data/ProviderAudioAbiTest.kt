@@ -22,6 +22,21 @@ class ProviderAudioAbiTest {
     )
 
     @Test
+    fun pageUrlsAreRejectedAndPlayableFallbacksAreSelected() {
+        val page = source("Gotaku", "en", "Dub").copy(url = "https://gotaku.to/title/f6i767")
+        val hls = source("unique", "ja", "Dub").copy(
+            url = "https://get3.mediacache.cc/episode/a/b/c/master.m3u8",
+        )
+        val heaven = source("heaven", "ja", "Sub").copy(url = "https://cdn.example/heaven.m3u8")
+
+        assertFalse(isLikelyPlayableStream(page))
+        assertTrue(isLikelyPlayableStream(hls))
+        assertEquals(hls, nextPlayableSource(listOf(page, hls, heaven), page.url, setOf(page.url)))
+        assertEquals(heaven, nextPlayableSource(listOf(page, hls, heaven), hls.url, setOf(page.url, hls.url)))
+        assertEquals(null, nextPlayableSource(listOf(page), page.url, setOf(page.url)))
+    }
+
+    @Test
     fun languagePrioritizationMatchesPrimarySubtagThenFallbackThenOriginal() {
         val sources = listOf(
             source("english", "en", "Sub"),

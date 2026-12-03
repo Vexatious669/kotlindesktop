@@ -25,6 +25,7 @@ internal object ProviderServerParser {
         return streams.mapNotNull { item ->
             val stream = item as? Map<*, *> ?: return@mapNotNull null
             val url = stream["url"] as? String ?: return@mapNotNull null
+            if (!isPlayableStreamUrl(url)) return@mapNotNull null
             val format = stream["format"] as? String ?: inferFormat(url)
             val language = normalizedLanguage(languageField(stream["language"]) ?: serverLanguage)
             val adult = (stream["adult"] as? Boolean)

@@ -78,6 +78,32 @@ internal fun mergeVideoSources(sources: List<AnimeVideoSource>): List<AnimeVideo
         }
         .sortedByDescending { resolutionOf(it.quality) }
 
+private val streamMediaPath = Regex("\\.(?:m3u8|mpd|mp4|mkv|webm|ts|m4v|mov|avi)$", RegexOption.IGNORE_CASE)
+private val streamPagePath = Regex("^/(?:title|watch|anime|series|show|movie)/[^/]+/?$", RegexOption.IGNORE_CASE)
+
+internal fun isPlayableStreamUrl(url: String): Boolean {
+    val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return false
+    if (!uri.scheme.equals("http", true) && !uri.scheme.equals("https", true)) return false
+    if (uri.host.isNullOrBlank()) return false
+    val path = uri.path.orEmpty()
+    if (streamMediaPath.containsMatchIn(path)) return true
+    if (streamPagePath.matches(path)) return false
+    return true
+}
+
+internal fun isLikelyPlayableStream(source: AnimeVideoSource): Boolean =
+    isPlayableStreamUrl(source.url)
+
+internal fun nextPlayableSource(
+    sources: List<AnimeVideoSource>,
+    failedUrl: String,
+    failedUrls: Set<String>,
+): AnimeVideoSource? = sources.firstOrNull { source ->
+    source.url != failedUrl &&
+        source.url !in failedUrls &&
+        isLikelyPlayableStream(source)
+}
+
 private fun resolutionOf(quality: String?): Int =
     Regex("(\\d{3,4})\\s*p", RegexOption.IGNORE_CASE).find(quality.orEmpty())
         ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
@@ -304,6 +330,7 @@ class AnimeVideoProviders(
                 emptyList()
             }
             val combined = mergeVideoSources(prioritizeAudioLanguage(selected, language, fallbackLanguage))
+                .filter(::isLikelyPlayableStream)
             onSourcesDiscovered(combined)
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
             logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
