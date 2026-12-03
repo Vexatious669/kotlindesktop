@@ -464,12 +464,14 @@ fun AniLifeApp(
 
     fun navigateTo(next: Screen) {
         if (next == screen) return
-        backStack.add(screen)
+        if (shouldPushBackStack(screen, next)) {
+            backStack.add(screen)
+        }
         screen = next
     }
 
     fun goBack() {
-        screen = backStack.removeLastOrNull() ?: Screen.Home
+        screen = popBackStackScreen(backStack) ?: Screen.Home
     }
 
     fun pickRandom() {

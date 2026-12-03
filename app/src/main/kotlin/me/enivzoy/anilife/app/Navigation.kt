@@ -2,6 +2,17 @@
 
 import me.enivzoy.anilife.app.data.AnimeVideoSource
  
+internal fun shouldPushBackStack(current: Screen, next: Screen): Boolean =
+    !(current is Screen.Watch && next is Screen.Player)
+
+internal fun popBackStackScreen(stack: MutableList<Screen>): Screen? {
+    while (stack.isNotEmpty()) {
+        val previous = stack.removeLast()
+        if (previous !is Screen.Watch) return previous
+    }
+    return null
+}
+
 sealed interface Screen {
     data object Home : Screen
     data object Browse : Screen
