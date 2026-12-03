@@ -29,10 +29,13 @@ class ContinueStore(private val file: File = continueFile()) {
     fun upsertFromAniList(anime: AnimeCard, progress: Int) {
         if (progress < 0) return
         val nextEpisode = (progress + 1).toDouble()
-        // Don't overwrite a more recent local row for the same anime.
-        val existing = mutableEntries.value.firstOrNull { it.anime.id == anime.id }
-        if (existing != null && existing.updatedAt > System.currentTimeMillis() - 60_000L) return
-        upsert(anime, nextEpisode, 0.0, 1.0)
+        synchronized(lock) {
+            // AniList progress commonly lags local playback (it is submitted at 80% by default).
+            // Seeding over an existing row would reset the user's position and duration.
+            val existing = mutableEntries.value.firstOrNull { it.anime.id == anime.id }
+            if (existing != null && existing.progress.episode >= nextEpisode) return
+            upsert(anime, nextEpisode, 0.0, 1.0)
+        }
     }
     private val lock = Any()
     private val mutableEntries = MutableStateFlow(readEntries())

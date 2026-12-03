@@ -71,4 +71,23 @@ class ContinueStoreTest {
             root.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun aniListSeedingDoesNotResetAnExistingLocalPosition() {
+        val root = Files.createTempDirectory("AniLife-continue-seed")
+        try {
+            val store = ContinueStore(root.resolve("continue.properties").toFile())
+            store.upsert(anime(), episode = 5.0, position = 600.0, duration = 1440.0)
+
+            // AniList reports episode 3 watched, so the local episode 5 row is ahead of it.
+            store.upsertFromAniList(anime(), progress = 3)
+
+            val entry = store.entries.value.single()
+            assertEquals(5.0, entry.progress.episode)
+            assertEquals(600.0, entry.progress.position)
+            assertEquals(1440.0, entry.progress.duration)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
 }
