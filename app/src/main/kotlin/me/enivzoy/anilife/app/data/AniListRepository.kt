@@ -7,13 +7,10 @@ import me.enivzoy.anilife.core.model.SearchPage
 import me.enivzoy.anilife.core.net.AniListClient
 import me.enivzoy.anilife.core.net.AniListException
 import me.enivzoy.anilife.core.net.MAX_LOOKUP_BATCH
-import me.enivzoy.anilife.app.media.MediaIndexHiddenException
-import me.enivzoy.anilife.app.media.MediaIndexRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -29,7 +26,6 @@ class AniListRepository(
     titleLanguage: String = "english",
     private val videoProviders: AnimeVideoProviders = AnimeVideoProviders(),
     val library: LocalLibraryStore = LocalLibraryStore(),
-    private val mediaIndex: MediaIndexRepository? = null,
 ) {
     private val homeMutex = Mutex()
     private val homeSnapshot = HomeSnapshotStore()
@@ -87,107 +83,25 @@ class AniListRepository(
         return homeMutex.withLock {
             if (!force) homeCache?.let { return@withLock it }
             val (adult, generation) = synchronized(homeModeLock) { onlyAdult to homeModeGeneration }
-            val result = mediaIndex?.let { index ->
-                try {
-                    if (force) index.refresh(force = true)
-                    index.home(adult, client.strictFilter, titleLanguage).takeIf { it.hasRows() }
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    System.err.println("Media Index home unavailable; using AniList: ${failure.message}")
-                    null
-                }
-            } ?: client.home(showAdult = adult)
-            result.also { home ->
+            client.home(showAdult = adult).also { result ->
                 synchronized(homeModeLock) {
-                    if (homeModeGeneration == generation) homeCache = home
+                    if (homeModeGeneration == generation) homeCache = result
                 }
-                if (!adult) withContext(Dispatchers.IO) { homeSnapshot.write(home) }
+                if (!adult) withContext(Dispatchers.IO) { homeSnapshot.write(result) }
             }
         }
     }
 
-    suspend fun search(query: String, genre: String? = null, page: Int = 1): SearchPage {
-        val indexed = mediaIndex?.let { index ->
-            try {
-                index.search(
-                    query = query,
-                    genre = genre,
-                    page = page,
-                    showAdult = onlyAdult,
-                    strict = client.strictFilter,
-                    titleLanguage = titleLanguage,
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                System.err.println("Media Index search unavailable; using AniList: ${failure.message}")
-                null
-            }
-        }
-        if (indexed != null && (indexed.results.isNotEmpty() || !onlyAdult)) return indexed
-        return client.search(query = query, genre = genre, page = page, showAdult = onlyAdult)
-    }
+    suspend fun search(query: String, genre: String? = null, page: Int = 1): SearchPage =
+        client.search(query = query, genre = genre, page = page, showAdult = onlyAdult)
 
     internal suspend fun searchNormal(query: String): SearchPage = client.search(query = query, showAdult = false)
 
-    suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null): me.enivzoy.anilife.core.model.HomeRowPage {
-        val indexed = mediaIndex?.let { index ->
-            try {
-                index.homeCategory(
-                    category = category,
-                    page = page,
-                    airedBefore = airedBefore,
-                    showAdult = onlyAdult,
-                    strict = client.strictFilter,
-                    titleLanguage = titleLanguage,
-                    seedId = seedId,
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                System.err.println("Media Index category unavailable; using AniList: ${failure.message}")
-                null
-            }
-        }
-        if (indexed != null && (indexed.cards.isNotEmpty() || !onlyAdult)) return indexed
-        return client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
-    }
+    suspend fun homeCategory(category: me.enivzoy.anilife.core.model.HomeCategory, page: Int, airedBefore: Long, seedId: Long? = null) =
+        client.homeCategory(category, page, airedBefore, showAdult = onlyAdult, seedId = seedId)
 
     suspend fun detail(id: Long): AnimeDetail {
-        val indexed = mediaIndex?.let { index ->
-            try {
-                index.detail(
-                    anilistId = id,
-                    showAdult = onlyAdult,
-                    strict = client.strictFilter,
-                    titleLanguage = titleLanguage,
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (hidden: MediaIndexHiddenException) {
-                throw AniListException(hidden.message ?: "This title is hidden.")
-            } catch (failure: Exception) {
-                System.err.println("Media Index detail unavailable; using AniList: ${failure.message}")
-                null
-            }
-        }
-        val detail = if (indexed != null) {
-            // Media Index has no characters or live airing data. Enrich from AniList when it is
-            // reachable, but keep the verified static record as the source of the rest.
-            val live = withTimeoutOrNull(6_000) {
-                try {
-                    client.detail(id)
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            mergeIndexDetail(indexed, live)
-        } else {
-            client.detail(id)
-        }
+        val detail = client.detail(id)
         val hideEcchi = client.strictFilter
         val blocked = detail.genres.any { it.equals("Ecchi", ignoreCase = true) }
         if (!onlyAdult && detail.isAdult) {
@@ -204,121 +118,15 @@ class AniListRepository(
         )
     }
 
-    suspend fun schedule(): List<me.enivzoy.anilife.core.model.AiringEntry> {
-        val now = System.currentTimeMillis() / 1000
-        return try {
-            client.schedule(days = 7, since = now - 2 * 86_400L)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            val fallback = mediaIndex?.let { index ->
-                try {
-                    index.schedule(
-                        from = now - 2 * 86_400L,
-                        until = now + 7 * 86_400L,
-                        showAdult = onlyAdult,
-                        strict = client.strictFilter,
-                        titleLanguage = titleLanguage,
-                    )
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (indexFailure: Exception) {
-                    System.err.println("Media Index schedule unavailable: ${indexFailure.message}")
-                    emptyList()
-                }
-            }.orEmpty()
-            if (fallback.isNotEmpty()) fallback else throw failure
-        }
-    }
-
-    private fun mergeIndexDetail(index: AnimeDetail, live: AnimeDetail?): AnimeDetail {
-        if (live == null) return index
-        return index.copy(
-            malId = index.malId ?: live.malId,
-            synonyms = index.synonyms.ifEmpty { live.synonyms },
-            description = index.description ?: live.description,
-            duration = index.duration ?: live.duration,
-            source = index.source ?: live.source,
-            studios = index.studios.ifEmpty { live.studios },
-            startDate = index.startDate ?: live.startDate,
-            endDate = index.endDate ?: live.endDate,
-            trailer = index.trailer ?: live.trailer,
-            relations = index.relations.ifEmpty { live.relations },
-            recommendations = index.recommendations.ifEmpty { live.recommendations },
-            characters = live.characters,
-            tags = index.tags.ifEmpty { live.tags },
-            logo = index.logo ?: live.logo,
-            cover = index.cover ?: live.cover,
-            color = index.color ?: live.color,
-            banner = index.banner ?: live.banner,
-            format = index.format ?: live.format,
-            status = index.status ?: live.status,
-            episodes = index.episodes ?: live.episodes,
-            score = index.score ?: live.score,
-            year = index.year ?: live.year,
-            season = index.season ?: live.season,
-            genres = index.genres.ifEmpty { live.genres },
-            nextAiring = live.nextAiring ?: index.nextAiring,
-            isAdult = index.isAdult || live.isAdult,
-        )
-    }
-
-    private fun Home.hasRows(): Boolean =
-        trending.isNotEmpty() || seasonal.isNotEmpty() || popular.isNotEmpty() ||
-            topRated.isNotEmpty() || upcoming.isNotEmpty() || newest.isNotEmpty() || movies.isNotEmpty()
+    suspend fun schedule(): List<me.enivzoy.anilife.core.model.AiringEntry> =
+        client.schedule(days = 7, since = System.currentTimeMillis() / 1000 - 2 * 86_400L)
 
     suspend fun schedule(from: Long, until: Long): List<me.enivzoy.anilife.core.model.AiringEntry> =
-        try {
-            client.scheduleRange(from, until, showAdult = onlyAdult)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            val fallback = mediaIndex?.let { index ->
-                try {
-                    index.schedule(
-                        from = from,
-                        until = until,
-                        showAdult = onlyAdult,
-                        strict = client.strictFilter,
-                        titleLanguage = titleLanguage,
-                    )
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (indexFailure: Exception) {
-                    System.err.println("Media Index schedule unavailable: ${indexFailure.message}")
-                    emptyList()
-                }
-            }.orEmpty()
-            if (fallback.isNotEmpty()) fallback else throw failure
-        }
+        client.scheduleRange(from, until, showAdult = onlyAdult)
 
     /** What has aired in the last [hours], used to announce new episodes of library titles. */
-    suspend fun recentlyAired(hours: Int): List<me.enivzoy.anilife.core.model.AiringEntry> {
-        val now = System.currentTimeMillis() / 1000
-        return try {
-            client.schedule(days = 1, since = now - hours * 3600L)
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            val fallback = mediaIndex?.let { index ->
-                try {
-                    index.schedule(
-                        from = now - hours * 3600L,
-                        until = now,
-                        showAdult = onlyAdult,
-                        strict = client.strictFilter,
-                        titleLanguage = titleLanguage,
-                    )
-                } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                    throw cancelled
-                } catch (indexFailure: Exception) {
-                    System.err.println("Media Index recent schedule unavailable: ${indexFailure.message}")
-                    emptyList()
-                }
-            }.orEmpty()
-            if (fallback.isNotEmpty()) fallback else throw failure
-        }
-    }
+    suspend fun recentlyAired(hours: Int): List<me.enivzoy.anilife.core.model.AiringEntry> =
+        client.schedule(days = 1, since = System.currentTimeMillis() / 1000 - hours * 3600L)
 
     suspend fun random(): AnimeCard? = client.random(showAdult = onlyAdult)
 
@@ -345,24 +153,12 @@ class AniListRepository(
         val wholeNumbers = episodes.filter { it > 0 && it % 1.0 == 0.0 }.map(Double::toInt)
         if (wholeNumbers.isEmpty()) return emptyMap()
         val titles = mutableMapOf<Int, String>()
-        mediaIndex?.let { index ->
-            try {
-                titles += index.episodeTitles(anime.id).filterKeys { it in wholeNumbers }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                System.err.println("Media Index episode-title lookup failed; trying AniList: ${failure.message}")
-            }
-        }
-        val missingFromIndex = wholeNumbers.filterNot(titles::containsKey)
-        if (missingFromIndex.isNotEmpty()) {
-            try {
-                titles += client.episodeTitles(anime.id).filterKeys { it in missingFromIndex }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                System.err.println("AniList episode-title lookup failed; trying MyAnimeList: ${failure.message}")
-            }
+        try {
+            titles += client.episodeTitles(anime.id).filterKeys { it in wholeNumbers }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            System.err.println("AniList episode-title lookup failed; trying MyAnimeList: ${failure.message}")
         }
         val malId = anime.malId
         val missing = wholeNumbers.filterNot(titles::containsKey)
@@ -404,27 +200,9 @@ class AniListRepository(
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                val indexed = mediaIndex?.let { index ->
-                    try {
-                        if (byMalId) {
-                            index.cardsByMalIdsUnfiltered(batch, titleLanguage)
-                        } else {
-                            index.cardsByIdsUnfiltered(batch, titleLanguage)
-                        }
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (indexFailure: Exception) {
-                        System.err.println("Media Index bulk lookup failed: ${indexFailure.message}")
-                        null
-                    }
-                }
-                if (!indexed.isNullOrEmpty() && (!failFast || indexed.size >= batch.size)) {
-                    found += indexed
-                } else {
-                    if (failFast) throw failure
-                    System.err.println("Bulk title lookup failed for ${batch.size} titles: ${failure.message}")
-                    failed++
-                }
+                if (failFast) throw failure
+                System.err.println("Bulk title lookup failed for ${batch.size} titles: ${failure.message}")
+                failed++
             }
         }
         onProgress(batches.size, batches.size)
