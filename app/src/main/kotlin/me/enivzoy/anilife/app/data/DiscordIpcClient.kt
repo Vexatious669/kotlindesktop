@@ -37,6 +37,7 @@ private const val OP_PING = 3
 private const val OP_PONG = 4
 private const val MAX_FRAME = 1 shl 20
 private const val REQUEST_TIMEOUT_SECONDS = 10L
+private const val HANDSHAKE_TIMEOUT_MS = 10_000L
 private const val CLOSE_GRACE_MS = 1_500L
 private const val MIN_RECONNECT_MS = 2_000L
 private const val MAX_RECONNECT_MS = 30_000L
@@ -102,6 +103,9 @@ class DiscordIpcClient(
                 writeFrame(active, OP_HANDSHAKE, Json.write(handshake))
                 DiscordPresenceLog.d("handshake sent")
 
+                // A stale pipe or a Discord build that accepts the connection but never replies
+                // must not block the only connection thread forever.
+                waitUntilReadable(availability, "handshake", HANDSHAKE_TIMEOUT_MS)
                 val (_, readyPayload) = readFrame(active)
                 val user = parseReadyUser(readyPayload)
                 state = ConnectionState.READY
@@ -118,18 +122,8 @@ class DiscordIpcClient(
                     flushOutgoing(active)
                     if (closed.get() && outgoing.isEmpty() && pending.isEmpty()) break
                     if (closed.get() && System.currentTimeMillis() >= closeDeadline) break
-                    val readable = try {
-                        availability.available() > 0
-                    } catch (failure: IOException) {
-                        throw failure
-                    }
-                    if (!readable) {
-                        try {
-                            Thread.sleep(10)
-                        } catch (interrupt: InterruptedException) {
-                            Thread.currentThread().interrupt()
-                            break
-                        }
+                    if (!isReadable(availability)) {
+                        Thread.sleep(10)
                         continue
                     }
                     val (opcode, payload) = readFrame(active)
@@ -250,6 +244,31 @@ class DiscordIpcClient(
     }
 
     @Suppress("UNCHECKED_CAST")
+    private fun isReadable(stream: InputStream): Boolean =
+        try {
+            stream.available() > 0
+        } catch (failure: IOException) {
+            throw failure
+        }
+
+    /**
+     * Waits for the first byte of a frame without a blocking pipe read. The connection thread is
+     * the only reader on this handle, so polling `available()` keeps the timeout local.
+     */
+    private fun waitUntilReadable(stream: InputStream, label: String, timeoutMs: Long) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (isReadable(stream)) return
+            try {
+                Thread.sleep(10)
+            } catch (interrupt: InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw IOException("Interrupted while waiting for the Discord $label", interrupt)
+            }
+        }
+        throw IOException("Discord did not reply to the $label within ${timeoutMs}ms")
+    }
+
     private fun parseReadyUser(payload: String): IpcUser {
         val message = Json.parse(payload).orElse(null) as? Map<String, Any?> ?: return IpcUser(null, null, null, null)
         val data = message["data"] as? Map<String, Any?> ?: return IpcUser(null, null, null, null)

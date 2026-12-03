@@ -181,6 +181,9 @@ class Updater(
         logger.info { "download start version=${update.version} url=${redactForLog(update.url)}" }
         val uri = httpUri(update.url)
             ?: throw UpdateException("invalid download URL for version ${update.version}")
+        if (!isSecureDownloadUrl(update.url)) {
+            throw UpdateException("refusing a non-HTTPS update URL for version ${update.version}")
+        }
         logger.info { "download expected size=${update.sizeBytes}" }
         val parent = destination.toAbsolutePath().parent
         val temporary = try {
@@ -202,11 +205,12 @@ class Updater(
                 logger.error { "size verification failed expected=$total actual=$copied" }
                 throw SizeMismatchException(total, copied)
             }
-            val actual = sha256(temporary)
-            logger.info { "sha256 expected=${update.sha256.ifBlank { "n/a" }} actual=$actual" }
             if (update.sha256.isBlank()) {
-                logger.warn { "sha256 missing for version ${update.version}; verification skipped (actual=$actual)" }
-            } else if (!actual.equals(update.sha256, ignoreCase = true)) {
+                throw UpdateException("refusing to install version ${update.version} without a sha256 digest")
+            }
+            val actual = sha256(temporary)
+            logger.info { "sha256 expected=${update.sha256} actual=$actual" }
+            if (!actual.equals(update.sha256, ignoreCase = true)) {
                 logger.error { "sha256 mismatch expected=${update.sha256} actual=$actual" }
                 throw ChecksumException(update.sha256, actual)
             }
@@ -966,11 +970,28 @@ private fun isoInstant(epochSeconds: Long): String =
  */
 private fun isDownloadableUrl(value: String): Boolean {
     val uri = httpUri(value) ?: return false
+    if (!isSecureDownloadUrl(value)) return false
     if (uri.host.equals("api.github.com", ignoreCase = true)) {
         val path = uri.path.orEmpty().trimEnd('/')
         if (GITHUB_RELEASE_API_PATH.matches(path)) return false
     }
     return true
+}
+
+/**
+ * Release artifacts must travel over HTTPS. Plain HTTP is tolerated only for loopback hosts so
+ * local test servers and explicit development builds keep working.
+ */
+private fun isSecureDownloadUrl(value: String): Boolean {
+    val uri = httpUri(value) ?: return false
+    val scheme = uri.scheme.orEmpty().lowercase()
+    if (scheme == "https") return true
+    if (scheme != "http") return false
+    val host = uri.host.orEmpty()
+    return host.equals("localhost", ignoreCase = true) ||
+        host == "127.0.0.1" ||
+        host == "::1" ||
+        host == "[::1]"
 }
 
 /** `/repos/<owner>/<repo>/releases`, `.../latest`, `.../<id>` and `.../assets/<id>`. */

@@ -10,8 +10,10 @@ import kotlinx.serialization.json.put
 import me.enivzoy.anilife.core.net.CachedResponse
 import me.enivzoy.anilife.core.net.ResponseCache
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 class FileResponseCache(
     private val directory: File = defaultDirectory(),
@@ -23,6 +25,7 @@ class FileResponseCache(
         return runCatching { read(fileFor(key)) }.getOrNull()
     }
 
+    @Synchronized
     override fun put(key: String, data: JsonObject) {
         if (!isSafeKey(key)) return
         runCatching {
@@ -31,10 +34,15 @@ class FileResponseCache(
                 put("savedAt", System.currentTimeMillis())
                 put("data", data)
             }
-            val temporary = File(directory, "$key.tmp")
-            temporary.writeText(payload.toString())
-            moveIntoPlace(temporary, fileFor(key))
-            evict()
+            // Concurrent requests for the same key must not share a temp filename.
+            val temporary = File(directory, "$key.${UUID.randomUUID()}.tmp")
+            try {
+                temporary.writeText(payload.toString())
+                moveIntoPlace(temporary, fileFor(key))
+                evict()
+            } finally {
+                Files.deleteIfExists(temporary.toPath())
+            }
         }
     }
 
@@ -54,7 +62,7 @@ class FileResponseCache(
                 StandardCopyOption.REPLACE_EXISTING,
                 StandardCopyOption.ATOMIC_MOVE,
             )
-        } catch (unsupported: Exception) {
+        } catch (_: AtomicMoveNotSupportedException) {
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
     }

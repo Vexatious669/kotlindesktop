@@ -87,7 +87,12 @@ object ExtensionIndexer {
                     .getOrDefault(false)
                 setEnabled(ok)
                 mutableChecked.value = true
-                if (!ok) ProviderLog.warn("Provider system disabled by check.status")
+                if (!ok) {
+                    // check.status is the documented kill switch: when it does not return
+                    // exactly OK, no remote script or module may be fetched or executed.
+                    ProviderLog.warn("Provider system disabled by check.status; skipping extension sync")
+                    return@withContext
+                }
                 runCatching { installScript() }
                     .onFailure { ProviderLog.warn("Extension bootstrap script failed", it) }
                 runCatching { downloadProviders() }
