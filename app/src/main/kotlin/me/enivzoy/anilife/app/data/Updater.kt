@@ -648,8 +648,13 @@ internal fun isPortableInstall(
     appPath: String? = System.getProperty("jpackage.app-path"),
 ): Boolean {
     val path = installDir?.takeIf(String::isNotBlank)
-        ?: appPath?.takeIf(String::isNotBlank)?.let { File(it).parent }
+        ?: appPath?.takeIf(String::isNotBlank)?.let(::parentPath)
     return path?.contains("AniLifePortableApp", ignoreCase = true) == true
+}
+
+private fun parentPath(value: String): String {
+    val separator = maxOf(value.lastIndexOf('/'), value.lastIndexOf('\\'))
+    return if (separator < 0) value else value.substring(0, separator)
 }
 
 private fun releasePageUrl(base: String, page: Int): String {

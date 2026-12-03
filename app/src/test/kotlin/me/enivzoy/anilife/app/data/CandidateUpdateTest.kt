@@ -261,6 +261,7 @@ class CandidateUpdateTest {
     fun portableInstallDetectionUsesTheInstallFolder() {
         assertTrue(isPortableInstall("C:\\Users\\me\\AniLifePortableApp", null))
         assertTrue(isPortableInstall(null, "C:\\Users\\me\\AniLifePortableApp\\AniLife.exe"))
+        assertTrue(isPortableInstall(null, "C:/Users/me/AniLifePortableApp/AniLife.exe"))
         assertFalse(isPortableInstall("C:\\Users\\me\\AniLifeApp", null))
         assertFalse(isPortableInstall(null, null))
     }
