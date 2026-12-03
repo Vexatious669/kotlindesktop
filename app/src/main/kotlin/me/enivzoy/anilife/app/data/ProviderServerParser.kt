@@ -19,6 +19,13 @@ internal object ProviderServerParser {
             val url = stream["url"] as? String ?: return@mapNotNull null
             val format = stream["format"] as? String ?: inferFormat(url)
             val language = languageField(stream["language"]) ?: serverLanguage.orEmpty()
+            val adult = (stream["adult"] as? Boolean)
+                ?: (stream["isAdult"] as? Boolean)
+                ?: (stream["nsfw"] as? Boolean)
+                ?: (server["adult"] as? Boolean)
+                ?: (server["isAdult"] as? Boolean)
+                ?: (server["nsfw"] as? Boolean)
+                ?: false
             AnimeVideoSource(
                 provider = providerName,
                 server = serverName,
@@ -28,6 +35,7 @@ internal object ProviderServerParser {
                 url = url,
                 headers = headers,
                 language = language,
+                isAdult = adult,
             )
         }
     }

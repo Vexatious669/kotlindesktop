@@ -43,7 +43,7 @@ internal data class WasmAnimeTitle(
 internal data class WasmProviderLimits(
     val fuel: Long = 100_000_000L,
     val memoryBytes: Long = 64L * 1024 * 1024,
-    val timeoutMillis: Long = 45_000L,
+    val timeoutMillis: Long = 15_000L,
 )
 
 internal class UnsupportedProviderException(message: String) : Exception(message)
@@ -78,6 +78,33 @@ internal class WasmAnimeProviders(
     private val runtime: WasmRuntime by lazy { WasmRuntimeFactory.create() }
     private val engine: ComponentEngine by lazy { runtime.createComponentEngine() }
     private val storeEngine by lazy { runtime.createEngine(EngineConfig().consumeFuel(true).wasmComponentModel(true)) }
+
+    internal fun providerNames(includeAdult: Boolean): List<String> = synchronized(COMPONENT_LOCK) {
+        val priority = providerPriority().map { it.lowercase() }
+        importedProviders(includeAdult)
+            .map { it.name }
+            .distinct()
+            .sortedBy { name -> priority.indexOf(name.lowercase()).let { if (it < 0) Int.MAX_VALUE else it } }
+    }
+
+    internal fun sourcesFor(
+        providerName: String,
+        title: WasmAnimeTitle,
+        episode: Double,
+        dub: Boolean,
+        refresh: Boolean,
+    ): List<AnimeVideoSource> {
+        val provider = synchronized(COMPONENT_LOCK) {
+            importedProviders(includeAdult = true)
+                .firstOrNull { it.name.equals(providerName, ignoreCase = true) }
+        } ?: return emptyList()
+        ResourceTracker.webViewCreated(title.titles.firstOrNull() ?: "video provider")
+        try {
+            return provider.sources(title, episode, dub, refresh)
+        } finally {
+            ResourceTracker.webViewDestroyed()
+        }
+    }
 
     fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false, adult: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
         val owner = title.titles.firstOrNull() ?: "video provider"
@@ -249,9 +276,11 @@ internal class WasmAnimeProviders(
                 Files.isRegularFile(path) && name.endsWith(".wasm", ignoreCase = true) && !name.startsWith(".")
             }.sorted(compareBy(String.CASE_INSENSITIVE_ORDER) { it.fileName.toString() }).toList()
         }
-        pruneImported(modules)
-        val visible = if (includeAdult) modules else modules.filterNot { isAdultModuleName(it.fileName.toString()) }
-        return visible.mapNotNull(::loadImported)
+        synchronized(COMPONENT_LOCK) {
+            pruneImported(modules)
+            val visible = if (includeAdult) modules else modules.filterNot { isAdultModuleName(it.fileName.toString()) }
+            return visible.mapNotNull(::loadImported)
+        }
     }
 
     private fun invokeInfo(component: Component): Pair<String, Set<String>> =
@@ -267,18 +296,28 @@ internal class WasmAnimeProviders(
         hosts: Set<String>,
         cache: ConcurrentHashMap<String, CacheValue>,
         block: (ComponentInstance) -> T,
-    ): T = synchronized(COMPONENT_LOCK) {
-        runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, limits.timeoutMillis / 1000).use { store ->
-            check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
-            runtime.createComponentLinker<Any>(storeEngine).use { linker ->
-                configureLinker(linker, hosts, cache)
-                val instance = linker.instantiate(store, component)
-                try {
-                    block(instance)
-                } finally {
-                    ProviderInstanceCleanup.close(instance)
+    ): T {
+        try {
+            PROVIDER_GATE.acquire()
+        } catch (interrupted: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("Provider lookup was interrupted.", interrupted)
+        }
+        try {
+            return runtime.createStore(storeEngine, limits.fuel, limits.memoryBytes, limits.timeoutMillis / 1000).use { store ->
+                check(store.fuel == limits.fuel) { "Could not set provider fuel limit." }
+                runtime.createComponentLinker<Any>(storeEngine).use { linker ->
+                    configureLinker(linker, hosts, cache)
+                    val instance = linker.instantiate(store, component)
+                    try {
+                        block(instance)
+                    } finally {
+                        ProviderInstanceCleanup.close(instance)
+                    }
                 }
             }
+        } finally {
+            PROVIDER_GATE.release()
         }
     }
 
@@ -446,6 +485,7 @@ internal class WasmAnimeProviders(
     private companion object {
         // Wasmtime4j replays a process-global callback registry into each bounded WASI instance.
         val COMPONENT_LOCK = Any()
+        val PROVIDER_GATE = java.util.concurrent.Semaphore(4)
         val WIT_HOSTS = listOf("anilili:provider/host@1.0.0", "AniLife:provider/host@1.0.0")
         const val MAX_CACHE_TTL_SECONDS = 2_592_000L
         const val MAX_CACHE_ENTRIES = 4096

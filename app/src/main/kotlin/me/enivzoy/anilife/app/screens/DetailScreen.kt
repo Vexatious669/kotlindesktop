@@ -374,7 +374,8 @@ internal fun DetailScreen(
                                     episode.toDouble(),
                                     dub,
                                     refresh = exclusions.urls.isNotEmpty(),
-                                    adult = me.enivzoy.anilife.app.data.adultProviderLookup(d.isAdult, d.genres),
+                                    adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(d.isAdult, d.genres),
+                                    mode = me.enivzoy.anilife.app.data.ProviderSelectionMode.DOWNLOAD,
                                 )
                                 me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions, currentServerPriority())
                             }

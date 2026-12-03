@@ -127,6 +127,7 @@ fun PlayerScreen(
     alternatives: List<AnimeVideoSource> = emptyList(),
     audioResolving: Boolean = false,
     audioError: String? = null,
+    providerStatus: String? = null,
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
@@ -696,6 +697,7 @@ fun PlayerScreen(
         val notice = screenshotNotice
             ?: engine?.switchError
             ?: engine?.error
+            ?: providerStatus
             ?: engine?.takeIf { it.isLoading && it.videoFrame == null }?.let { "Buffering…" }
         if (notice != null) {
             Text(
