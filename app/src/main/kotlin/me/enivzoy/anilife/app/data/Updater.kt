@@ -117,9 +117,11 @@ internal fun windowsInstallScript(
     add("powershell.exe -NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id $appPid -ErrorAction SilentlyContinue\"")
     add(installCommand(installer, msiLog))
     add("set CODE=%ERRORLEVEL%")
-    add("echo %CODE%>${cmdQuote(marker.toString())}")
-    add("if \"%CODE%\"==\"$INSTALL_SUCCESS\" start \"\" $appCommand")
-    add("if \"%CODE%\"==\"$INSTALL_RESTART_REQUIRED\" start \"\" $appCommand")
+    // A space before `>` prevents cmd.exe from parsing `0>` as a handle redirect.
+    add("echo %CODE% >${cmdQuote(marker.toString())}")
+    // Restart even when the installer failed (1603/1618/1638, cancelled UAC). The old build is
+    // still installed and the user must not be left with no running application.
+    add("start \"\" $appCommand")
     add("endlocal")
 }
 
@@ -441,6 +443,12 @@ class Updater(
         for (url in sources) {
             val safeUrl = redactForLog(url)
             logger.info { "manifest query url=$safeUrl" }
+            if (!isSecureDownloadUrl(url)) {
+                val detail = "refusing a non-HTTPS manifest endpoint"
+                logger.warn { "manifest failure url=$safeUrl $detail" }
+                failures += "$safeUrl: $detail"
+                continue
+            }
             try {
                 val uri = URI.create(url)
                 val request = HttpRequest.newBuilder(uri)
@@ -512,6 +520,9 @@ class Updater(
             val url = releasePageUrl(releasesUrl, page)
             val safeUrl = redactForLog(url)
             logger.info { "candidate release page=$page url=$safeUrl" }
+            if (!isSecureDownloadUrl(url)) {
+                throw UpdateException("refusing a non-HTTPS candidate release endpoint")
+            }
             val uri = URI.create(url)
             val request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(30))
@@ -894,6 +905,15 @@ internal fun parseCandidateReleases(
                 logger.info {
                     "candidate skipped tag=${release.tag} reason=not-after-baseline " +
                         "publishedAt=${release.publishedAt} iso=${isoInstant(release.publishedAt)}"
+                }
+                false
+            }
+            // A backport published later must not be offered as an upgrade: jpackage blocks the
+            // downgrade and the install fails, and older code must not run on newer profile data.
+            !release.version.isNewerThan(current) -> {
+                logger.info {
+                    "candidate skipped tag=${release.tag} reason=not-newer-version " +
+                        "current=${current.normalized()}"
                 }
                 false
             }

@@ -89,6 +89,26 @@ class CandidateUpdateTest {
     }
 
     @Test
+    fun aBackportPublishedLaterIsNotOfferedAsAnUpgrade() {
+        assertNull(
+            discover(
+                "1.1.0-RELEASE",
+                release("v1.1.0-RELEASE", "2026-01-01T00:00:00Z"),
+                release("v1.0.9-HOTFIX", "2026-01-02T00:00:00Z"),
+            ),
+        )
+        assertEquals(
+            "1.1.1-TESTING",
+            discover(
+                "1.1.0-RELEASE",
+                release("v1.1.0-RELEASE", "2026-01-01T00:00:00Z"),
+                release("v1.0.9-HOTFIX", "2026-01-02T00:00:00Z"),
+                release("v1.1.1-TESTING", "2026-01-03T00:00:00Z", prerelease = true),
+            )?.version,
+        )
+    }
+
+    @Test
     fun installedLatestReleaseHasNoCandidate() {
         assertNull(
             discover(
@@ -139,14 +159,15 @@ class CandidateUpdateTest {
     }
 
     @Test
-    fun publicationDateWinsOverSemanticVersion() {
+    fun newestEligiblePublicationWinsAmongNewerVersions() {
         val update = discover(
             "1.0.5-RELEASE",
             release("v1.0.5-RELEASE", "2026-01-01T00:00:00Z"),
-            release("v1.0.4-HOTFIX", "2026-01-02T00:00:00Z"),
+            release("v1.0.6-HOTFIX", "2026-01-02T00:00:00Z"),
+            release("v1.0.7-TESTING", "2026-01-03T00:00:00Z", prerelease = true),
         )
 
-        assertEquals("1.0.4-HOTFIX", update?.version)
+        assertEquals("1.0.7-TESTING", update?.version)
     }
 
     @Test
