@@ -281,8 +281,8 @@ fun AniLifeApp(
     fun shareUpdateLogs() {
         val text = if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
             "Diagnostic logging is paused for this session after using Cave incognito. Restart the app to resume it."
-        } else if (!settings.expDiagnosticLogging) {
-            "Diagnostic logging is off. Enable it in Settings > App > Experimental and reproduce the issue. Existing logs may be from an earlier session."
+        } else if (!settings.effectiveDiagnosticsEnabled) {
+            "Diagnostic logging is off. Enable it in Settings > Diagnostics and reproduce the issue. Existing logs may be from an earlier session."
         } else runCatching {
             val bytes = Files.readAllBytes(Updater.logFile())
             val tail = if (bytes.size > UPDATE_LOG_TAIL_BYTES) {
@@ -361,7 +361,9 @@ fun AniLifeApp(
     LaunchedEffect(isSillyMode, settings.strictFilter) {
         repository.setContentFilter(disco = isSillyMode, strict = settings.strictFilter)
     }
-    LaunchedEffect(settings.expDiagnosticLogging) {
+    LaunchedEffect(settings.effectiveDiagnosticsEnabled, settings.experimentalFeaturesEnabled) {
+        me.enivzoy.anilife.app.data.DiagnosticLogging.syncWith(settings)
+        me.enivzoy.anilife.app.data.DiagnosticLogging.logSessionContext(settings, Updater.currentVersion())
         if (me.enivzoy.anilife.app.data.DiagnosticLogging.active) MemoryProfiler.start(this) else MemoryProfiler.stop()
     }
     DisposableEffect(Unit) {

@@ -45,6 +45,7 @@ import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.PortableUserDataMigration
+import me.enivzoy.anilife.app.data.Updater
 import me.enivzoy.anilife.app.data.SavedWindow
 import me.enivzoy.anilife.app.data.SingleInstance
 import me.enivzoy.anilife.app.data.WindowStateStore
@@ -112,7 +113,8 @@ fun main() {
         return
     }
     val settingsStore = AppSettingsStore()
-    DiagnosticLogging.enabled = settingsStore.settings.value.expDiagnosticLogging
+    DiagnosticLogging.syncWith(settingsStore.settings.value)
+    DiagnosticLogging.logSessionContext(settingsStore.settings.value, Updater.currentVersion())
     runCatching { DiagnosticsPaths.ensure() }
     try {
         DirectMediaDownloader.ensureDownloadDirectory()
@@ -148,8 +150,8 @@ fun main() {
     val setupScope = rememberCoroutineScope()
     val dependencyManager = remember { DependencyManager(setupScope, dependencyDirectory()) }
     val appSettings by settingsStore.settings.collectAsState()
-    LaunchedEffect(appSettings.expDiagnosticLogging) {
-        DiagnosticLogging.enabled = appSettings.expDiagnosticLogging
+    LaunchedEffect(appSettings.effectiveDiagnosticsEnabled) {
+        DiagnosticLogging.syncWith(appSettings)
     }
 
     val windowStateStore = remember { WindowStateStore() }

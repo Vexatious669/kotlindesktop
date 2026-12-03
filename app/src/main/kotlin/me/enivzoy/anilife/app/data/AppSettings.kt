@@ -136,7 +136,7 @@ data class AppSettings(
     val expFadeTransitions: Boolean = true,
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
-    val expDiagnosticLogging: Boolean = false,
+    val diagnosticsEnabled: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
@@ -164,6 +164,36 @@ data class AppSettings(
             verticalOffset = captionVerticalOffset,
             alignment = captionAlignment,
         )
+
+    /** Opt-in experimental features. Default-on compatibility toggles are exposed elsewhere. */
+    val experimentalFeaturesEnabled: Boolean
+        get() = expAsyncFetching ||
+            expPagination ||
+            expInfiniteHome ||
+            expServerSelectionAvailability ||
+            expSmartDownloads ||
+            expSmartDownloadsFast4K
+
+    val experimentalFeatureNames: List<String>
+        get() = buildList {
+            if (expAsyncFetching) add("async-fetching")
+            if (expPagination) add("infinite-pagination")
+            if (expInfiniteHome) add("infinite-home")
+            if (expServerSelectionAvailability) add("server-selection")
+            if (expSmartDownloads) add("smart-downloads")
+            if (expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
+        }
+
+    /**
+     * Diagnostics are forced on while an opt-in experimental feature is active. The saved
+     * preference is never overwritten, so disabling the last experiment restores it exactly.
+     */
+    val effectiveDiagnosticsEnabled: Boolean
+        get() = diagnosticsEnabled || experimentalFeaturesEnabled
+
+    /** The diagnostics toggle is locked while an opt-in experimental feature is active. */
+    val diagnosticsLocked: Boolean
+        get() = experimentalFeaturesEnabled
 }
 
 class AppSettingsStore(private val file: File = settingsFile()) {
@@ -262,7 +292,10 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expFadeTransitions = properties.getProperty("expFadeTransitions", "true").toBooleanStrictOrNull() ?: true,
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
-            expDiagnosticLogging = properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull() ?: false,
+            diagnosticsEnabled = properties.getProperty("diagnosticsEnabled")
+                ?.toBooleanStrictOrNull()
+                ?: properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull()
+                ?: false,
             caveDiscoMode = properties.getProperty("caveDiscoMode", "true").toBooleanStrictOrNull() ?: true,
             caveMusic = properties.getProperty("caveMusic", "true").toBooleanStrictOrNull() ?: true,
             caveIncognito = properties.getProperty("caveIncognito", "false").toBooleanStrictOrNull() ?: false,
@@ -367,7 +400,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expFadeTransitions", settings.expFadeTransitions.toString())
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
-            setProperty("expDiagnosticLogging", settings.expDiagnosticLogging.toString())
+            setProperty("diagnosticsEnabled", settings.diagnosticsEnabled.toString())
             setProperty("caveDiscoMode", settings.caveDiscoMode.toString())
             setProperty("caveMusic", settings.caveMusic.toString())
             setProperty("caveIncognito", settings.caveIncognito.toString())
