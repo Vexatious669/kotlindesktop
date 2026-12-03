@@ -171,13 +171,13 @@ fun AniLifeApp(
             },
         )
     }
-    val caveProviderFiles = remember { me.enivzoy.anilife.app.data.WasmProviderFileStore.cave() }
-    val caveCatalog = remember { ProviderCatalog(caveProviderFiles) }
     val caveLibrary = remember { me.enivzoy.anilife.app.data.LocalLibraryStore.cave() }
+    // Cave streams share the modules downloaded by ExtensionIndexer instead of keeping a second,
+    // usually empty, cave-providers copy.
     val caveVideoProviders = remember(settingsStore) {
         AnimeVideoProviders(
             manualOnly = true,
-            files = caveProviderFiles,
+            files = me.enivzoy.anilife.app.data.WasmProviderFileStore(),
             providerPriority = {
                 (settingsStore.settings.value.caveServerPriority + settingsStore.settings.value.serverPriority)
                     .map { it.provider }
@@ -541,6 +541,7 @@ fun AniLifeApp(
             titles = listOfNotNull(anime.title, anime.titleRomaji, anime.titleNative) + anime.synonyms,
             episode = episode,
             dub = onlineAudio.equals("Dub", ignoreCase = true),
+            adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
         )
         if (modeAtStart != isSillyMode || screen !is Screen.Player) return
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
@@ -551,7 +552,12 @@ fun AniLifeApp(
             logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
             val message = when {
                 resolved.isNotEmpty() -> "All available servers are disabled in Settings > Servers."
-                !animeVideoProviders.hasProviders() -> "No providers installed. Import a .wasm or .json extension from Providers."
+                !animeVideoProviders.hasProviders() ->
+                    if (isSillyMode) {
+                        "No providers installed. Leave the Cave and import a .wasm or .json extension from Providers."
+                    } else {
+                        "No providers installed. Import a .wasm or .json extension from Providers."
+                    }
                 else -> "No streams are available for this episode."
             }
             screen = current.copy(audioError = message)
@@ -609,6 +615,7 @@ fun AniLifeApp(
                     titles = titles,
                     episode = episode,
                     dub = onlineAudio.equals("Dub", ignoreCase = true),
+                    adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
                 )
                 val source = me.enivzoy.anilife.app.data.pickDownloadSource(
                     sources,
@@ -657,6 +664,7 @@ fun AniLifeApp(
                             episode = episode,
                             dub = onlineAudio.equals("Dub", ignoreCase = true),
                             refresh = exclusions.urls.isNotEmpty(),
+                            adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
                         )
                         me.enivzoy.anilife.app.data.pickDownloadSource(
                             fresh,
@@ -825,8 +833,6 @@ fun AniLifeApp(
                     Screen.Settings -> SettingsScreen(
                         settings = settings,
                         caveMode = isSillyMode,
-                        caveCatalog = caveCatalog,
-                        normalCatalog = mediaProviders,
                         repository = repository,
                         videoProviders = normalVideoProviders,
                         discordState = discordState,
@@ -989,6 +995,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                                     titles = listOfNotNull(anime.title, anime.titleRomaji, anime.titleNative) + anime.synonyms,
                                     episode = episodeNumber,
                                     dub = fetchDub,
+                                    adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
                                 )
                             } catch (cancelled: CancellationException) {
                                 mergedAudioKeys.value = mergedAudioKeys.value - key

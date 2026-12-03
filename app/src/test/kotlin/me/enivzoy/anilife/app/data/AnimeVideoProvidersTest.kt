@@ -2,6 +2,8 @@ package me.enivzoy.anilife.app.data
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlinx.serialization.json.Json
@@ -9,12 +11,34 @@ import kotlinx.serialization.json.jsonObject
 
 class AnimeVideoProvidersTest {
     @Test
+    fun adultProviderLookupOnlyForAdultOrEcchi() {
+        assertTrue(adultProviderLookup(isAdult = true, genres = emptyList()))
+        assertTrue(adultProviderLookup(isAdult = false, genres = listOf("Action", "Ecchi")))
+        assertFalse(adultProviderLookup(isAdult = false, genres = listOf("Action", "Comedy")))
+    }
+
+    @Test
     fun manualOnlyLookupWithoutImportsHasNoSources() = runBlocking {
         val root = Files.createTempDirectory("cave-provider-test")
         try {
             val providers = AnimeVideoProviders(manualOnly = true, files = WasmProviderFileStore(root))
             assertEquals(listOf(AnimeEpisode(1.0, null), AnimeEpisode(2.0, null)), providers.episodes(20, 2, 20))
             assertEquals(emptyList(), providers.sources(20, 20, listOf("Naruto"), 1.0, false))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun manualOnlyLookupUsesTheSharedProviderStore() = runBlocking {
+        ExtensionIndexer.setProviderSystemEnabledForTests(true)
+        val root = Files.createTempDirectory("cave-shared-provider-test")
+        try {
+            javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!
+                .use { Files.copy(it, root.resolve("provider-fixture.wasm")) }
+            val providers = AnimeVideoProviders(manualOnly = true, files = WasmProviderFileStore(root))
+            assertTrue(providers.hasProviders())
+            assertEquals(emptyList(), providers.sources(0, null, emptyList(), 1.0, false))
         } finally {
             root.toFile().deleteRecursively()
         }

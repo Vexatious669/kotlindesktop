@@ -78,6 +78,10 @@ private fun resolutionOf(quality: String?): Int =
     Regex("(\\d{3,4})\\s*p", RegexOption.IGNORE_CASE).find(quality.orEmpty())
         ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
 
+/** Hentai modules are only queried for 18+ or Ecchi titles. */
+internal fun adultProviderLookup(isAdult: Boolean, genres: List<String>): Boolean =
+    isAdult || genres.any { it.equals("Ecchi", ignoreCase = true) }
+
 /** Miruro's public catalog API, following the same AniList-id → episode → provider flow as AniLife. */
 class AnimeVideoProviders(
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(),
@@ -216,10 +220,11 @@ class AnimeVideoProviders(
         episode: Double,
         dub: Boolean,
         refresh: Boolean = false,
+        adult: Boolean = false,
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
-        val cacheKey = "$anilistId|$episode|$dub|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
+        val cacheKey = "$anilistId|$episode|$dub|$adult|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         if (refresh) sourceCache.remove(cacheKey)
-        else if (!manualOnly) sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
+        else sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
         val startedAt = System.nanoTime()
         ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
         val extra = try {
@@ -228,6 +233,7 @@ class AnimeVideoProviders(
                 episode,
                 dub,
                 refresh,
+                adult,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -242,7 +248,7 @@ class AnimeVideoProviders(
         ProviderLog.info("Lookup completed episode=$episode dub=$dub wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
         ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
         if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
-        if (combined.isNotEmpty() && !manualOnly) {
+        if (combined.isNotEmpty()) {
             if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
                 val now = System.currentTimeMillis()
                 sourceCache.entries.removeIf { it.value.expiresAt <= now }
