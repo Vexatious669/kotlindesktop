@@ -101,6 +101,7 @@ import me.enivzoy.anilife.app.data.AutoDetectResult
 import me.enivzoy.anilife.app.data.DetectedFolder
 import me.enivzoy.anilife.app.data.LocalEpisode
 import me.enivzoy.anilife.app.data.entryKey
+import me.enivzoy.anilife.app.data.isManagedDownloadPath
 import me.enivzoy.anilife.app.data.PortableImportResult
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.DownloadJob
@@ -371,11 +372,13 @@ fun DownloadsScreen(
                         try {
                             withContext(Dispatchers.IO) {
                                 localEpisodes.forEach { episode ->
-                                    Files.deleteIfExists(episode.path)
+                                    if (isManagedDownloadPath(episode.path, configuredMediaRoot)) {
+                                        Files.deleteIfExists(episode.path)
+                                    }
                                     repository.removeLocalEpisode(episode)
                                 }
                             }
-                            message = "Deleted ${localEpisodes.size} downloaded episode${if (localEpisodes.size == 1) "" else "s"}."
+                            message = "Removed ${localEpisodes.size} episode${if (localEpisodes.size == 1) "" else "s"} from the library."
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
@@ -406,11 +409,16 @@ fun DownloadsScreen(
                     // next discovery pass would immediately bring the card back.
                     scope.launch {
                         try {
+                            val managed = isManagedDownloadPath(episode.path, configuredMediaRoot)
                             withContext(Dispatchers.IO) {
-                                Files.deleteIfExists(episode.path)
+                                if (managed) Files.deleteIfExists(episode.path)
                                 repository.removeLocalEpisode(episode)
                             }
-                            message = "Deleted episode ${episode.episode.episodeLabel()}."
+                            message = if (managed) {
+                                "Deleted episode ${episode.episode.episodeLabel()}."
+                            } else {
+                                "Removed episode ${episode.episode.episodeLabel()} from the library; the original file was kept."
+                            }
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {

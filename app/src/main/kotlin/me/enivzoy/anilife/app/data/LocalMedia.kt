@@ -278,6 +278,16 @@ companion object {
 
 internal fun entryKey(entry: LocalEpisode): String = localDownloadPathKey(entry.path)
 
+/**
+ * True when [path] is a file AniLife created under [root]. Imported or auto-detected libraries
+ * can point at the user's own folder, so removing an index row must not delete those originals.
+ */
+internal fun isManagedDownloadPath(path: Path, root: Path): Boolean {
+    val pathKey = localDownloadPathKey(path)
+    val rootKey = localDownloadPathKey(root).trimEnd('/')
+    return pathKey == rootKey || pathKey.startsWith("$rootKey/")
+}
+
 /** Stable identity of the physical file; Windows paths are case-insensitive. */
 internal fun localDownloadPathKey(path: Path): String {
     val normalized = path.toAbsolutePath().normalize().toString().replace('\\', '/')

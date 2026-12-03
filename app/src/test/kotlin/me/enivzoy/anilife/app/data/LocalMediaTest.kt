@@ -12,6 +12,7 @@ import java.nio.file.Path
 import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LocalMediaTest {
@@ -229,6 +230,19 @@ class LocalMediaTest {
             if (entry.updatedAt > 0L) properties.setProperty(prefix + "updatedAt", entry.updatedAt.toString())
         }
         file.outputStream().use { properties.store(it, "Legacy AniLife local episodes") }
+    }
+
+    @Test
+    fun managedDeletionIsLimitedToTheDownloadRoot() {
+        val root = Files.createTempDirectory("AniLife-managed-root")
+        val outside = Files.createTempDirectory("AniLife-imported-library")
+        try {
+            assertTrue(isManagedDownloadPath(root.resolve("Show").resolve("Episode 1.mkv"), root))
+            assertFalse(isManagedDownloadPath(outside.resolve("Episode 1.mkv"), root))
+        } finally {
+            root.toFile().deleteRecursively()
+            outside.toFile().deleteRecursively()
+        }
     }
 
     @Test

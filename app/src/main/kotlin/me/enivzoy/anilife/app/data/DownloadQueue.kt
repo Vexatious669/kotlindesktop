@@ -67,7 +67,7 @@ class DownloadQueueManager(
     val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
 
     private val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-    private val handles = mutableMapOf<String, Job>()
+    private val handles = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private val retriesInFlight = mutableSetOf<String>()
     private val enqueueLock = Any()
 
@@ -84,23 +84,15 @@ class DownloadQueueManager(
         resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
         onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
     ): String {
-        val rootKey = downloadRoot?.let(::localDownloadPathKey)
+        val effectiveRoot = downloadRoot ?: DirectMediaDownloader.defaultDownloadDirectory()
+        val rootKey = localDownloadPathKey(effectiveRoot)
         val titleKey = title.trim().lowercase()
-        synchronized(enqueueLock) {
-            _jobs.value.firstOrNull { job ->
-                (job.status == DownloadStatus.Queued || job.status == DownloadStatus.Running) &&
-                    job.episode == episode &&
-                    job.audio.equals(audio, ignoreCase = true) &&
-                    job.title.trim().lowercase() == titleKey &&
-                    (job.downloadRoot?.let(::localDownloadPathKey)) == rootKey
-            }?.let { return it.id }
-        }
         val job = DownloadJob(
             title = title,
             episode = episode,
             url = url,
             audio = audio,
-            downloadRoot = downloadRoot,
+            downloadRoot = effectiveRoot,
             anime = anime,
             episodeTitle = episodeTitle,
             headers = headers,
@@ -109,6 +101,15 @@ class DownloadQueueManager(
             onDownloaded = onDownloaded,
         )
         synchronized(enqueueLock) {
+            // Check and insert under the same lock: two callers must not both observe "no job"
+            // and enqueue the same episode.
+            _jobs.value.firstOrNull { existing ->
+                (existing.status == DownloadStatus.Queued || existing.status == DownloadStatus.Running) &&
+                    existing.episode == episode &&
+                    existing.audio.equals(audio, ignoreCase = true) &&
+                    existing.title.trim().lowercase() == titleKey &&
+                    existing.downloadRoot?.let(::localDownloadPathKey) == rootKey
+            }?.let { return it.id }
             _jobs.update { it + job }
         }
         launchJob(job)
