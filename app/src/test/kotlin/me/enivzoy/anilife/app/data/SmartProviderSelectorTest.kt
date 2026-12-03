@@ -50,6 +50,7 @@ class SmartProviderSelectorTest {
                 }
             }
 
+            delay(200L)
             assertEquals(4, called.size)
             assertTrue(peak.get() <= 4)
             assertTrue(emitted.get())

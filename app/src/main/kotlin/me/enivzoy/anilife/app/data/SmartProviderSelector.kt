@@ -1,7 +1,11 @@
 package me.enivzoy.anilife.app.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -23,6 +27,7 @@ internal class SmartProviderSelector(
     private val probeTimeoutMs: Long = 15_000L,
 ) {
     private val limit = maxParallel.coerceAtLeast(1)
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     suspend fun select(
         seriesId: String,
@@ -72,8 +77,13 @@ internal class SmartProviderSelector(
         var emitted = false
         var tested = firstBatch
         var offset = 0
+        val semaphore = Semaphore(limit)
         while (tested.isNotEmpty() && successes < 2) {
-            probeBatch(tested, onProgress, resolve) { outcome ->
+            val outcomes = launchBatch(tested, semaphore, seriesId, isNsfw, resolve)
+            var received = 0
+            while (received < tested.size && successes < 2) {
+                val outcome = outcomes.receive()
+                received++
                 val accepted = outcome.sources.filter {
                     isNsfw || (!isNsfwProviderName(it.provider) && !it.isAdult)
                 }
@@ -84,20 +94,8 @@ internal class SmartProviderSelector(
                         emitted = true
                         accepted.firstOrNull()?.let(onSource)
                     }
-                    performance.recordSuccess(
-                        seriesId = seriesId,
-                        providerId = outcome.provider,
-                        isNsfw = isNsfwProviderName(outcome.provider),
-                        resolutionMs = outcome.elapsedMs,
-                    )
-                } else {
-                    performance.recordFailure(
-                        seriesId = seriesId,
-                        providerId = outcome.provider,
-                        isNsfw = isNsfwProviderName(outcome.provider),
-                        resolutionMs = outcome.elapsedMs,
-                    )
                 }
+                onProgress(received, tested.size)
             }
             if (successes >= 2) break
             if (preferred.isNotEmpty() && successes > 0) break
@@ -107,16 +105,16 @@ internal class SmartProviderSelector(
         mergeVideoSources(collected)
     }
 
-    private suspend fun probeBatch(
+    private fun launchBatch(
         batch: List<String>,
-        onProgress: (Int, Int) -> Unit,
+        semaphore: Semaphore,
+        seriesId: String,
+        isNsfw: Boolean,
         resolve: suspend (String) -> List<AnimeVideoSource>,
-        onOutcome: (ProviderOutcome) -> Unit,
-    ) = coroutineScope {
+    ): ReceiveChannel<ProviderOutcome> {
         val channel = Channel<ProviderOutcome>(Channel.UNLIMITED)
-        val semaphore = Semaphore(limit)
         batch.forEach { provider ->
-            launch {
+            background.launch {
                 semaphore.withPermit {
                     val started = System.nanoTime()
                     val outcome = try {
@@ -128,19 +126,33 @@ internal class SmartProviderSelector(
                             ProviderOutcome(provider, elapsed, sources)
                         }
                     } catch (cancelled: CancellationException) {
-                        throw cancelled
+                        ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, emptyList(), cancelled)
                     } catch (failure: Throwable) {
                         ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, emptyList(), failure)
+                    }
+                    val accepted = outcome.sources.filter {
+                        isNsfw || (!isNsfwProviderName(it.provider) && !it.isAdult)
+                    }
+                    if (outcome.failure == null && accepted.isNotEmpty()) {
+                        performance.recordSuccess(
+                            seriesId = seriesId,
+                            providerId = outcome.provider,
+                            isNsfw = isNsfwProviderName(outcome.provider),
+                            resolutionMs = outcome.elapsedMs,
+                        )
+                    } else {
+                        performance.recordFailure(
+                            seriesId = seriesId,
+                            providerId = outcome.provider,
+                            isNsfw = isNsfwProviderName(outcome.provider),
+                            resolutionMs = outcome.elapsedMs,
+                        )
                     }
                     channel.send(outcome)
                 }
             }
         }
-        repeat(batch.size) { index ->
-            onOutcome(channel.receive())
-            onProgress(index + 1, batch.size)
-        }
-        channel.close()
+        return channel
     }
 
     private fun priorityIndex(order: List<String>, provider: String): Int =
