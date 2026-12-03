@@ -36,7 +36,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -49,7 +49,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.AlertDialog
@@ -401,7 +401,24 @@ fun DownloadsScreen(
                 episodes = episodes,
                 initialTab = if (episodes.any { it.anime.id == selectedDownloadAnime?.id }) "library" else "queue",
                 onPlay = onPlay,
-                onRemove = repository::removeLocalEpisode,
+                onRemove = { episode ->
+                    // Removing an episode must delete the file as well as the index row, or the
+                    // next discovery pass would immediately bring the card back.
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                Files.deleteIfExists(episode.path)
+                                repository.removeLocalEpisode(episode)
+                            }
+                            message = "Deleted episode ${episode.episode.episodeLabel()}."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message?.takeIf(String::isNotBlank)
+                                ?: "Couldn't delete this downloaded episode."
+                        }
+                    }
+                },
                 onOpen = onOpen,
                 selectedAnime = selectedDownloadAnime,
                 onSelectAnime = { selectedDownloadAnime = it },
@@ -1399,7 +1416,7 @@ private fun EpisodeList(
                 colors = ButtonDefaults.textButtonColors(contentColor = DownloadMuted),
                 modifier = Modifier.padding(start = 18.dp, top = 8.dp, bottom = 2.dp),
             ) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(7.dp))
                 Text("Downloads", fontSize = 13.sp)
             }
@@ -1591,7 +1608,7 @@ private fun EpisodeList(
                         onClick = { gridLayout = false },
                         modifier = Modifier.size(34.dp).clip(RoundedCornerShape(7.dp)).background(if (!gridLayout) DownloadOutline else Color.Transparent),
                     ) {
-                        Icon(Icons.Rounded.ViewList, contentDescription = "List view", tint = if (!gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = "List view", tint = if (!gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
                     }
                     IconButton(
                         onClick = { gridLayout = true },

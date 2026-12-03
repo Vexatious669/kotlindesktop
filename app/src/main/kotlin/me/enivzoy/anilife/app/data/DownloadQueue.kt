@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -67,6 +68,7 @@ class DownloadQueueManager(
 
     private val semaphore = Semaphore(concurrency.coerceAtLeast(1))
     private val handles = mutableMapOf<String, Job>()
+    private val retriesInFlight = mutableSetOf<String>()
     private val enqueueLock = Any()
 
     fun enqueue(
@@ -269,13 +271,39 @@ class DownloadQueueManager(
     fun retry(id: String) {
         val job = _jobs.value.firstOrNull { it.id == id } ?: return
         if (job.status != DownloadStatus.Failed && job.status != DownloadStatus.Cancelled) return
-        _jobs.update { list ->
-            list.map {
-                if (it.id == id) it.copy(status = DownloadStatus.Queued, downloaded = 0L, total = null, progressFraction = null, error = null) else it
+        synchronized(enqueueLock) {
+            if (!retriesInFlight.add(id)) return
+        }
+        scope.launch {
+            try {
+                // The old coroutine may still be blocked in a socket read; wait for it to
+                // observe cancellation before starting the next attempt, otherwise both
+                // attempts write the same destination and the last status wins arbitrarily.
+                handles[id]?.cancelAndJoin()
+                synchronized(enqueueLock) {
+                    handles.remove(id)
+                    _jobs.update { list ->
+                        list.map {
+                            if (it.id == id) {
+                                it.copy(
+                                    status = DownloadStatus.Queued,
+                                    downloaded = 0L,
+                                    total = null,
+                                    progressFraction = null,
+                                    error = null,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                }
+                val fresh = _jobs.value.firstOrNull { it.id == id } ?: return@launch
+                launchJob(fresh)
+            } finally {
+                synchronized(enqueueLock) { retriesInFlight.remove(id) }
             }
         }
-        val fresh = _jobs.value.first { it.id == id }
-        launchJob(fresh)
     }
 
     fun remove(id: String) {

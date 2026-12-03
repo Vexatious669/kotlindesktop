@@ -252,9 +252,10 @@ internal object HlsSource {
                 line.startsWith("#") -> Unit
                 else -> {
                     val resolved = resolve(base, line) ?: return@forEach
+                    // RFC 8216: an IV on EXT-X-KEY applies to every following segment until the
+                    // next key tag (METHOD=NONE or a new key). Only a missing IV falls back to
+                    // the media sequence number.
                     segments += HlsSegment(resolved, sequence, key, explicitIv)
-                    // an explicit iv belongs to one segment unless the key line repeats it
-                    explicitIv = null
                     sequence++
                 }
             }
