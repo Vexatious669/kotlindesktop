@@ -1596,7 +1596,7 @@ private fun ServerSettings(
                 var found = 0
                 for ((id, mal, title) in samples) {
                     for (dub in listOf(false, true)) {
-                        found += providers.sources(id, mal, listOf(title), 1.0, dub).size
+                        found += providers.sources(id, mal, listOf(title), 1.0, dub, adult = false).size
                     }
                 }
                 discoveryMessage = if (found == 0) "No servers were found. Check your connection and try again, or open an episode to discover its servers." else "Discovery complete. More servers may appear as you open episodes."

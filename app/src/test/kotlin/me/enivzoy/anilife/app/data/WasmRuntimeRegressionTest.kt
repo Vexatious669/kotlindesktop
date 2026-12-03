@@ -51,6 +51,31 @@ class WasmRuntimeRegressionTest {
 	}
 
 	@Test
+	fun adultModulesAreSkippedForNonAdultTitles() {
+		val root = Files.createTempDirectory("provider-adult-filter")
+		val path = root.resolve("hentai-fixture.wasm")
+		val logger = LoggerFactory.getLogger("AniLife.providers") as Logger
+		val events = ListAppender<ILoggingEvent>().apply { start() }
+		logger.addAppender(events)
+		try {
+			javaClass.getResourceAsStream("/providers/provider-fixture.wasm")!!.use { Files.copy(it, path) }
+			WasmAnimeProviders(WasmProviderFileStore(root))
+				.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false, adult = false)
+			assertFalse(events.list.any { it.formattedMessage.contains("Initialized imported provider hentai-fixture.wasm") })
+
+			events.list.clear()
+			WasmAnimeProviders(WasmProviderFileStore(root))
+				.sources(WasmAnimeTitle(0, null, emptyList()), 1.0, false, adult = true)
+			assertTrue(events.list.any { it.formattedMessage.contains("Initialized imported provider hentai-fixture.wasm") })
+		} finally {
+			logger.detachAppender(events)
+			events.stop()
+			Files.deleteIfExists(path)
+			Files.deleteIfExists(root)
+		}
+	}
+
+	@Test
 	fun serverQueryPreservesTypedOptionalIdsAndTitles() {
 		val query = wasmServerQuery(WasmAnimeTitle(42, 123, listOf("First", "First", "Second")), 1.5, true).toJava()
 		assertEquals(42, query["anilist-id"])
