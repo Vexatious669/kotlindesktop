@@ -93,7 +93,7 @@ internal class WasmAnimeProviders(
                 emptyList()
             }
             val priority = providerPriority().map { it.lowercase() }
-val ranked = if (priority.isEmpty()) {
+            val ranked = if (priority.isEmpty()) {
                 providers
             } else {
                 providers.sortedBy { provider ->
