@@ -67,6 +67,7 @@ class DownloadQueueManager(
 
     private val semaphore = Semaphore(concurrency.coerceAtLeast(1))
     private val handles = mutableMapOf<String, Job>()
+    private val enqueueLock = Any()
 
     fun enqueue(
         title: String,
@@ -81,6 +82,17 @@ class DownloadQueueManager(
         resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
         onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
     ): String {
+        val rootKey = downloadRoot?.let(::localDownloadPathKey)
+        val titleKey = title.trim().lowercase()
+        synchronized(enqueueLock) {
+            _jobs.value.firstOrNull { job ->
+                (job.status == DownloadStatus.Queued || job.status == DownloadStatus.Running) &&
+                    job.episode == episode &&
+                    job.audio.equals(audio, ignoreCase = true) &&
+                    job.title.trim().lowercase() == titleKey &&
+                    (job.downloadRoot?.let(::localDownloadPathKey)) == rootKey
+            }?.let { return it.id }
+        }
         val job = DownloadJob(
             title = title,
             episode = episode,
@@ -94,7 +106,9 @@ class DownloadQueueManager(
             resolve = resolve,
             onDownloaded = onDownloaded,
         )
-        _jobs.update { it + job }
+        synchronized(enqueueLock) {
+            _jobs.update { it + job }
+        }
         launchJob(job)
         return job.id
     }

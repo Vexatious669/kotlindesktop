@@ -100,6 +100,7 @@ import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AutoDetectResult
 import me.enivzoy.anilife.app.data.DetectedFolder
 import me.enivzoy.anilife.app.data.LocalEpisode
+import me.enivzoy.anilife.app.data.entryKey
 import me.enivzoy.anilife.app.data.PortableImportResult
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.DownloadJob
@@ -988,7 +989,7 @@ private fun buildDownloadsHomeItems(
     val items = linkedMapOf<String, DownloadsListItem>()
     episodes.forEach { entry ->
         val anime = entry.anime
-        val key = downloadEpisodeKey(entry)
+        val key = entryKey(entry)
         items[key] = DownloadsListItem(
             key = key,
             title = anime.title,
@@ -1005,7 +1006,7 @@ private fun buildDownloadsHomeItems(
     }
     jobs.forEach { job ->
         val local = job.localEpisode
-        val key = local?.let(::downloadEpisodeKey) ?: "job:${job.id}"
+        val key = local?.let(::entryKey) ?: "job:${job.id}"
         val existing = items[key]
         val title = local?.anime?.title ?: job.anime?.title ?: existing?.anime?.title ?: job.title
         val matchingSeries = items.values.firstOrNull { it.title.trim().equals(title.trim(), ignoreCase = true) }
@@ -1308,7 +1309,7 @@ private fun EpisodeList(
     val selectedEpisodes = remember(episodes, selectedAnime) {
         selectedAnime?.let { anime ->
             episodes.filter { it.anime.id == anime.id }
-                .distinctBy { "${it.anime.id}|${it.episode}|${it.audio}" }
+                .distinctBy(::entryKey)
                 .sortedWith(compareBy({ it.episode }, { it.audio }))
         } ?: emptyList()
     }
@@ -1610,7 +1611,7 @@ private fun EpisodeList(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(selectedEpisodes, key = { it.path.toString() }) { entry ->
+                    items(selectedEpisodes, key = { entryKey(it) }) { entry ->
                         DownloadEpisodeGridCard(
                             entry = entry,
                             coverUrl = selectedCover?.toUri()?.toString() ?: anime.cover,
@@ -1632,7 +1633,7 @@ private fun EpisodeList(
                     contentPadding = PaddingValues(start = 22.dp, end = 22.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    items(selectedEpisodes, key = { it.path.toString() }) { entry ->
+                    items(selectedEpisodes, key = { entryKey(it) }) { entry ->
                         DownloadEpisodeRow(
                             entry = entry,
                             coverUrl = selectedCover?.toUri()?.toString() ?: anime.cover,

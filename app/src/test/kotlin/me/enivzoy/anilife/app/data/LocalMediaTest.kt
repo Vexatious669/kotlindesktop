@@ -8,6 +8,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.nio.file.Path
+import java.util.Properties
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -148,6 +150,85 @@ class LocalMediaTest {
         } finally {
             root.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun duplicatePhysicalDownloadsAreReconciledAndRepaired() {
+        val root = Files.createTempDirectory("AniLife-download-reconcile")
+        try {
+            val series = Files.createDirectory(root.resolve("Hunter x Hunter (2011)"))
+            val video = Files.write(
+                series.resolve("Hunter x Hunter (2011) - E15 - Explosion X Of x Deception.mkv"),
+                byteArrayOf(1, 2, 3, 4),
+            )
+            val path = video.toAbsolutePath().normalize()
+            val anime = AnimeCard(id = 11061, title = "Hunter x Hunter (2011)")
+            val older = LocalEpisode(
+                anime = anime,
+                episode = 15.0,
+                audio = "sub",
+                path = path,
+                bytes = 4,
+                episodeTitle = "Explosion X Of x Deception",
+                updatedAt = 100L,
+            )
+            val newer = older.copy(audio = "dub", updatedAt = 200L)
+            val file = root.resolve("downloads.properties").toFile()
+            writeLegacyDownloadIndex(file, listOf(older, newer))
+
+            val store = LocalDownloadsStore(file)
+            assertEquals(1, store.entries.value.size)
+            assertEquals("dub", store.entries.value.single().audio)
+            assertEquals(200L, store.entries.value.single().updatedAt)
+
+            val repaired = Properties()
+            file.inputStream().use(repaired::load)
+            assertEquals("1", repaired.getProperty("count"))
+            assertEquals(store.entries.value, LocalDownloadsStore(file).entries.value)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun localDownloadIdentityIsThePhysicalPath() {
+        val path = Path.of("episode.mkv")
+        val sub = LocalEpisode(AnimeCard(1, "Example"), 1.0, "sub", path, 1)
+        val dub = sub.copy(audio = "dub")
+        assertEquals(entryKey(sub), entryKey(dub))
+        val upscaled = sub.copy(audio = "4k", path = Path.of("episode_4k.mkv"))
+        assertTrue(entryKey(sub) != entryKey(upscaled))
+    }
+
+    @Test
+    fun windowsDownloadPathsAreCaseInsensitive() {
+        if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+        val upper = Path.of(
+            "C:\\Users\\New User\\Videos\\AniLife\\Hunter x Hunter (2011)\\" +
+                "Hunter x Hunter (2011) - E15 - Explosion X Of x Deception.mkv",
+        )
+        val lower = Path.of(
+            "c:\\users\\new user\\videos\\anilife\\hunter x hunter (2011)\\" +
+                "hunter x hunter (2011) - e15 - explosion x of x deception.mkv",
+        )
+        assertEquals(localDownloadPathKey(upper), localDownloadPathKey(lower))
+    }
+
+    private fun writeLegacyDownloadIndex(file: java.io.File, entries: List<LocalEpisode>) {
+        val properties = Properties()
+        properties.setProperty("count", entries.size.toString())
+        entries.forEachIndexed { index, entry ->
+            val prefix = "entry.$index."
+            properties.setProperty(prefix + "animeId", entry.anime.id.toString())
+            properties.setProperty(prefix + "title", entry.anime.title)
+            properties.setProperty(prefix + "episode", entry.episode.toString())
+            properties.setProperty(prefix + "audio", entry.audio)
+            properties.setProperty(prefix + "path", entry.path.toAbsolutePath().normalize().toString())
+            properties.setProperty(prefix + "bytes", entry.bytes.toString())
+            entry.episodeTitle?.let { properties.setProperty(prefix + "episodeTitle", it) }
+            if (entry.updatedAt > 0L) properties.setProperty(prefix + "updatedAt", entry.updatedAt.toString())
+        }
+        file.outputStream().use { properties.store(it, "Legacy AniLife local episodes") }
     }
 
     @Test

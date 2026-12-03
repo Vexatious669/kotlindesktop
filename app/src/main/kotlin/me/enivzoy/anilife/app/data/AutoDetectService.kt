@@ -252,6 +252,7 @@ internal class AutoDetectService(
                     audio = audio,
                     path = episode.path,
                     bytes = episode.bytes,
+                    updatedAt = fileUpdatedAt(episode.path),
                 )
             }
             anime += match.anime

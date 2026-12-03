@@ -34,6 +34,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.Locale
 import java.util.Properties
 
 private val logger = KotlinLogging.logger {}
@@ -45,6 +46,8 @@ data class LocalEpisode(
     val path: Path,
     val bytes: Long,
     val episodeTitle: String? = null,
+    /** When this physical file was last registered, used to choose between legacy duplicates. */
+    val updatedAt: Long = 0L,
 )
 
 data class DetectedFolder(
@@ -64,8 +67,23 @@ data class PortableImportResult(
 
 internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
     private val lock = Any()
-    private val mutableEntries = MutableStateFlow(readEntries())
+    private val loadedEntries = readEntries()
+    private val mutableEntries = MutableStateFlow(reconcile(loadedEntries))
     val entries = mutableEntries.asStateFlow()
+
+    init {
+        val reconciled = mutableEntries.value
+        if (reconciled.size != loadedEntries.size) {
+            logger.info {
+                "Reconciled local download index: removed ${loadedEntries.size - reconciled.size} duplicate " +
+                    "path record(s), kept ${reconciled.size}."
+            }
+            runCatching { writeEntries(reconciled) }
+                .onFailure { failure ->
+                    logger.warn(failure) { "Could not persist the reconciled local download index." }
+                }
+        }
+    }
 
     fun addAll(episodes: List<LocalEpisode>) = synchronized(lock) {
         if (episodes.isEmpty()) return@synchronized
@@ -76,7 +94,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
 
     fun addMissing(episodes: List<LocalEpisode>) = synchronized(lock) {
         val updated = mutableEntries.value.associateBy(::entryKey).toMutableMap()
-        episodes.forEach { updated.putIfAbsent(entryKey(it), it) }
+        episodes.forEach { entry -> updated.putIfAbsent(entryKey(entry), entry) }
         writeIfChanged(updated.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode })))
     }
 
@@ -100,11 +118,46 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
     fun setPreferEnglishTitles(preferEnglish: Boolean) = setTitleLanguage(if (preferEnglish) "english" else "romaji")
 
     fun remove(episode: LocalEpisode) = synchronized(lock) {
-        val updated = mutableEntries.value.filterNot { entryKey(it) == entryKey(episode) }
+        val key = entryKey(episode)
+        val updated = mutableEntries.value.filterNot { entryKey(it) == key }
         if (updated.size != mutableEntries.value.size) {
             writeEntries(updated)
             mutableEntries.value = updated
         }
+    }
+
+    /**
+     * Legacy stores keyed records by anime/episode/audio, so the same physical file could be
+     * registered twice (for example after downloading the same episode as sub and dub). A file
+     * can only have one current state; keep the record that best matches the file on disk, then
+     * the most recently registered record, without touching the file itself.
+     */
+    private fun reconcile(entries: List<LocalEpisode>): List<LocalEpisode> {
+        val byPath = linkedMapOf<String, LocalEpisode>()
+        entries.forEach { entry ->
+            val key = entryKey(entry)
+            val current = byPath[key]
+            if (current == null || isMoreAuthoritative(entry, current)) byPath[key] = entry
+        }
+        return byPath.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode }))
+    }
+
+    private fun isMoreAuthoritative(candidate: LocalEpisode, current: LocalEpisode): Boolean {
+        val actualBytes = runCatching {
+            if (Files.isRegularFile(candidate.path)) Files.size(candidate.path) else null
+        }.getOrNull()
+        if (actualBytes != null) {
+            val candidateMatchesFile = candidate.bytes == actualBytes
+            val currentMatchesFile = current.bytes == actualBytes
+            if (candidateMatchesFile != currentMatchesFile) return candidateMatchesFile
+        }
+        if (candidate.updatedAt != current.updatedAt) return candidate.updatedAt > current.updatedAt
+        if (candidate.episodeTitle.isNullOrBlank() != current.episodeTitle.isNullOrBlank()) {
+            return !candidate.episodeTitle.isNullOrBlank()
+        }
+        if (candidate.bytes != current.bytes) return candidate.bytes > current.bytes
+        // Deterministic tie-break for legacy rows with no timestamp: the later row wins.
+        return true
     }
 
     private fun readEntries(): List<LocalEpisode> {
@@ -147,6 +200,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
                 path = path,
                 bytes = bytes,
                 episodeTitle = properties.getProperty(prefix + "episodeTitle")?.takeIf(String::isNotBlank),
+                updatedAt = properties.getProperty(prefix + "updatedAt")?.toLongOrNull() ?: 0L,
             )
         }
     }
@@ -184,6 +238,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
             put("audio", entry.audio)
             put("path", entry.path.toAbsolutePath().normalize())
             put("bytes", entry.bytes)
+            if (entry.updatedAt > 0L) put("updatedAt", entry.updatedAt)
         }
         file.parentFile?.let { Files.createDirectories(it.toPath()) }
         val temporary = File(file.parentFile, "${file.name}.tmp")
@@ -207,7 +262,20 @@ companion object {
     }
 }
 
-internal fun entryKey(entry: LocalEpisode): String = "${entry.anime.id}|${entry.episode}|${entry.audio}"
+internal fun entryKey(entry: LocalEpisode): String = localDownloadPathKey(entry.path)
+
+/** Stable identity of the physical file; Windows paths are case-insensitive. */
+internal fun localDownloadPathKey(path: Path): String {
+    val normalized = path.toAbsolutePath().normalize().toString().replace('\\', '/')
+    return if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        normalized.lowercase(Locale.ROOT)
+    } else {
+        normalized
+    }
+}
+
+internal fun fileUpdatedAt(path: Path): Long =
+    runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
 
 object LocalDownloadDiscovery {
     private val videoExtensions = setOf(".ts", ".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov")
@@ -244,6 +312,7 @@ object LocalDownloadDiscovery {
                         path = path.toAbsolutePath().normalize(),
                         bytes = Files.size(path),
                         episodeTitle = metadataEpisodeTitle.takeIf { path.fileName.toString() == metadataFileName },
+                        updatedAt = fileUpdatedAt(path),
                     )
                 }
             }
@@ -300,6 +369,7 @@ object MediaAutoDetector {
                         audio = audio,
                         path = path.toAbsolutePath().normalize(),
                         bytes = Files.size(path),
+                        updatedAt = fileUpdatedAt(path),
                     )
                 }
             }.sortedBy { it.episode }
@@ -410,7 +480,7 @@ object PortableLibraryImporter {
             val card = byId[animeId] ?: AnimeCard(id = animeId, title = title)
             val episode = record.double("episode") ?: return@mapNotNull null
             val audio = record.string("audio")?.lowercase()?.takeIf { it == "sub" || it == "dub" } ?: "sub"
-            LocalEpisode(card, episode, audio, realPath, Files.size(realPath))
+            LocalEpisode(card, episode, audio, realPath, Files.size(realPath), updatedAt = fileUpdatedAt(realPath))
         }
         return PortableImportResult(anime, episodes, missing)
     }
@@ -819,6 +889,7 @@ object DirectMediaDownloader {
             path = destination.toPath(),
             bytes = Files.size(destination.toPath()),
             episodeTitle = episodeTitle?.takeIf(String::isNotBlank),
+            updatedAt = System.currentTimeMillis(),
         )
     }
 
