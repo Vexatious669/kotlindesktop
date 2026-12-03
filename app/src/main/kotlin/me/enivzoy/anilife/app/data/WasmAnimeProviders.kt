@@ -211,11 +211,15 @@ internal class WasmAnimeProviders(
     private val validationCache = ConcurrentHashMap<String, Pair<Long, ProviderValidation>>()
 
     internal fun validateImportedProviders(paths: List<Path>): List<ProviderValidation> = synchronized(COMPONENT_LOCK) {
+        if (!ExtensionIndexer.isProviderSystemEnabled) return emptyList()
         pruneImported(paths)
         paths.map(::validateImported)
     }
 
     internal fun validateImported(path: Path): ProviderValidation = synchronized(COMPONENT_LOCK) {
+        if (!ExtensionIndexer.isProviderSystemEnabled) {
+            return ProviderValidation(ImportedProviderState.Invalid, "Provider system disabled by check.status.")
+        }
         val key = path.toString()
         val stamp = runCatching { Files.getLastModifiedTime(path).toMillis() * 31 + Files.size(path) }.getOrNull()
             ?: return ProviderValidation(ImportedProviderState.Invalid, "The provider file is missing.")

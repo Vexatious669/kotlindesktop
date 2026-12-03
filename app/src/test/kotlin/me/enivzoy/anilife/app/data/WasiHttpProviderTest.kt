@@ -2,12 +2,18 @@ package me.enivzoy.anilife.app.data
 
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WasiHttpProviderTest {
+	@BeforeTest
+	fun enableProviders() {
+		ExtensionIndexer.setProviderSystemEnabledForTests(true)
+	}
+
 	@Test
 	fun wasiHttpImportIsRejectedBeforeInstantiation() = runBlocking {
 		val root = Files.createTempDirectory("wasi-http-provider")

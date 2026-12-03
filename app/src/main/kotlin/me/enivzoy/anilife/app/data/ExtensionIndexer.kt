@@ -78,13 +78,17 @@ object ExtensionIndexer {
         setEnabled(enabled)
     }
 
-    suspend fun sync() {
+    suspend fun sync(statusBodyOverride: String? = null) {
         if (!mutableSyncing.compareAndSet(false, true)) return
         try {
             withContext(Dispatchers.IO) {
-                val ok = runCatching { isIndexStatusOk(getText(STATUS_URL, MAX_STATUS_BYTES)) }
-                    .onFailure { ProviderLog.warn("Provider status check failed", it) }
-                    .getOrDefault(false)
+                val ok = if (statusBodyOverride != null) {
+                    isIndexStatusOk(statusBodyOverride)
+                } else {
+                    runCatching { isIndexStatusOk(getText(STATUS_URL, MAX_STATUS_BYTES)) }
+                        .onFailure { ProviderLog.warn("Provider status check failed", it) }
+                        .getOrDefault(false)
+                }
                 setEnabled(ok)
                 mutableChecked.value = true
                 if (!ok) {

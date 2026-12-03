@@ -1,5 +1,6 @@
 package me.enivzoy.anilife.app.data
 
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -13,6 +14,34 @@ class ExtensionIndexerTest {
         assertFalse(isIndexStatusOk("ok"))
         assertFalse(isIndexStatusOk("OK!"))
         assertFalse(isIndexStatusOk(""))
+    }
+
+    @Test
+    fun notOkStatusDisablesTheProviderSystem() = runBlocking {
+        ExtensionIndexer.setProviderSystemEnabledForTests(true)
+        ExtensionIndexer.sync(statusBodyOverride = "NOTOK")
+
+        assertFalse(ExtensionIndexer.isProviderSystemEnabled)
+        assertFalse(ExtensionIndexer.enabled.value)
+        assertTrue(ExtensionIndexer.checked.value)
+    }
+
+    @Test
+    fun disabledStatusPreventsProviderValidationAndListing() = runBlocking {
+        ExtensionIndexer.setProviderSystemEnabledForTests(false)
+        val root = java.nio.file.Files.createTempDirectory("disabled-provider")
+        try {
+            val path = root.resolve("provider.wasm")
+            java.nio.file.Files.write(path, byteArrayOf(0, 0x61, 0x73, 0x6d, 0x0d, 0, 1, 0))
+            val loader = WasmAnimeProviders(WasmProviderFileStore(root))
+            val catalog = ProviderCatalog(WasmProviderFileStore(root))
+
+            assertTrue(loader.validateImportedProviders(listOf(path)).isEmpty())
+            assertTrue(catalog.importedWithStatus().isEmpty())
+        } finally {
+            ExtensionIndexer.setProviderSystemEnabledForTests(true)
+            root.toFile().deleteRecursively()
+        }
     }
 
     @Test

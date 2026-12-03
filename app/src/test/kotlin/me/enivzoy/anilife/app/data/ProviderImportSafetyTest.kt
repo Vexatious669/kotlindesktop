@@ -4,12 +4,18 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ProviderImportSafetyTest {
+	@BeforeTest
+	fun enableProviders() {
+		ExtensionIndexer.setProviderSystemEnabledForTests(true)
+	}
+
 	@Test
 	fun providersAreCopiedOnlyWhenExplicitlyAdded() = runBlocking {
 		val root = Files.createTempDirectory("separate-provider-lists")
