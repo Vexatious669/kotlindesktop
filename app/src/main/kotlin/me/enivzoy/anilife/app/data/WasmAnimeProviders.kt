@@ -68,6 +68,31 @@ internal fun wasmServerQuery(title: WasmAnimeTitle, episode: Double, dub: Boolea
     ))
 }
 
+internal fun wasmServerQueryV2(
+    title: WasmAnimeTitle,
+    episode: Double,
+    dub: Boolean,
+    language: String? = null,
+    fallbackLanguage: String? = null,
+): WitRecord {
+    val malId = title.malId?.let { WitU32.ofUnsigned(it.coerceIn(0, UINT32_MAX)) }
+    val malType = WitType.option(WitType.createU32())
+    val titles = title.titles.distinct().map { WitString.of(it) }
+    val stringType = WitType.option(WitType.createString())
+    fun optional(value: String?): WitOption =
+        if (value.isNullOrBlank()) WitOption.none(stringType)
+        else WitOption.some(stringType, WitString.of(value.trim().lowercase()))
+    return WitRecord.of(linkedMapOf(
+        "anilist-id" to WitU32.ofUnsigned(title.anilistId.coerceIn(0, UINT32_MAX)),
+        "mal-id" to if (malId != null) WitOption.some(malType, malId) else WitOption.none(malType),
+        "titles" to if (titles.isEmpty()) WitList.empty(WitType.createString()) else WitList.of(titles),
+        "episode" to WitFloat64.of(episode),
+        "dub" to WitBool.of(dub),
+        "language" to optional(language),
+        "fallback-language" to optional(fallbackLanguage),
+    ))
+}
+
 internal class WasmAnimeProviders(
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
     private val limits: WasmProviderLimits = WasmProviderLimits(),
@@ -93,6 +118,8 @@ internal class WasmAnimeProviders(
         episode: Double,
         dub: Boolean,
         refresh: Boolean,
+        language: String? = null,
+        fallbackLanguage: String? = null,
     ): List<AnimeVideoSource> {
         val provider = synchronized(COMPONENT_LOCK) {
             importedProviders(includeAdult = true)
@@ -100,13 +127,21 @@ internal class WasmAnimeProviders(
         } ?: return emptyList()
         ResourceTracker.webViewCreated(title.titles.firstOrNull() ?: "video provider")
         try {
-            return provider.sources(title, episode, dub, refresh)
+            return provider.sources(title, episode, dub, refresh, language, fallbackLanguage)
         } finally {
             ResourceTracker.webViewDestroyed()
         }
     }
 
-    fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean = false, adult: Boolean = false): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
+    fun sources(
+        title: WasmAnimeTitle,
+        episode: Double,
+        dub: Boolean,
+        refresh: Boolean = false,
+        adult: Boolean = false,
+        language: String? = null,
+        fallbackLanguage: String? = null,
+    ): List<AnimeVideoSource> = synchronized(COMPONENT_LOCK) {
         val owner = title.titles.firstOrNull() ?: "video provider"
         // wasm provider stores are browser sandboxes; close them after each lookup
         ResourceTracker.webViewCreated(owner)
@@ -137,7 +172,7 @@ internal class WasmAnimeProviders(
             for (provider in ordered) {
                 if (collected.size >= maxSources || System.nanoTime() >= deadline) break
                 try {
-                    collected += provider.sources(title, episode, dub, refresh)
+                    collected += provider.sources(title, episode, dub, refresh, language, fallbackLanguage)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
@@ -327,13 +362,34 @@ internal class WasmAnimeProviders(
         private val hosts: Set<String>,
     ) {
         private val cache = ConcurrentHashMap<String, CacheValue>()
+        private val supportsV2 = runCatching { component.componentType().hasExport("servers-v2") }
+            .getOrDefault(false)
 
         fun close() = component.close()
 
-        fun sources(title: WasmAnimeTitle, episode: Double, dub: Boolean, refresh: Boolean): List<AnimeVideoSource> {
+        fun sources(
+            title: WasmAnimeTitle,
+            episode: Double,
+            dub: Boolean,
+            refresh: Boolean,
+            language: String? = null,
+            fallbackLanguage: String? = null,
+        ): List<AnimeVideoSource> {
             if (refresh) cache.clear()
             return withInstance(component, hosts, cache) { instance ->
-                val result = instance.invoke("servers", wasmServerQuery(title, episode, dub)) as? Map<*, *>
+                val v2 = if (supportsV2) {
+                    runCatching {
+                        instance.invoke(
+                            "servers-v2",
+                            wasmServerQueryV2(title, episode, dub, language, fallbackLanguage),
+                        ) as? Map<*, *>
+                    }.onFailure {
+                        ProviderLog.warn("Provider $name servers-v2 failed; falling back to servers", it)
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                val result = v2 ?: (instance.invoke("servers", wasmServerQuery(title, episode, dub)) as? Map<*, *>)
                     ?: error("Provider servers response was not a result record.")
                 if (result["isOk"] != true) {
                     ProviderLog.warn("Provider $name returned an error for episode=$episode dub=$dub: ${result["err"]}")

@@ -9,10 +9,14 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.Locale
 import java.util.Properties
 import java.util.UUID
 
 private val settingsLogger = KotlinLogging.logger("AniLife.settings")
+
+internal fun deviceAudioLanguage(): String? =
+    AudioLanguages.parse(Locale.getDefault().language)?.code
 
 const val DEFAULT_DISCORD_APPLICATION_ID = "1567301811604553728"
 val gpuAccelerationModes = setOf("auto", "off")
@@ -68,6 +72,7 @@ data class SubtitleAppearance(
 
 data class AppSettings(
     val audio: String = "sub",
+    val preferredAudioLanguage: String? = deviceAudioLanguage(),
     val serverPriority: List<ServerPreference> = emptyList(),
     val caveServerPriority: List<ServerPreference> = emptyList(),
     val subtitleLanguage: String = "en",
@@ -229,6 +234,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         }
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
+            preferredAudioLanguage = properties.getProperty("preferredAudioLanguage")
+                ?.let { AudioLanguages.parse(it)?.code }
+                ?: deviceAudioLanguage(),
             serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
                 ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
@@ -333,6 +341,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.parentFile?.mkdirs()
         val properties = Properties().apply {
             setProperty("audio", settings.audio)
+            setProperty("preferredAudioLanguage", settings.preferredAudioLanguage.orEmpty())
             setProperty("serverPriorityCount", settings.serverPriority.size.toString())
             settings.serverPriority.forEachIndexed { index, preference ->
                 setProperty("serverPriority${index + 1}Provider", preference.provider)
@@ -456,6 +465,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
 
     private fun AppSettings.validated(): AppSettings = copy(
         audio = if (audio == "dub") "dub" else "sub",
+        preferredAudioLanguage = preferredAudioLanguage?.let { AudioLanguages.parse(it)?.code }
+            ?: deviceAudioLanguage(),
         subtitleLanguage = subtitleLanguage.takeIf { it in supportedSubtitleLanguages } ?: "en",
         playbackBufferSize = playbackBufferSize.takeIf { it in bufferSizes } ?: "auto",
         gpuAcceleration = gpuAcceleration.takeIf { it in gpuAccelerationModes } ?: "auto",

@@ -376,6 +376,9 @@ internal fun DetailScreen(
                                     refresh = exclusions.urls.isNotEmpty(),
                                     adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(d.isAdult, d.genres),
                                     mode = me.enivzoy.anilife.app.data.ProviderSelectionMode.DOWNLOAD,
+                                    language = me.enivzoy.anilife.app.data.SeriesAudioPreferenceStoreInstance.get(d.id)
+                                        ?: settings?.preferredAudioLanguage,
+                                    fallbackLanguage = settings?.preferredAudioLanguage,
                                 )
                                 me.enivzoy.anilife.app.data.pickDownloadSource(fresh, target, exclusions, currentServerPriority())
                             }

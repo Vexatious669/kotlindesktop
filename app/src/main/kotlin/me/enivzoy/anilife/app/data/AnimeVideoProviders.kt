@@ -55,6 +55,7 @@ data class AnimeVideoSource(
     val subtitles: List<AnimeSubtitleSource> = emptyList(),
     val language: String = "",
     val isAdult: Boolean = false,
+    val audioKind: String? = null,
 ) {
     val label: String get() = listOfNotNull(provider, server, quality, format.uppercase()).joinToString(" · ")
     val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(language, audio)
@@ -84,6 +85,33 @@ private fun resolutionOf(quality: String?): Int =
 /** Hentai modules are only queried for 18+ or Ecchi titles. */
 internal fun adultProviderLookup(isAdult: Boolean, genres: List<String>): Boolean =
     isAdult || genres.any { it.equals("Ecchi", ignoreCase = true) }
+
+internal fun prioritizeAudioLanguage(
+    sources: List<AnimeVideoSource>,
+    requested: String?,
+    fallback: String?,
+): List<AnimeVideoSource> {
+    val wanted = requested?.let(::primaryLanguageCode) ?: return sources
+    val fallbackCode = fallback?.let(::primaryLanguageCode)
+    fun rank(source: AnimeVideoSource): Int {
+        val code = source.audioLanguage.code ?: primaryLanguageCode(source.language)
+        return when {
+            code == wanted -> 0
+            fallbackCode != null && code == fallbackCode -> 1
+            source.audioKind == "original" || source.audio.equals("Sub", true) -> 2
+            code == null -> 4
+            else -> 3
+        }
+    }
+    return sources.sortedWith(
+        compareBy<AnimeVideoSource> { rank(it) }.thenByDescending { resolutionOf(it.quality) },
+    )
+}
+
+private fun primaryLanguageCode(raw: String): String? {
+    val value = raw.trim().substringBefore('-').lowercase()
+    return value.takeIf { Regex("^[a-z]{2,3}$").matches(it) }
+}
 
 /** Miruro's public catalog API, following the same AniList-id → episode → provider flow as AniLife. */
 class AnimeVideoProviders(
@@ -227,10 +255,12 @@ class AnimeVideoProviders(
         refresh: Boolean = false,
         adult: Boolean = false,
         mode: ProviderSelectionMode = ProviderSelectionMode.PLAYBACK,
+        language: String? = null,
+        fallbackLanguage: String? = null,
         onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> },
         onPlayable: (AnimeVideoSource) -> Unit = {},
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
-        val cacheKey = "$anilistId|$episode|$dub|$adult|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
+        val cacheKey = "$anilistId|$episode|$dub|$adult|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         val mutex = requestMutexes.computeIfAbsent("$anilistId|$episode|$dub|$adult|${malId ?: 0}") { Mutex() }
         mutex.withLock {
             if (refresh) sourceCache.remove(cacheKey)
@@ -256,14 +286,24 @@ class AnimeVideoProviders(
                     mode = mode,
                     onProgress = onProgress,
                     onSource = onPlayable,
-                ) { provider -> wasmProviders.sourcesFor(provider, title, episode, dub, refresh) }
+                ) { provider ->
+                    wasmProviders.sourcesFor(
+                        providerName = provider,
+                        title = title,
+                        episode = episode,
+                        dub = dub,
+                        refresh = refresh,
+                        language = language,
+                        fallbackLanguage = fallbackLanguage,
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
                 emptyList()
             }
-            val combined = mergeVideoSources(selected)
+            val combined = mergeVideoSources(prioritizeAudioLanguage(selected, language, fallbackLanguage))
             onSourcesDiscovered(combined)
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
             logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }

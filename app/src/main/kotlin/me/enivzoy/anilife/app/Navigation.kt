@@ -35,6 +35,7 @@ sealed interface Screen {
         val episodeTitles: Map<Double, String> = emptyMap(),
         val episodeThumbnails: Map<Double, String> = emptyMap(),
         val providerStatus: String? = null,
+        val playbackNotice: String? = null,
     ) : Screen
 }
 

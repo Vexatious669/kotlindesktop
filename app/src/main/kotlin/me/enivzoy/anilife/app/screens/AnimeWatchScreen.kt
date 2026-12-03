@@ -101,6 +101,8 @@ fun AnimeWatchScreen(
     providers: AnimeVideoProviders,
     initialEpisode: Double? = null,
     initialDub: Boolean = false,
+    preferredLanguage: String? = null,
+    fallbackLanguage: String? = null,
     serverSelectionEnabled: Boolean = false,
     serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
     caveMode: Boolean = false,
@@ -227,7 +229,15 @@ fun AnimeWatchScreen(
         )
     }
 
-    LaunchedEffect(anilistId, activeEpisode, resolveAttempt, episodes.isNotEmpty(), localEntry) {
+    LaunchedEffect(
+        anilistId,
+        activeEpisode,
+        resolveAttempt,
+        episodes.isNotEmpty(),
+        localEntry,
+        preferredLanguage,
+        fallbackLanguage,
+    ) {
         if (activeEpisode == null || episodes.isEmpty()) return@LaunchedEffect
         val local = localEntry
         if (local != null) {
@@ -250,6 +260,8 @@ fun AnimeWatchScreen(
                 episode = activeEpisode,
                 dub = dub,
                 adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
+                language = preferredLanguage,
+                fallbackLanguage = fallbackLanguage,
             )
             val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
             sources = enabled
@@ -467,24 +479,29 @@ fun AnimeWatchScreen(
                         if (caveMode) CaveSearchFallback(title)
                     }
                     else -> {
-                        val grouped = sources.groupBy { it.resolvedLanguage }
+                        val grouped = sources.groupBy {
+                            val kind = it.audioKind ?: if (it.audio.equals("Dub", true)) "dub" else "original"
+                            kind to it.resolvedLanguage
+                        }
                         val serverListState = rememberLazyListState()
                         Box(Modifier.weight(1f)) {
                             LazyColumn(Modifier.fillMaxSize(), state = serverListState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                grouped.forEach { (language, langSources) ->
-                                    if (true) {
-                                        item(key = "lang-$language") {
-                                            Text(
-                                                language.uppercase(),
-                                                color = AniLifeColors.MutedForeground,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 1.5.sp,
-                                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                                            )
-                                        }
+                                grouped.forEach { (group, langSources) ->
+                                    val (kind, language) = group
+                                    item(key = "audio-$kind-$language") {
+                                        Text(
+                                            "$kind · $language".uppercase(),
+                                            color = AniLifeColors.MutedForeground,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.5.sp,
+                                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                        )
                                     }
-                                    items(langSources, key = { "${it.provider}:${it.audio}:${it.server}:${it.url}" }) { source ->
+                                    items(
+                                        langSources,
+                                        key = { "${it.provider}:${it.audio}:${it.server}:${it.url}:${it.language}:${it.audioKind}" },
+                                    ) { source ->
                                         ServerRow(source = source) {
                                             val serverName = source.server.takeIf(String::isNotBlank) ?: source.provider
                                             ActionBreadcrumbs.record("Clicked server: $serverName")
@@ -625,7 +642,7 @@ private fun ServerRow(source: AnimeVideoSource, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(source.provider, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(source.server.takeIf(String::isNotBlank), source.quality, source.format.uppercase(), source.audio).joinToString(" · "),
+                listOfNotNull(source.server.takeIf(String::isNotBlank), source.quality, source.format.uppercase(), source.resolvedLanguage).joinToString(" · "),
                 color = Color.White.copy(alpha = 0.52f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
         }

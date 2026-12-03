@@ -197,6 +197,7 @@ fun AniLifeApp(
     }
     val animeVideoProviders = if (isSillyMode) caveVideoProviders else normalVideoProviders
     val continueStore = if (isSillyMode) me.enivzoy.anilife.app.data.CaveContinueStoreInstance else ContinueStoreInstance
+    val audioPreferences = me.enivzoy.anilife.app.data.SeriesAudioPreferenceStoreInstance
     val repository = remember {
         AniListRepository(
             titleLanguage = settingsStore.settings.value.titleLanguage,
@@ -557,6 +558,8 @@ fun AniLifeApp(
         }
         val startedAt = System.nanoTime()
         val onlineAudio = playbackAudio(audio, settings.audio)
+        val fallbackLanguage = settingsStore.settings.value.preferredAudioLanguage
+        val requestedLanguage = audioPreferences.get(anime.id) ?: fallbackLanguage
         screen = current.copy(
             providerStatus = "Connecting to fastest server (attempt 1 of 4)…",
             audioError = null,
@@ -569,6 +572,8 @@ fun AniLifeApp(
             episode = episode,
             dub = onlineAudio.equals("Dub", ignoreCase = true),
             adult = isSillyMode || me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
+            language = requestedLanguage,
+            fallbackLanguage = fallbackLanguage,
             onProgress = { attempt, total ->
                 scope.launch {
                     val now = screen as? Screen.Player ?: return@launch
@@ -585,6 +590,9 @@ fun AniLifeApp(
                     val now = screen as? Screen.Player ?: return@launch
                     if (generation != playerResolveGeneration.get()) return@launch
                     if (now.detail?.id != anime.id || now.episode != episode || now.url != null) return@launch
+                    if (requestedLanguage == null) {
+                        early.audioLanguage.code?.let { audioPreferences.remember(anime.id, it) }
+                    }
                     screen = now.copy(
                         url = early.url,
                         headers = early.headers,
@@ -593,6 +601,7 @@ fun AniLifeApp(
                         audioResolving = false,
                         audioError = null,
                         providerStatus = null,
+                        playbackNotice = null,
                     )
                 }
             },
@@ -637,6 +646,24 @@ fun AniLifeApp(
             if (isSillyMode) null else anime.title,
         )
         val numbers = (rows.map { it.number } + localNumbers).distinct().sorted()
+        val requestedCode = requestedLanguage?.let {
+            me.enivzoy.anilife.app.data.AudioLanguages.parse(it)?.code
+        }
+        val selectedCode = selected.audioLanguage.code
+        val languageNotice = if (requestedCode != null && selectedCode != null && selectedCode != requestedCode) {
+            val wanted = me.enivzoy.anilife.app.data.AudioLanguages.displayName(
+                me.enivzoy.anilife.app.data.AudioLanguage(code = requestedCode),
+            )
+            "$wanted audio isn't available for this episode; using ${selected.resolvedLanguage}."
+        } else {
+            null
+        }
+        if (languageNotice != null) {
+            me.enivzoy.anilife.app.data.ServerLog.warn(
+                "Requested audio=$requestedCode unavailable episode=$episode; using ${selected.language.ifBlank { "unspecified" }}",
+            )
+        }
+        if (requestedCode == null) selectedCode?.let { audioPreferences.remember(anime.id, it) }
         screen = now.copy(
             title = "${anime.title} · Episode $label · ${selected.provider} ${selected.quality ?: selected.format.uppercase()}",
             url = selected.url,
@@ -644,8 +671,9 @@ fun AniLifeApp(
             alternatives = enabled,
             audioTrack = onlineAudio,
             audioResolving = false,
-            audioError = null,
+            audioError = languageNotice,
             providerStatus = null,
+            playbackNotice = languageNotice,
             episode = episode,
             episodeTitle = rows.firstOrNull { it.number == episode }?.title,
             episodes = numbers,
@@ -669,6 +697,8 @@ fun AniLifeApp(
         scope.launch {
             try {
                 val titles = listOfNotNull(anime.title, anime.titleRomaji, anime.titleNative) + anime.synonyms
+                val fallbackLanguage = settingsStore.settings.value.preferredAudioLanguage
+                val requestedLanguage = audioPreferences.get(anime.id) ?: fallbackLanguage
                 val sources = animeVideoProviders.sources(
                     anilistId = anime.id,
                     malId = anime.malId,
@@ -677,6 +707,8 @@ fun AniLifeApp(
                     dub = onlineAudio.equals("Dub", ignoreCase = true),
                     adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
                     mode = me.enivzoy.anilife.app.data.ProviderSelectionMode.DOWNLOAD,
+                    language = requestedLanguage,
+                    fallbackLanguage = fallbackLanguage,
                 )
                 val source = me.enivzoy.anilife.app.data.pickDownloadSource(
                     sources,
@@ -728,6 +760,8 @@ fun AniLifeApp(
                             refresh = exclusions.urls.isNotEmpty(),
                             adult = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
                             mode = me.enivzoy.anilife.app.data.ProviderSelectionMode.DOWNLOAD,
+                            language = requestedLanguage,
+                            fallbackLanguage = fallbackLanguage,
                         )
                         me.enivzoy.anilife.app.data.pickDownloadSource(
                             fresh,
@@ -1011,6 +1045,9 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         providers = animeVideoProviders,
                         initialEpisode = target.initialEpisode,
                         initialDub = settings.audio.equals("dub", ignoreCase = true),
+                        preferredLanguage = audioPreferences.get(target.detail.id)
+                            ?: settings.preferredAudioLanguage,
+                        fallbackLanguage = settings.preferredAudioLanguage,
                         serverSelectionEnabled = target.serverSelectionEnabled,
                         serverPriority = if (isSillyMode) settings.caveServerPriority else settings.serverPriority,
                         caveMode = isSillyMode,
@@ -1018,6 +1055,9 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         continueStore = continueStore,
                         onBack = ::goBack,
                         onPlay = { title, url, headers, alternatives, episode, episodeTitle, episodes, episodeTitles, episodeThumbnails ->
+                            alternatives.firstOrNull { it.url == url }?.audioLanguage?.code?.let {
+                                audioPreferences.remember(target.detail.id, it)
+                            }
                             navigateTo(
                                 Screen.Player(
                                     title = title,
@@ -1093,6 +1133,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                             audioResolving = target.audioResolving,
                             audioError = target.audioError,
                             providerStatus = target.providerStatus,
+                            playbackNotice = target.playbackNotice,
                             episode = target.episode,
                             episodeTitle = target.episodeTitle,
                             durationMinutes = target.detail?.duration,
@@ -1116,6 +1157,12 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                 // A manual choice supersedes any in-flight automatic resolution.
                                 playerResolveJob?.cancel()
                                 playerResolveGeneration.incrementAndGet()
+                                target.detail?.id?.let { seriesId ->
+                                    audioPreferences.remember(
+                                        seriesId,
+                                        source.audioLanguage.code ?: source.language,
+                                    )
+                                }
                                 logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality} url=${redactForLog(source.url)}" }
                                 screen = target.copy(
                                     title = "${target.detail?.title ?: target.title.substringBefore(" · Episode ")} · Episode ${formatPlayerEpisode(target.episode ?: 1.0)} · ${source.provider} ${source.quality ?: source.format.uppercase()}",
@@ -1125,6 +1172,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                     audioResolving = false,
                                     audioError = null,
                                     providerStatus = null,
+                                    playbackNotice = null,
                                 )
                             },
                             onSmartDownload = { nextEpisode ->
@@ -1144,6 +1192,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                         audioResolving = false,
                                         audioError = null,
                                         providerStatus = "Connecting to fastest server (attempt 1 of 4)…",
+                                        playbackNotice = null,
                                     )
                                     screen = optimistic
                                     playerResolveJob = scope.launch {

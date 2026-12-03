@@ -128,6 +128,7 @@ fun PlayerScreen(
     audioResolving: Boolean = false,
     audioError: String? = null,
     providerStatus: String? = null,
+    playbackNotice: String? = null,
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
@@ -694,10 +695,18 @@ fun PlayerScreen(
         },
     ) {
         if (!isPipMode) videoSurface(Modifier.fillMaxSize())
+        var localPlaybackNotice by remember(playbackNotice) { mutableStateOf(playbackNotice) }
+        LaunchedEffect(playbackNotice) {
+            if (playbackNotice != null) {
+                delay(6_000L)
+                localPlaybackNotice = null
+            }
+        }
         val notice = screenshotNotice
             ?: engine?.switchError
             ?: engine?.error
             ?: providerStatus
+            ?: localPlaybackNotice
             ?: engine?.takeIf { it.isLoading && it.videoFrame == null }?.let { "Buffering…" }
         if (notice != null) {
             Text(
