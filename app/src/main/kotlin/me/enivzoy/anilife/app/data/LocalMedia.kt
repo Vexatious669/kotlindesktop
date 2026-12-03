@@ -34,6 +34,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import java.util.Locale
 import java.util.Properties
 
 private val logger = KotlinLogging.logger {}
@@ -45,6 +46,8 @@ data class LocalEpisode(
     val path: Path,
     val bytes: Long,
     val episodeTitle: String? = null,
+    /** When this physical file was last registered, used to choose between legacy duplicates. */
+    val updatedAt: Long = 0L,
 )
 
 data class DetectedFolder(
@@ -64,8 +67,23 @@ data class PortableImportResult(
 
 internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
     private val lock = Any()
-    private val mutableEntries = MutableStateFlow(readEntries())
+    private val loadedEntries = readEntries()
+    private val mutableEntries = MutableStateFlow(reconcile(loadedEntries))
     val entries = mutableEntries.asStateFlow()
+
+    init {
+        val reconciled = mutableEntries.value
+        if (reconciled.size != loadedEntries.size) {
+            logger.info {
+                "Reconciled local download index: removed ${loadedEntries.size - reconciled.size} duplicate " +
+                    "path record(s), kept ${reconciled.size}."
+            }
+            runCatching { writeEntries(reconciled) }
+                .onFailure { failure ->
+                    logger.warn(failure) { "Could not persist the reconciled local download index." }
+                }
+        }
+    }
 
     fun addAll(episodes: List<LocalEpisode>) = synchronized(lock) {
         if (episodes.isEmpty()) return@synchronized
@@ -76,7 +94,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
 
     fun addMissing(episodes: List<LocalEpisode>) = synchronized(lock) {
         val updated = mutableEntries.value.associateBy(::entryKey).toMutableMap()
-        episodes.forEach { updated.putIfAbsent(entryKey(it), it) }
+        episodes.forEach { entry -> updated.putIfAbsent(entryKey(entry), entry) }
         writeIfChanged(updated.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode })))
     }
 
@@ -100,54 +118,102 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
     fun setPreferEnglishTitles(preferEnglish: Boolean) = setTitleLanguage(if (preferEnglish) "english" else "romaji")
 
     fun remove(episode: LocalEpisode) = synchronized(lock) {
-        val updated = mutableEntries.value.filterNot { entryKey(it) == entryKey(episode) }
+        val key = entryKey(episode)
+        val updated = mutableEntries.value.filterNot { entryKey(it) == key }
         if (updated.size != mutableEntries.value.size) {
             writeEntries(updated)
             mutableEntries.value = updated
         }
     }
 
+    /**
+     * Legacy stores keyed records by anime/episode/audio, so the same physical file could be
+     * registered twice (for example after downloading the same episode as sub and dub). A file
+     * can only have one current state; keep the record that best matches the file on disk, then
+     * the most recently registered record, without touching the file itself.
+     */
+    private fun reconcile(entries: List<LocalEpisode>): List<LocalEpisode> {
+        val byPath = linkedMapOf<String, LocalEpisode>()
+        entries.forEach { entry ->
+            val key = entryKey(entry)
+            val current = byPath[key]
+            if (current == null || isMoreAuthoritative(entry, current)) byPath[key] = entry
+        }
+        return byPath.values.sortedWith(compareBy({ it.anime.title.lowercase() }, { it.episode }))
+    }
+
+    private fun isMoreAuthoritative(candidate: LocalEpisode, current: LocalEpisode): Boolean {
+        val actualBytes = runCatching {
+            if (Files.isRegularFile(candidate.path)) Files.size(candidate.path) else null
+        }.getOrNull()
+        if (actualBytes != null) {
+            val candidateMatchesFile = candidate.bytes == actualBytes
+            val currentMatchesFile = current.bytes == actualBytes
+            if (candidateMatchesFile != currentMatchesFile) return candidateMatchesFile
+        }
+        if (candidate.updatedAt != current.updatedAt) return candidate.updatedAt > current.updatedAt
+        if (candidate.episodeTitle.isNullOrBlank() != current.episodeTitle.isNullOrBlank()) {
+            return !candidate.episodeTitle.isNullOrBlank()
+        }
+        if (candidate.bytes != current.bytes) return candidate.bytes > current.bytes
+        // Deterministic tie-break for legacy rows with no timestamp: the later row wins.
+        return true
+    }
+
     private fun readEntries(): List<LocalEpisode> {
         if (!file.isFile) return emptyList()
         val properties = Properties()
-        file.inputStream().use(properties::load)
-        val count = properties.getProperty("count")?.toIntOrNull() ?: return emptyList()
+        try {
+            file.inputStream().use(properties::load)
+        } catch (failure: Exception) {
+            logger.warn(failure) { "Could not read the local download index; keeping the file for recovery." }
+            return emptyList()
+        }
+        val count = properties.getProperty("count")?.toIntOrNull()?.coerceIn(0, MAX_ENTRIES) ?: return emptyList()
         return (0 until count).mapNotNull { index ->
-            val prefix = "entry.$index."
-            val id = properties.getProperty(prefix + "animeId")?.toLongOrNull() ?: return@mapNotNull null
-            val title = properties.getProperty(prefix + "title")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-            val episode = properties.getProperty(prefix + "episode")?.toDoubleOrNull() ?: return@mapNotNull null
-            val path = properties.getProperty(prefix + "path")?.let(Path::of) ?: return@mapNotNull null
-            val bytes = properties.getProperty(prefix + "bytes")?.toLongOrNull() ?: 0L
-            val airingEpisode = properties.getProperty(prefix + "airingEpisode")?.toIntOrNull()
-            val airingAt = properties.getProperty(prefix + "airingAt")?.toLongOrNull()
-            LocalEpisode(
-                anime = AnimeCard(
-                    id = id,
-                    title = title,
-                    titleRomaji = properties.getProperty(prefix + "titleRomaji"),
-                    titleEnglish = properties.getProperty(prefix + "titleEnglish"),
-                    titleNative = properties.getProperty(prefix + "titleNative"),
-                    malId = properties.getProperty(prefix + "malId")?.toLongOrNull(),
-                    cover = properties.getProperty(prefix + "cover"),
-                    color = properties.getProperty(prefix + "color"),
-                    banner = properties.getProperty(prefix + "banner"),
-                    format = properties.getProperty(prefix + "format"),
-                    status = properties.getProperty(prefix + "status"),
-                    episodes = properties.getProperty(prefix + "totalEpisodes")?.toIntOrNull(),
-                    score = properties.getProperty(prefix + "score")?.toDoubleOrNull(),
-                    year = properties.getProperty(prefix + "year")?.toIntOrNull(),
-                    season = properties.getProperty(prefix + "season"),
-                    genres = properties.getProperty(prefix + "genres")?.split('|')?.filter(String::isNotBlank).orEmpty(),
-                    nextAiring = if (airingEpisode != null && airingAt != null) NextAiring(airingEpisode, airingAt) else null,
-                    isAdult = properties.getProperty(prefix + "isAdult")?.toBooleanStrictOrNull() ?: false,
-                ),
-                episode = episode,
-                audio = properties.getProperty(prefix + "audio") ?: "sub",
-                path = path,
-                bytes = bytes,
-                episodeTitle = properties.getProperty(prefix + "episodeTitle")?.takeIf(String::isNotBlank),
-            )
+            // One malformed or migrated row (for example a Windows-illegal path from another OS)
+            // must not hide every valid download in the index.
+            runCatching {
+                val prefix = "entry.$index."
+                val id = properties.getProperty(prefix + "animeId")?.toLongOrNull() ?: return@runCatching null
+                val title = properties.getProperty(prefix + "title")?.takeIf(String::isNotBlank)
+                    ?: return@runCatching null
+                val episode = properties.getProperty(prefix + "episode")?.toDoubleOrNull()
+                    ?: return@runCatching null
+                val path = properties.getProperty(prefix + "path")?.let(Path::of)
+                    ?: return@runCatching null
+                val bytes = properties.getProperty(prefix + "bytes")?.toLongOrNull() ?: 0L
+                val airingEpisode = properties.getProperty(prefix + "airingEpisode")?.toIntOrNull()
+                val airingAt = properties.getProperty(prefix + "airingAt")?.toLongOrNull()
+                LocalEpisode(
+                    anime = AnimeCard(
+                        id = id,
+                        title = title,
+                        titleRomaji = properties.getProperty(prefix + "titleRomaji"),
+                        titleEnglish = properties.getProperty(prefix + "titleEnglish"),
+                        titleNative = properties.getProperty(prefix + "titleNative"),
+                        malId = properties.getProperty(prefix + "malId")?.toLongOrNull(),
+                        cover = properties.getProperty(prefix + "cover"),
+                        color = properties.getProperty(prefix + "color"),
+                        banner = properties.getProperty(prefix + "banner"),
+                        format = properties.getProperty(prefix + "format"),
+                        status = properties.getProperty(prefix + "status"),
+                        episodes = properties.getProperty(prefix + "totalEpisodes")?.toIntOrNull(),
+                        score = properties.getProperty(prefix + "score")?.toDoubleOrNull(),
+                        year = properties.getProperty(prefix + "year")?.toIntOrNull(),
+                        season = properties.getProperty(prefix + "season"),
+                        genres = properties.getProperty(prefix + "genres")?.split('|')?.filter(String::isNotBlank).orEmpty(),
+                        nextAiring = if (airingEpisode != null && airingAt != null) NextAiring(airingEpisode, airingAt) else null,
+                        isAdult = properties.getProperty(prefix + "isAdult")?.toBooleanStrictOrNull() ?: false,
+                    ),
+                    episode = episode,
+                    audio = properties.getProperty(prefix + "audio") ?: "sub",
+                    path = path,
+                    bytes = bytes,
+                    episodeTitle = properties.getProperty(prefix + "episodeTitle")?.takeIf(String::isNotBlank),
+                    updatedAt = properties.getProperty(prefix + "updatedAt")?.toLongOrNull() ?: 0L,
+                )
+            }.getOrNull()
         }
     }
 
@@ -184,6 +250,7 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
             put("audio", entry.audio)
             put("path", entry.path.toAbsolutePath().normalize())
             put("bytes", entry.bytes)
+            if (entry.updatedAt > 0L) put("updatedAt", entry.updatedAt)
         }
         file.parentFile?.let { Files.createDirectories(it.toPath()) }
         val temporary = File(file.parentFile, "${file.name}.tmp")
@@ -199,6 +266,8 @@ internal class LocalDownloadsStore(private val file: File = downloadsFile()) {
     }
 
 companion object {
+    private const val MAX_ENTRIES = 100_000
+
     fun cave(): LocalDownloadsStore = LocalDownloadsStore(downloadsFile("cave-downloads.properties"))
 
     fun downloadsFile(name: String = "downloads.properties"): File {
@@ -207,7 +276,30 @@ companion object {
     }
 }
 
-internal fun entryKey(entry: LocalEpisode): String = "${entry.anime.id}|${entry.episode}|${entry.audio}"
+internal fun entryKey(entry: LocalEpisode): String = localDownloadPathKey(entry.path)
+
+/**
+ * True when [path] is a file AniLife created under [root]. Imported or auto-detected libraries
+ * can point at the user's own folder, so removing an index row must not delete those originals.
+ */
+internal fun isManagedDownloadPath(path: Path, root: Path): Boolean {
+    val pathKey = localDownloadPathKey(path)
+    val rootKey = localDownloadPathKey(root).trimEnd('/')
+    return pathKey == rootKey || pathKey.startsWith("$rootKey/")
+}
+
+/** Stable identity of the physical file; Windows paths are case-insensitive. */
+internal fun localDownloadPathKey(path: Path): String {
+    val normalized = path.toAbsolutePath().normalize().toString().replace('\\', '/')
+    return if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        normalized.lowercase(Locale.ROOT)
+    } else {
+        normalized
+    }
+}
+
+internal fun fileUpdatedAt(path: Path): Long =
+    runCatching { Files.getLastModifiedTime(path).toMillis() }.getOrDefault(0L)
 
 object LocalDownloadDiscovery {
     private val videoExtensions = setOf(".ts", ".mkv", ".mp4", ".m4v", ".webm", ".avi", ".mov")
@@ -218,34 +310,55 @@ object LocalDownloadDiscovery {
             paths.filter(Files::isDirectory).filter { !CaveDownloadArea.contains(it) }.sorted().toList()
         }
         return seriesDirectories.flatMap { directory ->
-            val infoPath = directory.resolve("Resources").resolve("info.json")
-            if (!Files.isRegularFile(infoPath)) return@flatMap emptyList()
-            val info = Json.parseToJsonElement(Files.readString(infoPath)).jsonObject
-            val id = info["animeId"]?.jsonPrimitive?.content?.toLongOrNull() ?: return@flatMap emptyList()
-            val title = info["title"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank) ?: return@flatMap emptyList()
-            val anime = AnimeCard(
-                id = id,
-                title = title,
-                cover = info["coverUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
-                banner = info["bannerUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
-            )
-            val audio = info["audio"]?.jsonPrimitive?.content?.takeIf { it == "dub" } ?: "sub"
-            val metadataFileName = info["fileName"]?.jsonPrimitive?.content
-            val metadataEpisodeTitle = info["episodeTitle"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)
-            Files.list(directory).use { paths ->
-                paths.filter { path ->
-                    Files.isRegularFile(path) && !CaveDownloadArea.contains(path) && path.fileName.toString().substringAfterLast('.', "").let { ".$it".lowercase() in videoExtensions }
-                }.sorted().toList().mapNotNull { path ->
-                    val episode = MediaAutoDetector.episodeNumber(path.fileName.toString()) ?: return@mapNotNull null
-                    LocalEpisode(
-                        anime = anime,
-                        episode = episode,
-                        audio = audio,
-                        path = path.toAbsolutePath().normalize(),
-                        bytes = Files.size(path),
-                        episodeTitle = metadataEpisodeTitle.takeIf { path.fileName.toString() == metadataFileName },
-                    )
+            // One truncated info.json or unreadable folder must not abort discovery for the rest
+            // of the library.
+            runCatching {
+                val infoPath = directory.resolve("Resources").resolve("info.json")
+                if (!Files.isRegularFile(infoPath)) return@runCatching emptyList()
+                val info = Json.parseToJsonElement(Files.readString(infoPath)).jsonObject
+                val id = info["animeId"]?.jsonPrimitive?.content?.toLongOrNull()
+                    ?: return@runCatching emptyList()
+                val title = info["title"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)
+                    ?: return@runCatching emptyList()
+                val anime = AnimeCard(
+                    id = id,
+                    title = title,
+                    cover = info["coverUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
+                    banner = info["bannerUrl"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank),
+                )
+                val seriesAudio = info["audio"]?.jsonPrimitive?.content?.takeIf { it == "dub" } ?: "sub"
+                val metadataFileName = info["fileName"]?.jsonPrimitive?.content
+                val metadataEpisodeTitle = info["episodeTitle"]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)
+                Files.list(directory).use { paths ->
+                    paths.filter { path ->
+                        Files.isRegularFile(path) && !CaveDownloadArea.contains(path) && path.fileName.toString().substringAfterLast('.', "").let { ".$it".lowercase() in videoExtensions }
+                    }.sorted().toList().mapNotNull { path ->
+                        val name = path.fileName.toString()
+                        val episode = MediaAutoDetector.episodeNumber(name) ?: return@mapNotNull null
+                        // New downloads tag the filename with their audio language, so a folder
+                        // that holds both sub and dub files is discovered correctly even though
+                        // Resources/info.json only describes the most recent download.
+                        val audio = when {
+                            name.contains("[dub]", ignoreCase = true) -> "dub"
+                            name.contains("[sub]", ignoreCase = true) -> "sub"
+                            else -> seriesAudio
+                        }
+                        LocalEpisode(
+                            anime = anime,
+                            episode = episode,
+                            audio = audio,
+                            path = path.toAbsolutePath().normalize(),
+                            bytes = Files.size(path),
+                            episodeTitle = metadataEpisodeTitle.takeIf { name == metadataFileName },
+                            updatedAt = fileUpdatedAt(path),
+                        )
+                    }
                 }
+            }.getOrElse { failure ->
+                logger.warn(failure) {
+                    "Skipping unreadable download folder ${directory.fileName}: ${failure.message}"
+                }
+                emptyList()
             }
         }
     }
@@ -300,6 +413,7 @@ object MediaAutoDetector {
                         audio = audio,
                         path = path.toAbsolutePath().normalize(),
                         bytes = Files.size(path),
+                        updatedAt = fileUpdatedAt(path),
                     )
                 }
             }.sortedBy { it.episode }
@@ -410,7 +524,7 @@ object PortableLibraryImporter {
             val card = byId[animeId] ?: AnimeCard(id = animeId, title = title)
             val episode = record.double("episode") ?: return@mapNotNull null
             val audio = record.string("audio")?.lowercase()?.takeIf { it == "sub" || it == "dub" } ?: "sub"
-            LocalEpisode(card, episode, audio, realPath, Files.size(realPath))
+            LocalEpisode(card, episode, audio, realPath, Files.size(realPath), updatedAt = fileUpdatedAt(realPath))
         }
         return PortableImportResult(anime, episodes, missing)
     }
@@ -504,6 +618,7 @@ object DirectMediaDownloader {
             val safeEpisodeTitle = episodeTitle?.takeIf(String::isNotBlank)?.let { " - ${safeName(it)}" }.orEmpty()
             val destination = File(directory, "${safeName(animeTitle)} - E$episodeLabel$safeEpisodeTitle.${extension.removePrefix(".")}")
             val temporary = File(directory, "${destination.name}.${java.util.UUID.randomUUID()}.part")
+            var moved = false
             try {
                 val requestBuilder = HttpRequest.newBuilder(uri)
                     .timeout(Duration.ofMinutes(30))
@@ -539,8 +654,10 @@ object DirectMediaDownloader {
                 input.use { stream ->
                     temporary.outputStream().use { output ->
                         while (true) {
+                            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                             val read = stream.read(buffer)
                             if (read < 0) break
+                            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                             output.write(buffer, 0, read)
                             downloaded += read.toLong()
                             val fraction = totalBytes?.takeIf { it > 0L }?.let { downloadProgressFraction(downloaded, it) }
@@ -548,6 +665,7 @@ object DirectMediaDownloader {
                         }
                     }
                 }
+                if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                 logger.info { "download finished host=${request.uri().host} bytes=$downloaded expected=$totalBytes" }
                 require(downloaded > 0L) { "The video server returned an empty file." }
                 try {
@@ -555,9 +673,14 @@ object DirectMediaDownloader {
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
+                moved = true
+                if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                 finalizeDownload(destination, downloadRoot, animeTitle, episode, audio, anime, episodeTitle)
             } catch (error: Throwable) {
                 Files.deleteIfExists(temporary.toPath())
+                // A cancelled or failed attempt must not leave a complete file behind that
+                // discovery would immediately resurrect.
+                if (moved) Files.deleteIfExists(destination.toPath())
                 throw error
             }
         }
@@ -645,6 +768,7 @@ object DirectMediaDownloader {
         // the url is tokenized; never write the query string to the log
         logger.info { "ffmpeg stream: ${redactUrl(validated.url)} kind=${validated.kind} (${validated.detail})" }
         val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        var moved = false
         try {
             var lastSize = -1L
             var drops = 0
@@ -683,14 +807,18 @@ object DirectMediaDownloader {
             require(bytes > 0L) {
                 "The stream download produced an empty file."
             }
+            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
             try {
                 Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            moved = true
+            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
             return finalizeDownload(destination, downloadRoot, animeTitle, episode, audio, anime, episodeTitle)
         } catch (error: Throwable) {
             Files.deleteIfExists(temporary.toPath())
+            if (moved) Files.deleteIfExists(destination.toPath())
             throw error
         } finally {
             if (process.isAlive) process.destroyForcibly()
@@ -716,11 +844,13 @@ object DirectMediaDownloader {
             destination.parentFile,
             "${destination.name}.${java.util.UUID.randomUUID()}.part." + if (playlist.isFragmented) "mp4" else "ts",
         )
+        var produced: File? = null
         try {
             logger.info { "hls download: ${redactUrl(source.url)} segments=${playlist.segments.size} fragmented=${playlist.isFragmented}" }
             val bytes = HlsSource.downloadMediaPlaylist(playlist, source.headers, raw.toPath()) { written, fraction ->
                 onProgress?.invoke(written, null, fraction)
             }
+            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
             require(bytes > 0L) { "The provider sent a playlist without any segments." }
             val ffmpeg = findFfmpeg()
             if (ffmpeg == null) {
@@ -731,6 +861,8 @@ object DirectMediaDownloader {
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(raw.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
+                produced = target
+                if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                 return finalizeDownload(target, downloadRoot, animeTitle, episode, audio, anime, episodeTitle)
             }
             val remux = ProcessBuilder(
@@ -739,6 +871,7 @@ object DirectMediaDownloader {
             ).redirectErrorStream(true).start()
             val log = remux.inputStream.bufferedReader().use { it.readText() }
             val exit = remux.waitFor()
+            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
             if (exit != 0) {
                 val rawTarget = File(destination.parentFile, destination.name.removeSuffix(".mkv") + raw.extension)
                 logger.warn {
@@ -749,6 +882,8 @@ object DirectMediaDownloader {
                 } catch (_: AtomicMoveNotSupportedException) {
                     Files.move(raw.toPath(), rawTarget.toPath(), StandardCopyOption.REPLACE_EXISTING)
                 }
+                produced = rawTarget
+                if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
                 return finalizeDownload(rawTarget, downloadRoot, animeTitle, episode, audio, anime, episodeTitle)
             }
             require(temporary.isFile && temporary.length() > 0L) { "The stream download produced an empty file." }
@@ -757,7 +892,12 @@ object DirectMediaDownloader {
             } catch (_: AtomicMoveNotSupportedException) {
                 Files.move(temporary.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
             }
+            produced = destination
+            if (!coroutineContext.isActive) throw CancellationException("Download cancelled.")
             return finalizeDownload(destination, downloadRoot, animeTitle, episode, audio, anime, episodeTitle)
+        } catch (error: Throwable) {
+            produced?.let { Files.deleteIfExists(it.toPath()) }
+            throw error
         } finally {
             Files.deleteIfExists(raw.toPath())
             File(temporary.absolutePath).delete()
@@ -819,6 +959,7 @@ object DirectMediaDownloader {
             path = destination.toPath(),
             bytes = Files.size(destination.toPath()),
             episodeTitle = episodeTitle?.takeIf(String::isNotBlank),
+            updatedAt = System.currentTimeMillis(),
         )
     }
 

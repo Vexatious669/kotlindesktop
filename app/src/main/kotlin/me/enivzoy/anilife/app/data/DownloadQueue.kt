@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
@@ -42,6 +43,7 @@ data class DownloadJob(
     val anime: AnimeCard? = null,
     val episodeTitle: String? = null,
     val headers: Map<String, String> = emptyMap(),
+    val provider: String? = null,
     val maxHeight: Int = Int.MAX_VALUE,
     val resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
     val status: DownloadStatus = DownloadStatus.Queued,
@@ -61,12 +63,16 @@ class DownloadQueueManager(
     private val scope: CoroutineScope,
     private val concurrency: Int = 3,
     private val runner: DownloadRunner? = null,
+    private val performance: SeriesProviderPerformanceStore = SeriesProviderPerformanceStoreInstance,
 ) {
     private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
     val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
 
     private val semaphore = Semaphore(concurrency.coerceAtLeast(1))
-    private val handles = mutableMapOf<String, Job>()
+    private val handles = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private val transferDurations = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val retriesInFlight = mutableSetOf<String>()
+    private val enqueueLock = Any()
 
     fun enqueue(
         title: String,
@@ -77,24 +83,40 @@ class DownloadQueueManager(
         anime: AnimeCard? = null,
         episodeTitle: String? = null,
         headers: Map<String, String> = emptyMap(),
+        provider: String? = null,
         maxHeight: Int = Int.MAX_VALUE,
         resolve: (suspend (exclusions: DownloadSourceExclusions) -> AnimeVideoSource?)? = null,
         onDownloaded: ((DownloadJob, LocalEpisode) -> Unit)? = null,
     ): String {
+        val effectiveRoot = downloadRoot ?: DirectMediaDownloader.defaultDownloadDirectory()
+        val rootKey = localDownloadPathKey(effectiveRoot)
+        val titleKey = title.trim().lowercase()
         val job = DownloadJob(
             title = title,
             episode = episode,
             url = url,
             audio = audio,
-            downloadRoot = downloadRoot,
+            downloadRoot = effectiveRoot,
             anime = anime,
             episodeTitle = episodeTitle,
             headers = headers,
+            provider = provider,
             maxHeight = maxHeight,
             resolve = resolve,
             onDownloaded = onDownloaded,
         )
-        _jobs.update { it + job }
+        synchronized(enqueueLock) {
+            // Check and insert under the same lock: two callers must not both observe "no job"
+            // and enqueue the same episode.
+            _jobs.value.firstOrNull { existing ->
+                (existing.status == DownloadStatus.Queued || existing.status == DownloadStatus.Running) &&
+                    existing.episode == episode &&
+                    existing.audio.equals(audio, ignoreCase = true) &&
+                    existing.title.trim().lowercase() == titleKey &&
+                    existing.downloadRoot?.let(::localDownloadPathKey) == rootKey
+            }?.let { return it.id }
+            _jobs.update { it + job }
+        }
         launchJob(job)
         return job.id
     }
@@ -109,8 +131,22 @@ class DownloadQueueManager(
                         } else it
                     }
                 }
+                val startedAt = System.nanoTime()
                 try {
                     val result = download(job)
+                    val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+                    val transferMs = transferDurations.remove(job.id) ?: elapsedMs
+                    job.provider?.let { provider ->
+                        job.anime?.let { anime ->
+                            performance.recordDownload(
+                                seriesId = anime.id.toString(),
+                                providerId = provider,
+                                bytes = result.bytes,
+                                elapsedMs = transferMs,
+                                isNsfw = adultProviderLookup(anime.isAdult, anime.genres),
+                            )
+                        }
+                    }
                     coroutineContext.ensureActive()
                     _jobs.update { list ->
                         list.map {
@@ -137,6 +173,17 @@ class DownloadQueueManager(
                     _jobs.update { list -> list.map { if (it.id == job.id) it.copy(status = DownloadStatus.Cancelled) else it } }
                     throw e
                 } catch (t: Throwable) {
+                    transferDurations.remove(job.id)
+                    job.provider?.let { provider ->
+                        job.anime?.let { anime ->
+                            performance.recordFailure(
+                                seriesId = anime.id.toString(),
+                                providerId = provider,
+                                isNsfw = adultProviderLookup(anime.isAdult, anime.genres),
+                                resolutionMs = (System.nanoTime() - startedAt) / 1_000_000L,
+                            )
+                        }
+                    }
                     _jobs.update { list ->
                         list.map {
                             if (it.id == job.id) it.copy(
@@ -165,7 +212,12 @@ class DownloadQueueManager(
             val url = source?.url ?: job.url
             val headers = source?.headers ?: job.headers
             try {
+                var firstProgressAt = 0L
+                var lastProgressAt = 0L
                 val progress: (Long, Long?, Float?) -> Unit = { downloaded: Long, total: Long?, fraction: Float? ->
+                    val now = System.nanoTime()
+                    if (firstProgressAt == 0L) firstProgressAt = now
+                    lastProgressAt = now
                     _jobs.update { list ->
                         list.map { current ->
                             if (current.id != job.id) current
@@ -177,20 +229,25 @@ class DownloadQueueManager(
                         }
                     }
                 }
-                if (runner != null) {
-                    return runner.run(job, url, headers, progress)
+                val episode = if (runner != null) {
+                    runner.run(job, url, headers, progress)
+                } else {
+                    val downloader = requireNotNull(repository) { "No download runner is configured." }
+                    downloader.downloadDirect(
+                        url = url,
+                        animeTitle = job.title,
+                        episode = job.episode,
+                        audio = job.audio,
+                        downloadRoot = job.downloadRoot,
+                        headers = headers,
+                        maxHeight = job.maxHeight,
+                        onProgress = progress,
+                    )
                 }
-                val downloader = requireNotNull(repository) { "No download runner is configured." }
-                return downloader.downloadDirect(
-                    url = url,
-                    animeTitle = job.title,
-                    episode = job.episode,
-                    audio = job.audio,
-                    downloadRoot = job.downloadRoot,
-                    headers = headers,
-                    maxHeight = job.maxHeight,
-                    onProgress = progress,
-                )
+                if (firstProgressAt > 0L && lastProgressAt > firstProgressAt) {
+                    transferDurations[job.id] = (lastProgressAt - firstProgressAt) / 1_000_000L
+                }
+                return episode
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Throwable) {
@@ -255,13 +312,39 @@ class DownloadQueueManager(
     fun retry(id: String) {
         val job = _jobs.value.firstOrNull { it.id == id } ?: return
         if (job.status != DownloadStatus.Failed && job.status != DownloadStatus.Cancelled) return
-        _jobs.update { list ->
-            list.map {
-                if (it.id == id) it.copy(status = DownloadStatus.Queued, downloaded = 0L, total = null, progressFraction = null, error = null) else it
+        synchronized(enqueueLock) {
+            if (!retriesInFlight.add(id)) return
+        }
+        scope.launch {
+            try {
+                // The old coroutine may still be blocked in a socket read; wait for it to
+                // observe cancellation before starting the next attempt, otherwise both
+                // attempts write the same destination and the last status wins arbitrarily.
+                handles[id]?.cancelAndJoin()
+                synchronized(enqueueLock) {
+                    handles.remove(id)
+                    _jobs.update { list ->
+                        list.map {
+                            if (it.id == id) {
+                                it.copy(
+                                    status = DownloadStatus.Queued,
+                                    downloaded = 0L,
+                                    total = null,
+                                    progressFraction = null,
+                                    error = null,
+                                )
+                            } else {
+                                it
+                            }
+                        }
+                    }
+                }
+                val fresh = _jobs.value.firstOrNull { it.id == id } ?: return@launch
+                launchJob(fresh)
+            } finally {
+                synchronized(enqueueLock) { retriesInFlight.remove(id) }
             }
         }
-        val fresh = _jobs.value.first { it.id == id }
-        launchJob(fresh)
     }
 
     fun remove(id: String) {

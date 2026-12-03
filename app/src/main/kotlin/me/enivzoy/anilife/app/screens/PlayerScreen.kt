@@ -62,7 +62,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Slider
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.AnimeEpisode
@@ -127,6 +127,8 @@ fun PlayerScreen(
     alternatives: List<AnimeVideoSource> = emptyList(),
     audioResolving: Boolean = false,
     audioError: String? = null,
+    providerStatus: String? = null,
+    playbackNotice: String? = null,
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
@@ -693,9 +695,18 @@ fun PlayerScreen(
         },
     ) {
         if (!isPipMode) videoSurface(Modifier.fillMaxSize())
+        var localPlaybackNotice by remember(playbackNotice) { mutableStateOf(playbackNotice) }
+        LaunchedEffect(playbackNotice) {
+            if (playbackNotice != null) {
+                delay(6_000L)
+                localPlaybackNotice = null
+            }
+        }
         val notice = screenshotNotice
             ?: engine?.switchError
             ?: engine?.error
+            ?: providerStatus
+            ?: localPlaybackNotice
             ?: engine?.takeIf { it.isLoading && it.videoFrame == null }?.let { "Buffering…" }
         if (notice != null) {
             Text(
@@ -790,7 +801,7 @@ fun PlayerScreen(
                 else simulatedPosition = seconds.coerceIn(0.0, fallbackDurationSeconds)
             },
             bottomLeftActions = {
-                Icon(Icons.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))
                 Slider(
                     value = settings.volume.toFloat(),
                     onValueChange = { onSettingsChange(settings.copy(volume = it.toInt())) },

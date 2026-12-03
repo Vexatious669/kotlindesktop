@@ -93,6 +93,23 @@ class AppSettingsTest {
         assertEquals(UpdateChannel.RELEASE, AppSettings().updateChannel)
         assertEquals(UpdateChannel.RELEASE, UpdateChannel.parse("unknown"))
         assertEquals(UpdateChannel.HOTFIX, UpdateChannel.parse(" hotfix "))
+        assertEquals(UpdateChannel.CANDIDATE, UpdateChannel.parse("candidate"))
+        assertEquals(
+            listOf("Testing", "Pre-release", "Hotfix", "Release", "Candidate"),
+            UpdateChannel.entries.map { it.label },
+        )
+    }
+
+    @Test
+    fun candidateUpdateChannelPersistsAcrossRestart() {
+        val root = Files.createTempDirectory("AniLife-settings-candidate")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            AppSettingsStore(file).update { it.copy(updateChannel = UpdateChannel.CANDIDATE) }
+            assertEquals(UpdateChannel.CANDIDATE, AppSettingsStore(file).settings.value.updateChannel)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
     }
 
     @Test

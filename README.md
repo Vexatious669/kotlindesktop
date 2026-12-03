@@ -29,7 +29,7 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 ### Providers and safety
 
-- Streams use the built-in Miruro integration and nine bundled WebAssembly providers: animeheaven, animeonsen, animepahe, anipm, anizone, megaplay, rift, uniquestream and zoko.
+- Streams use the built-in Miruro integration. Additional WebAssembly providers can be imported from **Settings > Providers**.
 - The Providers page checks imported modules without running guest code and reports Ready, Unsupported or Invalid. Ready does not guarantee a working stream.
 - Imported modules must be at most **4 MiB** and must not import `wasi:http/` or `wasi:sockets/`. JavaScript bundles from `componentize-js` are unsupported; build providers in Rust.
 - Bundled and supported imported providers use fuel, memory and execution-time limits. Provider HTTP requests are restricted to declared hosts; filesystem and process execution access are not directly granted.
@@ -37,7 +37,7 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 ### Diagnostic logging
 
-- Logging is **off by default**. Enable **Settings > App > Experimental > Diagnostic logging** and reproduce the issue to collect diagnostics.
+- Logging is **off by default**. Enable **Settings > Diagnostics** and reproduce the issue to collect diagnostics. While any opt-in experimental feature under **Settings > App > Experimental** is enabled, diagnostics are forced on and the switch is locked; the saved preference is restored when the last experimental feature is turned off.
 - App, updater, provider and server logs: `%LOCALAPPDATA%\AniLife\logs`. Discord log: `%LOCALAPPDATA%\AniLife\discord-presence.log`. Older logs remain in `%APPDATA%\AniLife\logs`.
 - Review logs for private information before sharing; redaction is best-effort. Turning logging off retains existing logs; update status markers and JVM crash dumps may still be created.
 
@@ -103,7 +103,7 @@ You need JDK 21. Gradle downloads everything else.
 | `mpv` | A JNA binding to the libmpv client and render API |
 | `app` | The Compose UI, providers, downloads, MAL sync and Discord presence |
 
-The bundled provider modules are in `app/src/main/resources/providers`. They all implement one WIT interface and run as WASI Preview 2 components.
+AniLife ships without bundled provider modules. Imported providers implement one WIT interface and run as WASI Preview 2 components; see **Settings > Providers**.
 
 ## How playback works
 

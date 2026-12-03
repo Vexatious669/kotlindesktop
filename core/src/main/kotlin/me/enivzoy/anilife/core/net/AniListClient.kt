@@ -540,7 +540,8 @@ class AniListClient(
         maxAgeSeconds: Long = 0,
     ): JsonObject {
         val key = cacheKey(query, variables)
-        val cached = cache?.get(key)
+        // Cache files and eviction must never run on the caller's (usually UI) dispatcher.
+        val cached = withContext(Dispatchers.IO) { cache?.get(key) }
         if (cached != null && maxAgeSeconds > 0 && clock() - cached.savedAtMillis <= maxAgeSeconds * 1_000L) {
             return cached.data
         }
@@ -549,14 +550,19 @@ class AniListClient(
             fetch(query, variables)
         } catch (failure: Exception) {
             if (failure is CancellationException) throw failure
-            if (cached != null) {
+            // Stale data is a network/API fallback, not a blanket catch for programming errors.
+            if (cached != null && (failure is java.io.IOException || failure is AniListException)) {
                 logger.warn { "anilist request failed; serving stale cache: ${failure.message}" }
                 return cached.data
             }
             throw failure
         }
 
-        cache?.put(key, data)
+        // maxAge 0 means "never serve this fresh"; storing it would only create dead keys that
+        // evict useful home/search/detail entries.
+        if (maxAgeSeconds > 0) {
+            withContext(Dispatchers.IO) { cache?.put(key, data) }
+        }
         return data
     }
 

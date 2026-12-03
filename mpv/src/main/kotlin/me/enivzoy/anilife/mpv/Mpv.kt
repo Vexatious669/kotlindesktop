@@ -274,7 +274,7 @@ class Mpv(
         val height: Int,
         private val format: String = "bgra",
     ) : AutoCloseable {
-        private var closed = false
+        private val closed = AtomicBoolean(false)
         private val stride = width * 4
         private val pixels = Memory(width.toLong() * height * 4L)
         private val frameBytes = ByteArray(width * height * 4)
@@ -317,28 +317,33 @@ class Mpv(
         }
 
         /** True when mpv has a decoded frame waiting to be painted. */
-        fun needsRender(): Boolean {
-            if (closed) return false
+        fun needsRender(): Boolean = synchronized(this) {
+            // `close()` frees the native render context; both methods share this monitor so a
+            // render worker cannot touch a context that is being destroyed.
+            if (closed.get()) return false
             val flags = callLong(mpvRenderContextUpdate, arrayOf<Any?>(context))
-            return flags and MPV_RENDER_UPDATE_FRAME != 0L
+            flags and MPV_RENDER_UPDATE_FRAME != 0L
         }
 
         /**
          * Paints the current frame and copies it into [frameBytes]. The returned array is reused
          * by the next call, so callers must consume it before rendering again.
          */
-        fun render(): ByteArray? {
-            if (closed) return null
+        fun render(): ByteArray? = synchronized(this) {
+            if (closed.get()) return null
             val code = callInt(mpvRenderContextRender, arrayOf<Any?>(context, renderParams))
             if (code != MPV_ERROR_NONE) return null
             pixels.read(0, frameBytes, 0, frameBytes.size)
-            return frameBytes
+            frameBytes
         }
 
         override fun close() {
-            if (closed) return
-            closed = true
-            callVoid(mpvRenderContextFree, arrayOf<Any?>(context))
+            if (!closed.compareAndSet(false, true)) return
+            // Wait for an in-flight render before freeing the context. A double close is a no-op,
+            // so the worker's finally block and engine.close() can both call this safely.
+            synchronized(this) {
+                callVoid(mpvRenderContextFree, arrayOf<Any?>(context))
+            }
         }
     }
 
@@ -467,8 +472,12 @@ class Mpv(
     private fun callVoid(fn: Function, args: Array<Any?>) = fn.invokeVoid(args)
 
     private fun cstr(s: String): Pointer {
-        val mem = Memory(s.length + 1L)
-        mem.setString(0, s, "UTF-8")
+        // JNA sizes native buffers in bytes, not UTF-16 characters. A non-ASCII path or title
+        // used to under-allocate and either trip bounds checking or write past the buffer.
+        val bytes = s.toByteArray(Charsets.UTF_8)
+        val mem = Memory(bytes.size + 1L)
+        mem.write(0, bytes, 0, bytes.size)
+        mem.setByte(bytes.size.toLong(), 0)
         return mem
     }
 

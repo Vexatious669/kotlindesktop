@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
 import java.net.InetSocketAddress
+import java.net.URI
 import java.nio.file.Files
 import java.time.Instant
 import java.time.format.DateTimeFormatter
@@ -13,6 +14,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -220,6 +222,32 @@ class HlsSourceTest {
     }
 
     private val headers = mapOf("Referer" to "https://provider.example/")
+
+    @Test
+    fun explicitIvAppliesUntilTheNextKeyTag() {
+        val playlist = assertNotNull(
+            HlsSource.parseMediaPlaylist(
+                """
+                    #EXTM3U
+                    #EXT-X-MEDIA-SEQUENCE:7
+                    #EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x000102030405060708090A0B0C0D0E0F
+                    #EXTINF:4.0,
+                    first.ts
+                    #EXTINF:4.0,
+                    second.ts
+                    #EXT-X-KEY:METHOD=NONE
+                    #EXTINF:4.0,
+                    clear.ts
+                """.trimIndent(),
+                URI("https://cdn.example/media.m3u8"),
+            ),
+        )
+        assertEquals(3, playlist.segments.size)
+        val expectedIv = ByteArray(16) { it.toByte() }
+        assertContentEquals(expectedIv, playlist.segments[0].explicitIv)
+        assertContentEquals(expectedIv, playlist.segments[1].explicitIv)
+        assertNull(playlist.segments[2].explicitIv)
+    }
 
     @Test
     fun retriesRateLimitedPlaylistAfterRetryAfterHeader() = runBlocking {

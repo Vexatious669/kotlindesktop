@@ -4,6 +4,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 import me.enivzoy.anilife.core.diagnostics.ResourceTracker
 import kotlinx.serialization.json.Json
@@ -52,6 +54,8 @@ data class AnimeVideoSource(
     val headers: Map<String, String>,
     val subtitles: List<AnimeSubtitleSource> = emptyList(),
     val language: String = "",
+    val isAdult: Boolean = false,
+    val audioKind: String? = null,
 ) {
     val label: String get() = listOfNotNull(provider, server, quality, format.uppercase()).joinToString(" · ")
     val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(language, audio)
@@ -82,6 +86,33 @@ private fun resolutionOf(quality: String?): Int =
 internal fun adultProviderLookup(isAdult: Boolean, genres: List<String>): Boolean =
     isAdult || genres.any { it.equals("Ecchi", ignoreCase = true) }
 
+internal fun prioritizeAudioLanguage(
+    sources: List<AnimeVideoSource>,
+    requested: String?,
+    fallback: String?,
+): List<AnimeVideoSource> {
+    val wanted = requested?.let(::primaryLanguageCode) ?: return sources
+    val fallbackCode = fallback?.let(::primaryLanguageCode)
+    fun rank(source: AnimeVideoSource): Int {
+        val code = source.audioLanguage.code ?: primaryLanguageCode(source.language)
+        return when {
+            code == wanted -> 0
+            fallbackCode != null && code == fallbackCode -> 1
+            source.audioKind == "original" || source.audio.equals("Sub", true) -> 2
+            code == null -> 4
+            else -> 3
+        }
+    }
+    return sources.sortedWith(
+        compareBy<AnimeVideoSource> { rank(it) }.thenByDescending { resolutionOf(it.quality) },
+    )
+}
+
+private fun primaryLanguageCode(raw: String): String? {
+    val value = raw.trim().substringBefore('-').lowercase()
+    return value.takeIf { Regex("^[a-z]{2,3}$").matches(it) }
+}
+
 /** Miruro's public catalog API, following the same AniList-id → episode → provider flow as AniLife. */
 class AnimeVideoProviders(
     private val http: HttpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build(),
@@ -97,6 +128,8 @@ class AnimeVideoProviders(
     private val malEpisodeTitleCache = ConcurrentHashMap<Long, Map<Int, String>>()
     private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long)
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
+    private val requestMutexes = ConcurrentHashMap<String, Mutex>()
+    private val selector = SmartProviderSelector()
     private val wasmProviders by lazy {
         WasmAnimeProviders(
             files = files,
@@ -221,44 +254,74 @@ class AnimeVideoProviders(
         dub: Boolean,
         refresh: Boolean = false,
         adult: Boolean = false,
+        mode: ProviderSelectionMode = ProviderSelectionMode.PLAYBACK,
+        language: String? = null,
+        fallbackLanguage: String? = null,
+        onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> },
+        onPlayable: (AnimeVideoSource) -> Unit = {},
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
-        val cacheKey = "$anilistId|$episode|$dub|$adult|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
-        if (refresh) sourceCache.remove(cacheKey)
-        else sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let { return@withContext it.sources }
-        val startedAt = System.nanoTime()
-        ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
-        val extra = try {
-            wasmProviders.sources(
-                WasmAnimeTitle(anilistId, malId, titles.filter(String::isNotBlank).distinct()),
-                episode,
-                dub,
-                refresh,
-                adult,
-            )
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
-            emptyList()
-        }
-        val combined = mergeVideoSources(extra)
-        onSourcesDiscovered(combined)
-        val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-        logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
-        ProviderLog.info("Lookup completed episode=$episode dub=$dub wasm=${extra.size} merged=${combined.size} elapsedMs=$elapsedMs")
-        ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
-        if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
-        if (combined.isNotEmpty()) {
-            if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
-                val now = System.currentTimeMillis()
-                sourceCache.entries.removeIf { it.value.expiresAt <= now }
-                if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
-                    sourceCache.entries.minByOrNull { it.value.expiresAt }?.let { sourceCache.remove(it.key) }
-                }
+        val cacheKey = "$anilistId|$episode|$dub|$adult|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
+        val mutex = requestMutexes.computeIfAbsent("$anilistId|$episode|$dub|$adult|${malId ?: 0}") { Mutex() }
+        mutex.withLock {
+            if (refresh) sourceCache.remove(cacheKey)
+            else sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
+                return@withLock it.sources
             }
-            sourceCache[cacheKey] = CachedSources(combined, System.currentTimeMillis() + SOURCE_CACHE_TTL_MS)
+            val startedAt = System.nanoTime()
+            ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
+            val title = WasmAnimeTitle(anilistId, malId, titles.filter(String::isNotBlank).distinct())
+            val names = try {
+                wasmProviders.providerNames(adult)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ProviderLog.warn("Could not list WebAssembly providers episode=$episode dub=$dub", failure)
+                emptyList()
+            }
+            val selected = try {
+                selector.select(
+                    seriesId = anilistId.toString(),
+                    providers = names,
+                    isNsfw = adult,
+                    mode = mode,
+                    onProgress = onProgress,
+                    onSource = onPlayable,
+                ) { provider ->
+                    wasmProviders.sourcesFor(
+                        providerName = provider,
+                        title = title,
+                        episode = episode,
+                        dub = dub,
+                        refresh = refresh,
+                        language = language,
+                        fallbackLanguage = fallbackLanguage,
+                    )
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
+                emptyList()
+            }
+            val combined = mergeVideoSources(prioritizeAudioLanguage(selected, language, fallbackLanguage))
+            onSourcesDiscovered(combined)
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+            logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
+            ProviderLog.info("Lookup completed episode=$episode dub=$dub merged=${combined.size} elapsedMs=$elapsedMs")
+            ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
+            if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
+            if (combined.isNotEmpty()) {
+                if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
+                    val now = System.currentTimeMillis()
+                    sourceCache.entries.removeIf { it.value.expiresAt <= now }
+                    if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
+                        sourceCache.entries.minByOrNull { it.value.expiresAt }?.let { sourceCache.remove(it.key) }
+                    }
+                }
+                sourceCache[cacheKey] = CachedSources(combined, System.currentTimeMillis() + SOURCE_CACHE_TTL_MS)
+            }
+            combined
         }
-        combined
     }
 
     private suspend fun title(anilistId: Long): String? {

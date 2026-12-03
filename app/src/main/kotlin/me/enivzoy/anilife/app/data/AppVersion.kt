@@ -20,10 +20,11 @@ internal enum class ReleaseSuffix(val rank: Int) {
 }
 
 enum class UpdateChannel(val label: String) {
-    RELEASE("Release"),
     TESTING("Testing"),
     PRE("Pre-release"),
     HOTFIX("Hotfix"),
+    RELEASE("Release"),
+    CANDIDATE("Candidate"),
     ;
 
     internal fun accepts(version: AppVersion): Boolean = when (this) {
@@ -31,6 +32,7 @@ enum class UpdateChannel(val label: String) {
         TESTING -> version.suffix == ReleaseSuffix.TESTING
         PRE -> version.suffix == ReleaseSuffix.PRE
         HOTFIX -> version.suffix == ReleaseSuffix.HOTFIX
+        CANDIDATE -> true
     }
 
     companion object {
@@ -124,6 +126,18 @@ internal fun parseAppVersion(raw: String?): AppVersion? {
 /** Canonical version string without a leading `v`; null when [raw] is not a valid version. */
 internal fun normalizeAppVersion(raw: String?): String? = parseAppVersion(raw)?.normalized()
 
+private val RELEASE_SUFFIX_PATTERN = Regex("-(TESTING|PRE|RELEASE|HOTFIX)$", RegexOption.IGNORE_CASE)
+
+/**
+ * Parses a GitHub release tag, accepting case-insensitive channel suffixes. The strict
+ * [parseAppVersion] remains the parser for application versions and manifest payloads.
+ */
+internal fun parseReleaseTag(raw: String?): AppVersion? {
+    val value = raw?.trim() ?: return null
+    val normalizedSuffix = value.replace(RELEASE_SUFFIX_PATTERN) { "-${it.groupValues[1].uppercase()}" }
+    return parseAppVersion(normalizedSuffix)
+}
+
 /**
  * True only when [candidate] is strictly newer than [current] and the current channel may accept
  * it: a stable install never accepts a PRE/TESTING build.
@@ -136,4 +150,6 @@ internal fun isUpdateAllowed(
     current: AppVersion,
     candidate: AppVersion,
     updateChannel: UpdateChannel,
-): Boolean = candidate.isNewerThan(current) && updateChannel.accepts(candidate)
+): Boolean =
+    updateChannel == UpdateChannel.CANDIDATE ||
+        (candidate.isNewerThan(current) && updateChannel.accepts(candidate))

@@ -97,6 +97,13 @@ fun ProvidersScreen(
         }
     }
 
+    fun syncAndRefresh() {
+        scope.launch {
+            ExtensionIndexer.sync()
+            refresh()
+        }
+    }
+
     val dropTarget = remember {
         object : DragAndDropTarget {
             override fun onDrop(event: DragAndDropEvent): Boolean {
@@ -119,6 +126,10 @@ fun ProvidersScreen(
                 return true
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        ExtensionIndexer.sync()
     }
 
     LaunchedEffect(indexSyncing) {
@@ -173,11 +184,15 @@ fun ProvidersScreen(
             }
         }
 
-        if (indexSyncing) {
+        if (!indexChecked || indexSyncing) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
-                Text("Syncing extension index…", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                Text(
+                    if (indexSyncing) "Checking provider status…" else "Loading provider status…",
+                    color = AniLifeColors.MutedForeground,
+                    fontSize = 12.sp,
+                )
             }
         }
 
@@ -194,7 +209,31 @@ fun ProvidersScreen(
         }
 
         if (!loading) {
-            if (imported.isEmpty()) {
+            if (indexChecked && !indexEnabled) {
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.ExtensionOff,
+                        contentDescription = null,
+                        tint = AniLifeColors.Destructive,
+                        modifier = Modifier.size(52.dp),
+                    )
+                    Text(
+                        "Provider modules on disk are not loaded while the kill switch is active.",
+                        color = AniLifeColors.MutedForeground,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 460.dp),
+                    )
+                    OutlinedButton(onClick = { syncAndRefresh() }) {
+                        Text("Re-check provider status", fontSize = 14.sp, lineHeight = 18.sp)
+                    }
+                }
+            } else if (imported.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -222,6 +261,7 @@ fun ProvidersScreen(
                                 scope.launch { refresh(importProviderFiles(selected, catalog)) }
                             }
                         },
+                        enabled = indexEnabled,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AniLifeColors.Primary,
@@ -230,7 +270,7 @@ fun ProvidersScreen(
                     ) {
                         Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(onClick = { refresh() }) {
+                    OutlinedButton(onClick = { syncAndRefresh() }) {
                         Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
@@ -266,6 +306,7 @@ fun ProvidersScreen(
                                 scope.launch { refresh(importProviderFiles(selected, catalog)) }
                             }
                         },
+                        enabled = indexEnabled,
                         shape = RoundedCornerShape(10.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AniLifeColors.Primary,
@@ -274,7 +315,7 @@ fun ProvidersScreen(
                     ) {
                         Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    OutlinedButton(onClick = { refresh() }) {
+                    OutlinedButton(onClick = { syncAndRefresh() }) {
                         Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }

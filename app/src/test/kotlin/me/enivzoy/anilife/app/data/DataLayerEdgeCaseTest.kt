@@ -147,6 +147,21 @@ class DataLayerEdgeCaseTest {
 
             assertTrue(updater.download(Update("1.1.0", "", validUrl, payload.size.toLong(), sha256), dest))
             assertEquals(payload.toList(), Files.readAllBytes(dest).toList())
+
+            val noDigest = root.resolve("no-digest.exe")
+            assertFailsWith<UpdateException> {
+                updater.download(Update("1.1.0", "", validUrl, payload.size.toLong(), ""), noDigest)
+            }
+            assertFalse(Files.exists(noDigest))
+
+            val plainHttp = root.resolve("plain-http.exe")
+            assertFailsWith<UpdateException> {
+                updater.download(
+                    Update("1.1.0", "", "http://example.com/a.exe", payload.size.toLong(), sha256),
+                    plainHttp,
+                )
+            }
+            assertFalse(Files.exists(plainHttp))
         } finally {
             server.stop(0)
             root.toFile().deleteRecursively()

@@ -24,19 +24,78 @@ class DiagnosticLoggingTest {
 		val root = Files.createTempDirectory("logging-settings")
 		val file = root.resolve("settings.properties").toFile()
 		try {
-			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+			assertFalse(AppSettingsStore(file).settings.value.diagnosticsEnabled)
 			file.writeText("audio=sub\n")
 			val store = AppSettingsStore(file)
-			assertFalse(store.settings.value.expDiagnosticLogging)
-			store.update { it.copy(expDiagnosticLogging = true) }
-			assertTrue(AppSettingsStore(file).settings.value.expDiagnosticLogging)
-			store.update { it.copy(expDiagnosticLogging = false) }
-			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
-			file.writeText("expDiagnosticLogging=invalid\n")
-			assertFalse(AppSettingsStore(file).settings.value.expDiagnosticLogging)
+			assertFalse(store.settings.value.diagnosticsEnabled)
+			store.update { it.copy(diagnosticsEnabled = true) }
+			assertTrue(AppSettingsStore(file).settings.value.diagnosticsEnabled)
+			store.update { it.copy(diagnosticsEnabled = false) }
+			assertFalse(AppSettingsStore(file).settings.value.diagnosticsEnabled)
+			file.writeText("expDiagnosticLogging=true\n")
+			assertTrue(AppSettingsStore(file).settings.value.diagnosticsEnabled)
+			file.writeText("diagnosticsEnabled=false\nexpDiagnosticLogging=true\n")
+			assertFalse(AppSettingsStore(file).settings.value.diagnosticsEnabled)
+			file.writeText("diagnosticsEnabled=invalid\n")
+			assertFalse(AppSettingsStore(file).settings.value.diagnosticsEnabled)
 		} finally {
 			Files.deleteIfExists(file.toPath())
 			Files.deleteIfExists(root)
+		}
+	}
+
+	@Test
+	fun experimentalFeaturesForceEffectiveDiagnosticsWithoutOverwritingPreference() {
+		val base = AppSettings(diagnosticsEnabled = false)
+		assertFalse(base.experimentalFeaturesEnabled)
+		assertFalse(base.effectiveDiagnosticsEnabled)
+		assertFalse(base.diagnosticsLocked)
+
+		val one = base.copy(expAsyncFetching = true)
+		assertTrue(one.experimentalFeaturesEnabled)
+		assertTrue(one.effectiveDiagnosticsEnabled)
+		assertTrue(one.diagnosticsLocked)
+		assertFalse(one.diagnosticsEnabled)
+
+		val multiple = one.copy(expPagination = true, expSmartDownloads = true)
+		assertTrue(multiple.effectiveDiagnosticsEnabled)
+
+		assertFalse(multiple.copy(expAsyncFetching = false, expPagination = false, expSmartDownloads = false).effectiveDiagnosticsEnabled)
+		val preferenceOnly = base.copy(diagnosticsEnabled = true)
+		assertTrue(preferenceOnly.effectiveDiagnosticsEnabled)
+		assertFalse(preferenceOnly.experimentalFeaturesEnabled)
+		assertTrue(
+			base.copy(diagnosticsEnabled = true, expAsyncFetching = true)
+				.copy(expAsyncFetching = false)
+				.effectiveDiagnosticsEnabled,
+		)
+		// Default-on compatibility toggles are not opt-in experiments and cannot force logs.
+		assertFalse(
+			base.copy(
+				expDebouncedSearch = true,
+				expImageCaching = true,
+				expFadeTransitions = true,
+				expHardwareScrolling = true,
+				expMpvBuffering = true,
+			).experimentalFeaturesEnabled,
+		)
+	}
+
+	@Test
+	fun diagnosticsPolicyUpdatesTheActualLoggingSwitch() {
+		DiagnosticLogging.suppressedForSession = false
+		try {
+			DiagnosticLogging.syncWith(AppSettings(diagnosticsEnabled = false))
+			assertFalse(DiagnosticLogging.active)
+			DiagnosticLogging.syncWith(AppSettings(diagnosticsEnabled = true))
+			assertTrue(DiagnosticLogging.active)
+			DiagnosticLogging.syncWith(AppSettings(diagnosticsEnabled = false, expAsyncFetching = true))
+			assertTrue(DiagnosticLogging.active)
+			DiagnosticLogging.syncWith(AppSettings(diagnosticsEnabled = false))
+			assertFalse(DiagnosticLogging.active)
+		} finally {
+			DiagnosticLogging.enabled = false
+			DiagnosticLogging.suppressedForSession = false
 		}
 	}
 

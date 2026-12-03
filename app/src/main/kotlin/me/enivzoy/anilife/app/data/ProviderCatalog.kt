@@ -22,6 +22,7 @@ class ProviderCatalog(
     }
 
     suspend fun importedWithStatus(): List<ImportedProviderStatus> = withContext(Dispatchers.IO) {
+        if (!ExtensionIndexer.isProviderSystemEnabled) return@withContext emptyList()
         val modules = imported()
         val validations = loader.validateImportedProviders(modules.map { it.path })
         modules.zip(validations) { module, validation ->

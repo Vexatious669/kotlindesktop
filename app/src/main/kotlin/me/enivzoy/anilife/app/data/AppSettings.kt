@@ -1,11 +1,22 @@
 ﻿package me.enivzoy.anilife.app.data
 
 import androidx.compose.ui.input.key.Key
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.util.Locale
 import java.util.Properties
+import java.util.UUID
+
+private val settingsLogger = KotlinLogging.logger("AniLife.settings")
+
+internal fun deviceAudioLanguage(): String? =
+    AudioLanguages.parse(Locale.getDefault().language)?.code
 
 const val DEFAULT_DISCORD_APPLICATION_ID = "1567301811604553728"
 val gpuAccelerationModes = setOf("auto", "off")
@@ -61,6 +72,7 @@ data class SubtitleAppearance(
 
 data class AppSettings(
     val audio: String = "sub",
+    val preferredAudioLanguage: String? = deviceAudioLanguage(),
     val serverPriority: List<ServerPreference> = emptyList(),
     val caveServerPriority: List<ServerPreference> = emptyList(),
     val subtitleLanguage: String = "en",
@@ -136,7 +148,7 @@ data class AppSettings(
     val expFadeTransitions: Boolean = true,
     val expHardwareScrolling: Boolean = true,
     val expMpvBuffering: Boolean = true,
-    val expDiagnosticLogging: Boolean = false,
+    val diagnosticsEnabled: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
@@ -164,6 +176,36 @@ data class AppSettings(
             verticalOffset = captionVerticalOffset,
             alignment = captionAlignment,
         )
+
+    /** Opt-in experimental features. Default-on compatibility toggles are exposed elsewhere. */
+    val experimentalFeaturesEnabled: Boolean
+        get() = expAsyncFetching ||
+            expPagination ||
+            expInfiniteHome ||
+            expServerSelectionAvailability ||
+            expSmartDownloads ||
+            (expSmartDownloads && expSmartDownloadsFast4K)
+
+    val experimentalFeatureNames: List<String>
+        get() = buildList {
+            if (expAsyncFetching) add("async-fetching")
+            if (expPagination) add("infinite-pagination")
+            if (expInfiniteHome) add("infinite-home")
+            if (expServerSelectionAvailability) add("server-selection")
+            if (expSmartDownloads) add("smart-downloads")
+            if (expSmartDownloads && expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
+        }
+
+    /**
+     * Diagnostics are forced on while an opt-in experimental feature is active. The saved
+     * preference is never overwritten, so disabling the last experiment restores it exactly.
+     */
+    val effectiveDiagnosticsEnabled: Boolean
+        get() = diagnosticsEnabled || experimentalFeaturesEnabled
+
+    /** The diagnostics toggle is locked while an opt-in experimental feature is active. */
+    val diagnosticsLocked: Boolean
+        get() = experimentalFeaturesEnabled
 }
 
 class AppSettingsStore(private val file: File = settingsFile()) {
@@ -172,7 +214,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
     val settings = mutableSettings.asStateFlow()
 
     fun update(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
-        val updated = transform(mutableSettings.value).validated()
+        val current = mutableSettings.value
+        val updated = transform(current).validated()
+        if (updated == current) return@synchronized
         writeSettings(updated)
         mutableSettings.value = updated
     }
@@ -180,9 +224,19 @@ class AppSettingsStore(private val file: File = settingsFile()) {
     private fun readSettings(): AppSettings {
         if (!file.isFile) return AppSettings()
         val properties = Properties()
-        file.inputStream().use(properties::load)
+        try {
+            file.inputStream().use(properties::load)
+        } catch (failure: Exception) {
+            settingsLogger.warn(failure) {
+                "Could not read settings; keeping the file for recovery and using defaults."
+            }
+            return AppSettings()
+        }
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
+            preferredAudioLanguage = properties.getProperty("preferredAudioLanguage")
+                ?.let { AudioLanguages.parse(it)?.code }
+                ?: deviceAudioLanguage(),
             serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
                 ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
@@ -262,7 +316,10 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expFadeTransitions = properties.getProperty("expFadeTransitions", "true").toBooleanStrictOrNull() ?: true,
             expHardwareScrolling = properties.getProperty("expHardwareScrolling", "true").toBooleanStrictOrNull() ?: true,
             expMpvBuffering = properties.getProperty("expMpvBuffering", "true").toBooleanStrictOrNull() ?: true,
-            expDiagnosticLogging = properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull() ?: false,
+            diagnosticsEnabled = properties.getProperty("diagnosticsEnabled")
+                ?.toBooleanStrictOrNull()
+                ?: properties.getProperty("expDiagnosticLogging", "false").toBooleanStrictOrNull()
+                ?: false,
             caveDiscoMode = properties.getProperty("caveDiscoMode", "true").toBooleanStrictOrNull() ?: true,
             caveMusic = properties.getProperty("caveMusic", "true").toBooleanStrictOrNull() ?: true,
             caveIncognito = properties.getProperty("caveIncognito", "false").toBooleanStrictOrNull() ?: false,
@@ -284,6 +341,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         file.parentFile?.mkdirs()
         val properties = Properties().apply {
             setProperty("audio", settings.audio)
+            setProperty("preferredAudioLanguage", settings.preferredAudioLanguage.orEmpty())
             setProperty("serverPriorityCount", settings.serverPriority.size.toString())
             settings.serverPriority.forEachIndexed { index, preference ->
                 setProperty("serverPriority${index + 1}Provider", preference.provider)
@@ -367,7 +425,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expFadeTransitions", settings.expFadeTransitions.toString())
             setProperty("expHardwareScrolling", settings.expHardwareScrolling.toString())
             setProperty("expMpvBuffering", settings.expMpvBuffering.toString())
-            setProperty("expDiagnosticLogging", settings.expDiagnosticLogging.toString())
+            setProperty("diagnosticsEnabled", settings.diagnosticsEnabled.toString())
             setProperty("caveDiscoMode", settings.caveDiscoMode.toString())
             setProperty("caveMusic", settings.caveMusic.toString())
             setProperty("caveIncognito", settings.caveIncognito.toString())
@@ -381,17 +439,41 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("autoDetectDirectories", settings.autoDetectDirectories.joinToString("\n"))
             setProperty("autoDetectSettleSeconds", settings.autoDetectSettleSeconds.toString())
         }
-        file.outputStream().use { properties.store(it, null) }
+        val target = file.absoluteFile
+        val parent = target.parentFile ?: throw IllegalStateException("Settings file has no parent: $target")
+        Files.createDirectories(parent.toPath())
+        val temporary = File(parent, "${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            temporary.outputStream().use { properties.store(it, null) }
+            try {
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (failure: Exception) {
+            settingsLogger.warn(failure) { "Could not persist app settings." }
+            throw failure
+        } finally {
+            Files.deleteIfExists(temporary.toPath())
+        }
     }
 
     private fun AppSettings.validated(): AppSettings = copy(
         audio = if (audio == "dub") "dub" else "sub",
+        preferredAudioLanguage = preferredAudioLanguage?.let { AudioLanguages.parse(it)?.code }
+            ?: deviceAudioLanguage(),
         subtitleLanguage = subtitleLanguage.takeIf { it in supportedSubtitleLanguages } ?: "en",
         playbackBufferSize = playbackBufferSize.takeIf { it in bufferSizes } ?: "auto",
         gpuAcceleration = gpuAcceleration.takeIf { it in gpuAccelerationModes } ?: "auto",
         contentScale = contentScale.takeIf { it in contentScales } ?: "fit",
         screenshotResolution = screenshotResolution.takeIf { it in screenshotResolutions } ?: "native",
-        skipButtonSeconds = skipButtonSeconds.coerceIn(10, 300),
+        skipButtonSeconds = skipButtonSeconds.coerceIn(10, 180),
+        aniListSubmitPercent = aniListSubmitPercent.coerceIn(10, 100),
         volume = volume.coerceIn(0, 100),
         subtitleScale = subtitleScale.takeIf(Float::isFinite)?.coerceIn(0.5f, 2f) ?: 1f,
         captionFont = captionFont.trim().take(128).ifBlank { "sans-serif" }
@@ -430,6 +512,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         keyBindings = keyBindings.withPlayerDefaults(),
         trackingProvider = trackingProvider.takeIf { it in setOf("AUTO", "ANI_LIST", "MY_ANIME_LIST") } ?: "AUTO",
         expSmartDownloadsStartAfter = expSmartDownloadsStartAfter.coerceIn(0, 3),
+        expSmartDownloadsFast4K = expSmartDownloadsFast4K && expSmartDownloads,
         autoDetectDirectories = autoDetectDirectories
             .map { it.trim() }
             .filter(String::isNotBlank)

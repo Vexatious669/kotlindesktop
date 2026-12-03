@@ -281,6 +281,7 @@ internal fun SettingsScreen(
                                     SettingsPage.Content -> ContentSettings(settings, onSettingsChange)
                                     SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange)
                                     SettingsPage.Data -> DataSettings(settings, onSettingsChange, repository)
+                                    SettingsPage.Diagnostics -> DiagnosticsSettings(settings, onSettingsChange)
                                     SettingsPage.App -> AppSettingsPage(
                                         settings = settings,
                                         onSettingsChange = onSettingsChange,
@@ -337,6 +338,7 @@ private enum class SettingsPage(
     Content("Content", "Titles and what the app opens with", Icons.Rounded.VideoLibrary, "title language romaji english native"),
     Appearance("Appearance", "Theme and type", Icons.Rounded.Palette, "css theme colors palette font typeface editor"),
     Data("Data", "Backups, MyAnimeList files, and storage", Icons.Rounded.Storage, "buffer memory cache storage backup restore export import xml json"),
+    Diagnostics("Diagnostics", "Local logs and troubleshooting", Icons.Rounded.Info, "logs diagnostic troubleshooting debug support report"),
     App("App", "Updates and startup", Icons.Rounded.Apps, "updates version release startup intro splash"),
     About("About", "Version, keyboard shortcuts, and the people behind it", Icons.Rounded.Info, "app version metadata player providers credits links website discord shortcuts repository"),
 }
@@ -360,6 +362,12 @@ private val settingSearchEntries = listOf(
     SettingSearchEntry("Player volume", SettingsPage.Player, "audio sound volume"),
 SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebind shortcuts pause seek volume fullscreen"),
     SettingSearchEntry("GPU acceleration", SettingsPage.Player, "hardware decoding gpu graphics card cpu decoder performance"),
+    SettingSearchEntry("Extended mpv buffering", SettingsPage.Player, "stream cache reconnect memory buffering"),
+    SettingSearchEntry("Screen fade transitions", SettingsPage.Appearance, "animation transitions cut instant gpu"),
+    SettingSearchEntry("Stable scroll keys", SettingsPage.Appearance, "list keys poster grid scrolling performance"),
+    SettingSearchEntry("Debounced search", SettingsPage.App, "search typing pause anilist debounce"),
+    SettingSearchEntry("Disk image cache", SettingsPage.Data, "poster artwork cache disk storage images"),
+    SettingSearchEntry("Diagnostic logging", SettingsPage.Diagnostics, "logs diagnostic troubleshooting debug support report"),
     SettingSearchEntry("Disco mode", SettingsPage.Cave, "animation colors"),
     SettingSearchEntry("Music", SettingsPage.Cave, "sound soundtrack"),
     SettingSearchEntry("Incognito", SettingsPage.Cave, "privacy history progress discord logs"),
@@ -390,7 +398,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
     SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
     SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
-    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix updates"),
+    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix candidate updates"),
     SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup"),
     SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check"),
     SettingSearchEntry("About AniLife", SettingsPage.About, "app version metadata player credits links website discord shortcuts repository"),
@@ -680,6 +688,12 @@ KeyboardShortcutsSection(
                 selected = settings.gpuAcceleration,
                 onSelect = { value -> onSettingsChange { it.copy(gpuAcceleration = value) } },
             )
+        }
+        SettingsRow(
+            "Extended mpv buffering",
+            "Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.",
+        ) {
+            SettingsSwitch(settings.expMpvBuffering) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
         }
     }
 }
@@ -1782,6 +1796,22 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
             }
         }
         SettingsRow(
+            "Screen fade transitions",
+            "Animate screen changes. Turn off for instant cuts and less GPU work.",
+        ) {
+            SettingsSwitch(settings.expFadeTransitions) { enabled ->
+                onSettingsChange { it.copy(expFadeTransitions = enabled) }
+            }
+        }
+        SettingsRow(
+            "Stable scroll keys",
+            "Reuse list items by anime id while scrolling for smoother poster grids.",
+        ) {
+            SettingsSwitch(settings.expHardwareScrolling) { enabled ->
+                onSettingsChange { it.copy(expHardwareScrolling = enabled) }
+            }
+        }
+        SettingsRow(
             "Scrollbar visibility",
             "When the rounded scrollbar appears on scrolling surfaces.",
         ) {
@@ -2093,6 +2123,14 @@ private fun DataSettings(
             )
         }
     }
+    SettingsSection("Storage") {
+        SettingsRow(
+            "Disk image cache",
+            "Keep downloaded posters on disk so they reappear instantly on the next launch.",
+        ) {
+            SettingsSwitch(settings.expImageCaching) { enabled -> onSettingsChange { it.copy(expImageCaching = enabled) } }
+        }
+    }
     SettingsNote("Downloads are stored in the download folder chosen on the Downloads page.")
 
     pendingRestore?.let { document ->
@@ -2157,7 +2195,7 @@ private fun AppSettingsPage(
     SettingsSection("Updates") {
         SettingsRow(
             "Update channel",
-            "Choose which release tags to check. Release is the stable default; other channels may contain less-tested builds.",
+            "Choose which release tags to check. Release is the stable default; other channels may contain less-tested builds. Candidate follows publication chronology across every channel.",
         ) {
             SettingsDropdown(
                 choices = UpdateChannel.entries.map { it.name to it.label },
@@ -2203,6 +2241,14 @@ private fun AppSettingsPage(
             }
         }
     }
+    SettingsSection("Search") {
+        SettingsRow(
+            "Debounced search",
+            "Wait for a pause in typing before asking AniList, instead of searching on every keystroke.",
+        ) {
+            SettingsSwitch(settings.expDebouncedSearch) { enabled -> onSettingsChange { it.copy(expDebouncedSearch = enabled) } }
+        }
+    }
 
     Spacer(Modifier.height(26.dp))
     Column(Modifier.fillMaxWidth()) {
@@ -2237,16 +2283,6 @@ private fun AppSettingsPage(
             )
         }
         ExperimentalRow(
-            title = "Debounced search",
-            description = "Wait for a pause in typing before asking AniList, instead of searching on every keystroke.",
-            checked = settings.expDebouncedSearch,
-        ) { enabled -> onSettingsChange { it.copy(expDebouncedSearch = enabled) } }
-        ExperimentalRow(
-            title = "Disk image cache",
-            description = "Keep downloaded posters on disk so they reappear instantly on the next launch.",
-            checked = settings.expImageCaching,
-        ) { enabled -> onSettingsChange { it.copy(expImageCaching = enabled) } }
-        ExperimentalRow(
             title = "Async fetching",
             description = "Keep the previous results on screen while the next request is loading.",
             checked = settings.expAsyncFetching,
@@ -2262,26 +2298,6 @@ private fun AppSettingsPage(
             checked = settings.expInfiniteHome,
         ) { enabled -> onSettingsChange { it.copy(expInfiniteHome = enabled) } }
         ExperimentalRow(
-            title = "Screen fade transitions",
-            description = "Animate screen changes. Turn off for instant cuts and less GPU work.",
-            checked = settings.expFadeTransitions,
-        ) { enabled -> onSettingsChange { it.copy(expFadeTransitions = enabled) } }
-        ExperimentalRow(
-            title = "Stable scroll keys",
-            description = "Reuse list items by anime id while scrolling for smoother poster grids.",
-            checked = settings.expHardwareScrolling,
-        ) { enabled -> onSettingsChange { it.copy(expHardwareScrolling = enabled) } }
-        ExperimentalRow(
-            title = "Extended mpv buffering",
-            description = "Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.",
-            checked = settings.expMpvBuffering,
-        ) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
-        ExperimentalRow(
-            title = "Diagnostic logging",
-            description = "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created.",
-            checked = settings.expDiagnosticLogging,
-        ) { enabled -> onSettingsChange { it.copy(expDiagnosticLogging = enabled) } }
-        ExperimentalRow(
             title = "Server Selection Availability",
             description = "When enabled, selecting an episode opens the server list. When off, it plays immediately using the best available server.",
             checked = settings.expServerSelectionAvailability,
@@ -2295,6 +2311,7 @@ private fun AppSettingsPage(
             title = "Fast 4K after smart downloads",
             description = "Off by default. Requires Smart downloads. Convert newly downloaded next episodes using Fast 4K, not AI. Uses extra GPU/CPU and disk space. Manual/existing downloads are unchanged; cancel existing conversions in Downloads.",
             checked = settings.expSmartDownloadsFast4K,
+            enabled = settings.expSmartDownloads,
         ) { enabled -> onSettingsChange { it.copy(expSmartDownloadsFast4K = enabled) } }
         if (settings.expSmartDownloads) {
             SettingsRow(
@@ -2321,10 +2338,51 @@ private fun ExperimentalRow(
     title: String,
     description: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onChange: (Boolean) -> Unit,
 ) {
     SettingsRow(title, description) {
-        SettingsSwitch(checked, onChange)
+        SettingsSwitch(checked, enabled = enabled, onChange = onChange)
+    }
+}
+
+@Composable
+private fun DiagnosticsSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val requiredByExperiment = settings.diagnosticsLocked
+    SettingsSection("Diagnostics") {
+        SettingsRow(
+            "Diagnostic logging",
+            if (requiredByExperiment) {
+                "Diagnostics are required while experimental features are enabled. Disable all experimental features to change this setting."
+            } else {
+                "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created."
+            },
+        ) {
+            SettingsSwitch(
+                checked = settings.effectiveDiagnosticsEnabled,
+                enabled = !requiredByExperiment,
+            ) { enabled ->
+                onSettingsChange { it.copy(diagnosticsEnabled = enabled) }
+            }
+        }
+        SettingsNote(
+            "Diagnostic logs stay on this device. AniLife does not upload them automatically. " +
+                "Review logs before sharing; tokens, authorization headers and credentials are not written to the diagnostic files.",
+        )
+        if (requiredByExperiment) {
+            SettingsNote(
+                "Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. " +
+                    "Your saved preference is restored when the last experimental feature is disabled.",
+            )
+        }
+        if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
+            SettingsNote(
+                "Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.",
+            )
+        }
     }
 }
 
@@ -2611,19 +2669,31 @@ private fun SettingsSegmented(
 }
 
 @Composable
-private fun SettingsSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Box(
         Modifier.width(34.dp)
             .height(20.dp)
             .clip(CircleShape)
-            .background(if (checked) AniLifeColors.SettingsControlActive else AniLifeColors.SettingsSwitchTrack)
-            .clickable { onChange(!checked) },
+            .background(
+                if (checked) {
+                    AniLifeColors.SettingsControlActive.copy(alpha = if (enabled) 1f else 0.55f)
+                } else {
+                    AniLifeColors.SettingsSwitchTrack.copy(alpha = if (enabled) 1f else 0.55f)
+                },
+            )
+            .clickable(enabled = enabled) { onChange(!checked) },
     ) {
         Box(
             Modifier.offset(x = if (checked) 16.dp else 2.dp, y = 2.dp)
                 .size(16.dp)
                 .clip(CircleShape)
-                .background(if (checked) AniLifeColors.SettingsControlActiveForeground else AniLifeColors.SettingsSwitchKnob),
+                .background(
+                    if (checked) {
+                        AniLifeColors.SettingsControlActiveForeground.copy(alpha = if (enabled) 1f else 0.65f)
+                    } else {
+                        AniLifeColors.SettingsSwitchKnob.copy(alpha = if (enabled) 1f else 0.65f)
+                    },
+                ),
         )
     }
 }
