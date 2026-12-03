@@ -1,5 +1,6 @@
 package me.enivzoy.anilife.app.data
 
+import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.filter.Filter
 import ch.qos.logback.core.spi.FilterReply
@@ -35,6 +36,10 @@ object DiagnosticLogging {
 }
 
 class DiagnosticFileFilter : Filter<ILoggingEvent>() {
-	override fun decide(event: ILoggingEvent): FilterReply =
-		if (DiagnosticLogging.active) FilterReply.NEUTRAL else FilterReply.DENY
+	override fun decide(event: ILoggingEvent): FilterReply {
+		// Errors must reach disk even when the user has diagnostics off: they are the only
+		// evidence for a failed startup or an uncaught exception in a GUI build without a console.
+		if (event.level.isGreaterOrEqual(Level.ERROR)) return FilterReply.NEUTRAL
+		return if (DiagnosticLogging.active) FilterReply.NEUTRAL else FilterReply.DENY
+	}
 }

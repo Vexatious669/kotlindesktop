@@ -99,6 +99,7 @@ fun main() {
     // Install this before opening stores or migrating data so an early failure is logged and
     // reported instead of dying silently.
     installFatalExceptionHandler()
+    runCatching { DiagnosticsPaths.ensure() }
     try {
         PortableUserDataMigration.migrate()
         if (roaming != null && local != null) {
@@ -132,13 +133,19 @@ fun main() {
         )
         return
     }
-    migrateLegacyDependencyDirectory(
-        legacyDependencyDirectory(
-            System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File),
-            File(System.getProperty("user.home")),
-        ),
-        dependencyDirectory(),
-    )
+    // Moving legacy binaries is best-effort: a locked DLL or a cross-volume copy must not make
+    // every future launch fail before the window exists.
+    runCatching {
+        migrateLegacyDependencyDirectory(
+            legacyDependencyDirectory(
+                System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File),
+                File(System.getProperty("user.home")),
+            ),
+            dependencyDirectory(),
+        )
+    }.onFailure { failure ->
+        logger.warn(failure) { "Legacy dependency migration skipped; continuing with the new runtime directory." }
+    }
     // The managed copy is only a default: an explicit -DAniLife.mpv.library always wins.
     if (System.getProperty("AniLife.mpv.library").isNullOrBlank()) {
         File(dependencyDirectory(), "mpv/libmpv-2.dll").takeIf(File::isFile)?.let {
@@ -367,6 +374,21 @@ private fun installFatalExceptionHandler() {
             logger.error(throwable) { "FATAL uncaught exception on ${thread.name}" }
             if (throwable is OutOfMemoryError) ActionBreadcrumbs.dump()
             previous?.uncaughtException(thread, throwable) ?: throwable.printStackTrace()
+            // A GUI build has no console; without this dialog the app can vanish silently.
+            if (throwable !is OutOfMemoryError) {
+                EventQueue.invokeLater {
+                    runCatching {
+                        javax.swing.JOptionPane.showMessageDialog(
+                            null,
+                            "AniLife hit an unexpected error and may be unstable.\n\n" +
+                                "${throwable.message ?: throwable::class.java.simpleName}\n\n" +
+                                "Logs: ${DiagnosticsPaths.logs}",
+                            "AniLife error",
+                            javax.swing.JOptionPane.ERROR_MESSAGE,
+                        )
+                    }
+                }
+            }
         }
     }
 }
