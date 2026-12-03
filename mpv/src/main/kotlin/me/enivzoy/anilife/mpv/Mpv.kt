@@ -467,8 +467,12 @@ class Mpv(
     private fun callVoid(fn: Function, args: Array<Any?>) = fn.invokeVoid(args)
 
     private fun cstr(s: String): Pointer {
-        val mem = Memory(s.length + 1L)
-        mem.setString(0, s, "UTF-8")
+        // JNA sizes native buffers in bytes, not UTF-16 characters. A non-ASCII path or title
+        // used to under-allocate and either trip bounds checking or write past the buffer.
+        val bytes = s.toByteArray(Charsets.UTF_8)
+        val mem = Memory(bytes.size + 1L)
+        mem.write(0, bytes, 0, bytes.size)
+        mem.setByte(bytes.size.toLong(), 0)
         return mem
     }
 

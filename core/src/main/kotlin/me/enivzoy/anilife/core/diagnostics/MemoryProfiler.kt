@@ -7,7 +7,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 private val logger = KotlinLogging.logger {}
@@ -17,13 +16,17 @@ object MemoryProfiler {
     private const val DEBUG_INTERVAL_MS = 10_000L
     private const val OOM_THRESHOLD = 0.85
     private const val SPIKE_BYTES = 200L * 1024L * 1024L
-    private val running = AtomicBoolean(false)
     @Volatile private var job: Job? = null
     @Volatile private var debugJob: Job? = null
     @Volatile private var lastUsedBytes = 0L
 
+    @Synchronized
     fun start(scope: CoroutineScope) {
-        if (!running.compareAndSet(false, true)) return
+        // The launching scope may have been cancelled by a Compose effect restart. Tie `running`
+        // to actual job liveness instead of a flag that can be left behind.
+        if (job?.isActive == true && debugJob?.isActive == true) return
+        job?.cancel()
+        debugJob?.cancel()
         lastUsedBytes = usedBytes()
         job = scope.launch(Dispatchers.Default) {
             while (isActive) {
@@ -39,8 +42,8 @@ object MemoryProfiler {
         }
     }
 
+    @Synchronized
     fun stop() {
-        if (!running.compareAndSet(true, false)) return
         job?.cancel()
         debugJob?.cancel()
         job = null

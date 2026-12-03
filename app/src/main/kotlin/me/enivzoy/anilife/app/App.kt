@@ -789,6 +789,10 @@ fun AniLifeApp(
                     if (settings.expFadeTransitions) screenTransition
                     else EnterTransition.None togetherWith ExitTransition.None
                 },
+                // Payload updates (resolved stream URL, audio merge, error text) must not count
+                // as a new route: doing so briefly composed two PlayerScreens and therefore two
+                // mpv engines for the same playback session.
+                contentKey = { target -> target.animatedContentKey() },
                 label = "screen",
             ) { target ->
                 Box(Modifier.fillMaxSize().appEnter()) {
@@ -1211,6 +1215,14 @@ private fun shortUpdateFailureMessage(failure: Exception): String = when (failur
     is ChecksumException -> "Checksum didn't match. Retry or share logs."
     is UpdateException -> failure.message?.takeIf(String::isNotBlank) ?: "Update failed."
     else -> "Update failed. Check your connection and retry."
+}
+
+private fun Screen.animatedContentKey(): String = when (this) {
+    is Screen.Detail -> "detail:$id"
+    is Screen.Watch -> "watch:$navId"
+    // One playback session per title and episode. Source/audio/error updates keep the key.
+    is Screen.Player -> "player:${detail?.id ?: title}:${episode ?: 0.0}"
+    else -> this::class.simpleName ?: toString()
 }
 
 private fun formatPlayerEpisode(number: Double): String =

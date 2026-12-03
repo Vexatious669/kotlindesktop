@@ -96,6 +96,9 @@ fun main() {
     }
     val roaming = System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File)
     val local = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)?.let(::File)
+    // Install this before opening stores or migrating data so an early failure is logged and
+    // reported instead of dying silently.
+    installFatalExceptionHandler()
     try {
         PortableUserDataMigration.migrate()
         if (roaming != null && local != null) {
@@ -129,7 +132,6 @@ fun main() {
         )
         return
     }
-    installFatalExceptionHandler()
     migrateLegacyDependencyDirectory(
         legacyDependencyDirectory(
             System.getenv("APPDATA")?.takeIf(String::isNotBlank)?.let(::File),
