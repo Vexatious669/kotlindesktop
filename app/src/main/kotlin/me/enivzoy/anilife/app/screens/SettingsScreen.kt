@@ -150,8 +150,6 @@ import javax.swing.filechooser.FileNameExtensionFilter
 internal fun SettingsScreen(
     settings: AppSettings,
     caveMode: Boolean = false,
-    caveCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
-    normalCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
     repository: AniListRepository,
     videoProviders: me.enivzoy.anilife.app.data.AnimeVideoProviders,
     discordState: DiscordPresenceState,
@@ -262,7 +260,7 @@ internal fun SettingsScreen(
                                         onListen = { listeningForAction = it },
                                         shortcutMessage = shortcutMessage,
                                     )
-                                    SettingsPage.Cave -> CaveSettings(settings, caveCatalog, normalCatalog, onSettingsChange)
+                                    SettingsPage.Cave -> CaveSettings(settings, onSettingsChange)
                                     SettingsPage.Subtitles -> SubtitleSettings(settings, onSettingsChange)
                                     SettingsPage.Downloads -> DownloadSettings(
                                         settings = settings,
@@ -1530,25 +1528,8 @@ private fun AutoDetectRow(
 @Composable
 private fun CaveSettings(
     settings: AppSettings,
-    catalog: me.enivzoy.anilife.app.data.ProviderCatalog,
-    normalCatalog: me.enivzoy.anilife.app.data.ProviderCatalog,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var providers by remember { mutableStateOf<List<me.enivzoy.anilife.app.data.ImportedProviderStatus>>(emptyList()) }
-    var normalProviders by remember { mutableStateOf<List<me.enivzoy.anilife.app.data.ImportedWasmProvider>>(emptyList()) }
-    var showNormalProviders by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    suspend fun refresh() {
-        try {
-            providers = catalog.importedWithStatus()
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            error = failure.message ?: "Couldn't read Cave providers."
-        }
-    }
-    LaunchedEffect(catalog) { refresh() }
     SettingsNote("Incognito is still being tested. It cannot hide your activity from websites or remove existing files and logs. With it off, your accounts and Discord can show Cave activity.")
     SettingsRow("Incognito", "Don't save watching progress, update your accounts, or show what you're watching on Discord. App logging pauses until restart.") {
         SettingsSwitch(settings.caveIncognito) { enabled -> onSettingsChange { it.copy(caveIncognito = enabled) } }
@@ -1560,63 +1541,7 @@ private fun CaveSettings(
         SettingsSwitch(settings.caveMusic) { enabled -> onSettingsChange { it.copy(caveMusic = enabled) } }
     }
     SettingsSection("Cave providers") {
-        SettingsNote("Only providers added here are used for Cave streams.")
-        error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp) }
-        if (providers.isEmpty()) SettingsNote("No Cave providers added.")
-        providers.forEach { status ->
-            val state = when (status.state) {
-                me.enivzoy.anilife.app.data.ImportedProviderState.Ready -> "Ready"
-                me.enivzoy.anilife.app.data.ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
-                me.enivzoy.anilife.app.data.ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
-            }
-            SettingsRow(status.module.name, state) {
-                SettingsButton("Remove") {
-                    scope.launch {
-                        error = null
-                        try { catalog.remove(status.module); refresh() }
-                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                        catch (failure: Exception) { error = failure.message ?: "Couldn't remove provider." }
-                    }
-                }
-            }
-        }
-        SettingsButton("Choose from your providers") {
-            scope.launch {
-                error = null
-                try {
-                    normalProviders = normalCatalog.imported()
-                    showNormalProviders = true
-                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                catch (failure: Exception) { error = failure.message ?: "Couldn't read your providers." }
-            }
-        }
-        if (showNormalProviders) {
-            if (normalProviders.isEmpty()) SettingsNote("No providers have been added to the main area.")
-            normalProviders.forEach { provider ->
-                val added = providers.any { it.module.sha256 == provider.sha256 }
-                SettingsRow(provider.name) {
-                    SettingsButton(if (added) "Added" else "Add to Cave", enabled = !added) {
-                        scope.launch {
-                            error = null
-                            try { catalog.import(provider.path); refresh() }
-                            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                            catch (failure: Exception) { error = failure.message ?: "Couldn't add provider." }
-                        }
-                    }
-                }
-            }
-        }
-        SettingsButton("Add providers from files") {
-            val selected = chooseProviderFiles()
-            if (selected.isNotEmpty()) {
-                scope.launch {
-                    error = null
-                    val failures = importProviderFiles(selected, catalog)
-                    refresh()
-                    error = (failures + listOfNotNull(error)).takeIf { it.isNotEmpty() }?.joinToString("\n")
-                }
-            }
-        }
+        SettingsNote("Cave uses the same provider modules as the rest of the app, so anything that plays outside the Cave plays here too. Leave the Cave to add or remove modules on the Providers page.")
     }
     SettingsSection("Cave servers") {
         SettingsNote("Servers appear when you open episodes. Move your favourites to the top, or turn off any you don't want to use.")
@@ -1671,7 +1596,7 @@ private fun ServerSettings(
                 var found = 0
                 for ((id, mal, title) in samples) {
                     for (dub in listOf(false, true)) {
-                        found += providers.sources(id, mal, listOf(title), 1.0, dub).size
+                        found += providers.sources(id, mal, listOf(title), 1.0, dub, adult = false).size
                     }
                 }
                 discoveryMessage = if (found == 0) "No servers were found. Check your connection and try again, or open an episode to discover its servers." else "Discovery complete. More servers may appear as you open episodes."
