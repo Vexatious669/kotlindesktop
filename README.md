@@ -162,6 +162,23 @@ sequenceDiagram
     M-->>You: Video and audio
 ```
 
+## Automatic Home events
+
+Normal Home checks `https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/home/events.json` on entry and every 15 minutes. The first enabled event whose inclusive ISO dates contain the current local date appears above the other Home content; dates are checked every minute. It never appears in Cave, changes no Home or theme settings, and is removed when unavailable, expired, disabled or empty. Network and validation errors are logged without breaking Home. A failed Chinese-title lookup uses the normal title instead.
+
+The index is a JSON object with an `events` array (up to 50 entries), optionally `enabled: false` to disable the whole index. Each event has a unique lowercase kebab-case `id` (1–64 characters), a nonblank `title` (1–120 UTF-16 code units, no leading/trailing whitespace or control characters), exact `YYYY-MM-DD` dates with `start <= end`, and `mode`. Optional `enabled` and `chineseTitles` are booleans, defaulting to true and false respectively. Country mode requires an uppercase two-letter `country` and integer `limit` from 1 through 50; AniList returns non-adult anime sorted by popularity. IDs mode requires `ids`, an array of 0–50 distinct positive AniList integer IDs (maximum 2147483647), and preserves their order; an empty array shows no row. Both modes remove adult titles and respect Strict Filter. Invalid required or recognized fields cause the index to be rejected; unrecognized fields are ignored.
+
+```json
+{
+  "events": [
+    {"id":"chinese-new-year","title":"Chinese New Year","start":"2027-01-30","end":"2027-02-13","mode":"country","country":"CN","limit":21,"chineseTitles":true},
+    {"id":"chinese-new-year-2028","title":"Chinese New Year","start":"2028-01-19","end":"2028-02-02","mode":"ids","ids":[126403,114121],"chineseTitles":true}
+  ]
+}
+```
+
+Index downloads are capped at 64 KiB, translations at 4 MiB, and requests time out. Chinese titles are fetched on demand from [soruly/anilist-chinese](https://github.com/soruly/anilist-chinese) (MIT); they are transient display labels only and are not persisted or distributed with the app. No provider-matching titles are overwritten. Results are limited to one AniList page, so filtering may leave fewer cards than requested.
+
 ## Limitations
 
 - Windows x86-64 is the supported desktop target; macOS is untested.

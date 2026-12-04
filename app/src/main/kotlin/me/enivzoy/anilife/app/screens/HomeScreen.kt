@@ -87,6 +87,21 @@ import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.Home
 import me.enivzoy.anilife.core.model.HomeCategory
+import me.enivzoy.anilife.app.data.EventRow
+import me.enivzoy.anilife.app.data.HomeEventService
+import me.enivzoy.anilife.app.ui.HomeCarousel
+import me.enivzoy.anilife.core.net.AniListClient
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+private val eventLogger = KotlinLogging.logger {}
 
 @Composable
 fun HomeScreen(
@@ -129,6 +144,55 @@ fun HomeScreen(
 }
 
 @Composable
+private fun rememberEventRow(caveMode: Boolean, strict: Boolean, titleLanguage: String): EventRow? {
+    var row by remember(caveMode, strict, titleLanguage) { mutableStateOf<EventRow?>(null) }
+    LaunchedEffect(caveMode, strict, titleLanguage) {
+        if (caveMode) return@LaunchedEffect
+        val client = AniListClient().apply { this.titleLanguage = titleLanguage }
+        val service = HomeEventService(countryCards = client::eventCountryCards, idCards = client::eventCardsByIds)
+        coroutineScope {
+            val refresh = Channel<Unit>(Channel.CONFLATED)
+            var events = emptyList<me.enivzoy.anilife.app.data.HomeEvent>()
+            var selected: me.enivzoy.anilife.app.data.HomeEvent? = null
+            refresh.trySend(Unit)
+            launch {
+                while (true) {
+                    delay(60_000)
+                    val active = events.firstOrNull { it.active(LocalDate.now()) }
+                    if (row?.event != active) row = null
+                    if (active != selected) {
+                        selected = active
+                        refresh.trySend(Unit)
+                    }
+                }
+            }
+            launch {
+                while (true) { delay(15 * 60_000L); refresh.trySend(Unit) }
+            }
+            for (ignored in refresh) {
+                try {
+                    val index = withContext(Dispatchers.Default) { service.index() }
+                    events = index
+                    selected = index.firstOrNull { it.active(LocalDate.now()) }
+                    val active = selected
+                    if (row?.event != active) row = null
+                    val result = if (active == null) null else withContext(Dispatchers.Default) { service.row(active, strict) }
+                    row = result?.takeIf { it.event.active(LocalDate.now()) && index.firstOrNull { event -> event.active(LocalDate.now()) } == it.event }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    eventLogger.warn(failure) { "Event home refresh failed" }
+                    events = emptyList()
+                    selected = null
+                    row = null
+                }
+            }
+        }
+    }
+    return if (caveMode) null else row
+}
+
+@Composable
 private fun HomeContent(
     home: Home,
     repository: AniListRepository,
@@ -140,6 +204,7 @@ private fun HomeContent(
     continueStore: me.enivzoy.anilife.app.data.ContinueStore,
     caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore?,
 ) {
+    val eventRow = rememberEventRow(caveMode, settings.strictFilter, settings.titleLanguage)
     val storedEntries by continueStore.entries.collectAsState()
     val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter {
         it.anime.isAdult == caveMode &&
@@ -198,6 +263,16 @@ private fun HomeContent(
             },
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
+            if (!caveMode && eventRow != null) {
+                item(key = "automatic-event") {
+                    val state = rememberLazyListState()
+                    HomeCarousel(eventRow.event.title, eventRow.cards, { it.id }, state,
+                        infinite = true, page = 1, availablePages = 1, onPage = {}, showHandle = false) { anime ->
+                        AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
+                    }
+                    Spacer(Modifier.height(38.dp))
+                }
+            }
             val heroItems = heroAnime?.let { listOf(it) } ?: featured.take(1)
             if (heroItems.isNotEmpty()) {
                 item(key = "featured") {
