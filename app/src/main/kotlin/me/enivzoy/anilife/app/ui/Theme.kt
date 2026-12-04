@@ -33,8 +33,7 @@ object AniLifeColors {
     fun update(settings: AppSettings) {
         if (appearance == settings) return
         appearance = settings
-        overrides = ThemeCss.parse(settings.themeCss).colors +
-            if (settings.themeMode == "CHRISTMAS") ThemeCss.christmasColors else emptyMap()
+        overrides = ThemeCss.parse(settings.themeCss).colors
     }
 
     /** Looks up a raw token, used by surfaces that are not part of the Material scheme. */

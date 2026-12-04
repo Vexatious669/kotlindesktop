@@ -26,7 +26,7 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 ### Appearance effects
 
-Choose **Settings > Appearance > Christmas** for a red, green and gold palette with falling snow. The palette temporarily overrides its festive color tokens without replacing your saved custom colors. The **Effects** switch disables decorative overlays, including snow and disco, without changing your theme or music. Reduced motion also disables these overlays. Effects are not drawn over playback.
+Apply **Christmas** under **Settings > Appearance > Theme colors > Presets** for a red, green and gold palette with falling snow. It works with any of the three theme modes. As with other presets, applying it replaces the current stylesheet; save custom colors as a preset first if you want to restore them later. Snow remains while the preset's snowfall comment is present in the stylesheet; applying another preset or resetting the palette removes it. The **Effects** switch disables decorative overlays, including snow and disco, without changing your colors or music. Reduced motion also disables these overlays. Effects are not drawn over playback.
 
 ### Homepage and servers
 

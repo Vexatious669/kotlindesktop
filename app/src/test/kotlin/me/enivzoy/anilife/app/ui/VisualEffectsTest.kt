@@ -10,28 +10,26 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AppSettingsStore
-import me.enivzoy.anilife.app.ui.theme.GlassStyle
 import me.enivzoy.anilife.app.ui.theme.ThemeMode
-import me.enivzoy.anilife.app.ui.theme.glassStyle
 
 class VisualEffectsTest {
 	@Test
-	fun christmasThemeAndEffectsPersistWithoutChangingCustomColors() {
+	fun christmasPresetAndEffectsPersistAcrossThemeModes() {
 		val root = Files.createTempDirectory("AniLife-christmas-settings")
 		try {
 			val file = root.resolve("settings.properties").toFile()
 			val store = AppSettingsStore(file)
 			assertTrue(store.settings.value.visualEffectsEnabled)
-			val css = ":root {\n  --primary: #123456;\n}"
-			store.update { it.copy(themeMode = "CHRISTMAS", visualEffectsEnabled = false, themeCss = css) }
-			val restored = AppSettingsStore(file).settings.value
-			assertEquals("CHRISTMAS", restored.themeMode)
-			assertFalse(restored.visualEffectsEnabled)
-			assertEquals(css, restored.themeCss)
-			assertEquals(ThemeMode.CHRISTMAS, ThemeMode.fromStorage(restored.themeMode))
-			assertEquals(GlassStyle.LEGACY, ThemeMode.CHRISTMAS.glassStyle)
-			store.update { it.copy(themeMode = "DEFAULT") }
-			assertEquals(css, AppSettingsStore(file).settings.value.themeCss)
+			val css = ThemeCss.presetStylesheet(ThemeCss.christmasPreset)
+			assertEquals(listOf("DEFAULT", "FROSTED_GLASS", "LIQUID_GLASS"), ThemeMode.entries.map { it.storageKey })
+			ThemeMode.entries.forEach { mode ->
+				store.update { it.copy(themeMode = mode.storageKey, visualEffectsEnabled = false, themeCss = css) }
+				val restored = AppSettingsStore(file).settings.value
+				assertEquals(mode.storageKey, restored.themeMode)
+				assertFalse(restored.visualEffectsEnabled)
+				assertEquals(css, restored.themeCss)
+				assertTrue(ThemeCss.hasSnowfall(restored.themeCss))
+			}
 		} finally {
 			root.toFile().deleteRecursively()
 		}
@@ -73,13 +71,23 @@ class VisualEffectsTest {
 	}
 
 	@Test
-	fun christmasOverridesAreTemporaryAndOtherThemesKeepCustomCss() {
-		val original = AppSettings(themeCss = ":root {\n  --primary: #123456;\n}")
+	fun christmasIsEditableAndOtherPresetsReplaceIt() {
+		val css = ThemeCss.presetStylesheet(ThemeCss.christmasPreset)
+		val edited = setToken(css, "primary", "#123456")
+		val other = ThemeCss.presetStylesheet(ThemeCss.colorPresets.first { it.name == "Midnight" })
+		assertTrue(ThemeCss.colorPresets.contains(ThemeCss.christmasPreset))
+		assertTrue(ThemeCss.hasSnowfall(edited))
+		assertFalse(ThemeCss.hasSnowfall(other))
+		assertFalse(ThemeCss.hasSnowfall(ThemeCss.defaultCss()))
+		assertTrue(ThemeCss.parse(css).valid)
+		assertEquals(ThemeCss.christmasColors, ThemeCss.parse(css).colors)
 		try {
-			AniLifeColors.update(original.copy(themeMode = "CHRISTMAS"))
-			assertEquals(Color(ThemeCss.christmasColors.getValue("primary")), AniLifeColors.Primary)
-			AniLifeColors.update(original)
-			assertEquals(Color(0xFF123456), AniLifeColors.Primary)
+			ThemeMode.entries.forEach { mode ->
+				AniLifeColors.update(AppSettings(themeMode = mode.storageKey, themeCss = edited))
+				assertEquals(Color(0xFF123456), AniLifeColors.Primary)
+				AniLifeColors.update(AppSettings(themeMode = mode.storageKey, themeCss = other))
+				assertEquals(Color(ThemeCss.parse(other).colors.getValue("primary")), AniLifeColors.Primary)
+			}
 		} finally {
 			AniLifeColors.update(AppSettings())
 		}

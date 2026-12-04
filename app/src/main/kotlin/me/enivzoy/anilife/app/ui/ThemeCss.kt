@@ -73,8 +73,12 @@ object ThemeCss {
         "checkbox-tick" to 0xFF241409L, "score" to 0xFFF0C875L,
     )
 
+    private const val snowfallMarker = "/* AniLife effect: snowfall */"
+    val christmasPreset = ColorPreset("Christmas", "Festive red, green and gold with snowfall.", christmasColors)
+
     /** One-click colour schemes. Each names the tokens it overrides; the rest keep the defaults. */
     val colorPresets: List<ColorPreset> = listOf(
+        christmasPreset,
         ColorPreset(
             name = "Anime",
             description = "The green-black default look.",
@@ -180,12 +184,17 @@ object ThemeCss {
 
     /** The stylesheet a preset writes, as plain CSS the editor and the parser both understand. */
     fun presetStylesheet(preset: ColorPreset): String = buildString {
+        if (preset.name.equals(christmasPreset.name, ignoreCase = true) && preset.colors == christmasPreset.colors) {
+            append(snowfallMarker).append('\n')
+        }
         append(":root {\n")
         preset.colors.forEach { (name, value) ->
             append("  --").append(name).append(": ").append(toHex(value)).append(";\n")
         }
         append("}")
     }
+
+    fun hasSnowfall(css: String): Boolean = css.lines().any { it.trim() == snowfallMarker }
 
     /** Serialises a preset to JSON (colors as CSS hex strings). */
     fun exportPreset(preset: ColorPreset): String {

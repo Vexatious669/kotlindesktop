@@ -4,7 +4,6 @@ enum class ThemeMode(val storageKey: String, val label: String) {
     DEFAULT("DEFAULT", "Default"),
     FROSTED_GLASS("FROSTED_GLASS", "Frosted Glass"),
     LIQUID_GLASS("LIQUID_GLASS", "Liquid Glass"),
-    CHRISTMAS("CHRISTMAS", "Christmas"),
     ;
 
     companion object {
@@ -22,7 +21,7 @@ enum class GlassStyle {
 
 val ThemeMode.glassStyle: GlassStyle
     get() = when (this) {
-        ThemeMode.DEFAULT, ThemeMode.CHRISTMAS -> GlassStyle.LEGACY
+        ThemeMode.DEFAULT -> GlassStyle.LEGACY
         ThemeMode.FROSTED_GLASS -> GlassStyle.FROSTED
         ThemeMode.LIQUID_GLASS -> GlassStyle.LIQUID
     }

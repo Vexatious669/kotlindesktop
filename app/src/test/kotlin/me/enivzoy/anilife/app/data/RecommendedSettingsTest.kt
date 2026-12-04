@@ -18,7 +18,8 @@ class RecommendedSettingsTest {
 			expSmartDownloadsStartAfter = 0,
 			diagnosticsEnabled = false,
 			reducedMotion = true,
-			themeMode = "CHRISTMAS",
+			themeMode = "FROSTED_GLASS",
+			themeCss = me.enivzoy.anilife.app.ui.ThemeCss.presetStylesheet(me.enivzoy.anilife.app.ui.ThemeCss.christmasPreset),
 			visualEffectsEnabled = false,
 			audio = "dub",
 		)
