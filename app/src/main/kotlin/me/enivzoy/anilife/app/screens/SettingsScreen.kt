@@ -134,6 +134,9 @@ import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.adaptiveGlass
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.ThemeEditor
+import me.enivzoy.anilife.app.ui.RemoteTheme
+import me.enivzoy.anilife.app.ui.RemoteThemeSource
+import me.enivzoy.anilife.app.ui.fetchRemoteTheme
 import me.enivzoy.anilife.app.ui.glassSurface
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.ScrollAnimationDuration
@@ -596,6 +599,10 @@ private fun RecommendedSettingsPage(
 ) {
     var pendingConfirmation by remember { mutableStateOf(false) }
     var applyAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf<RemoteThemeSource?>(null) }
+    var themeError by remember { mutableStateOf<String?>(null) }
+    var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
     SettingsSection("Suggested settings") {
         SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
         if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
@@ -620,6 +627,49 @@ private fun RecommendedSettingsPage(
                 }
             }
         }
+    }
+    SettingsSection("Recommended presets") {
+        SettingsNote("Load the current recommendation from the extension index. Applying it replaces your current theme colors; Apply all above does not change them.")
+        RemoteThemeSource.entries.forEach { source ->
+            SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
+                SettingsButton(if (loading == source) "Loading…" else "Load", enabled = loading == null) {
+                    loading = source
+                    themeError = null
+                    scope.launch {
+                        try {
+                            pendingTheme = fetchRemoteTheme(source)
+                        } catch (failure: java.io.IOException) {
+                            themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                        } catch (failure: IllegalArgumentException) {
+                            themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                        } finally {
+                            loading = null
+                        }
+                    }
+                }
+            }
+        }
+        themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    }
+    pendingTheme?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { pendingTheme = null },
+            modifier = Modifier.appEnter(),
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Apply ${theme.preset.name}?") },
+            text = { Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSettingsChange { it.copy(themeCss = theme.stylesheet()) }
+                    pendingTheme = null
+                }) { Text("Apply", color = AniLifeColors.Primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            },
+        )
     }
     if (pendingConfirmation) {
         AlertDialog(
@@ -2016,7 +2066,7 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
         )
     }
     SettingsSection("Effects") {
-        SettingsNote("Choose one overlay. Follow preset uses snow for Christmas and lanterns for Chinese New Year; other presets have no overlay. Disco remains controlled separately in The Cave.")
+        SettingsNote("Choose one overlay. Follow preset uses the effect included with the selected preset. Disco remains controlled separately in The Cave.")
         SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion above can pause all overlays.") {
             SettingsDropdown(
                 choices = AppearanceEffect.entries.map { it.name to it.label },

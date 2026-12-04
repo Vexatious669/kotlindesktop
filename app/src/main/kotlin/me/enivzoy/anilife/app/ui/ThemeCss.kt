@@ -94,10 +94,32 @@ object ThemeCss {
         ),
     )
 
+    val newYearPreset = ColorPreset("New Year's", "Midnight blue and gold with stars.", mapOf(
+        "background" to 0xFF080B1AL, "foreground" to 0xFFF9F4E8L, "card" to 0xFF11182AL,
+        "card-foreground" to 0xFFF9F4E8L, "muted" to 0xFF202A41L, "muted-foreground" to 0xFFC1C9D9L,
+        "primary" to 0xFFF3D17CL, "primary-foreground" to 0xFF20160BL, "sidebar" to 0xFF050817L,
+        "accent" to 0xFF263754L, "accent-foreground" to 0xFFF9F4E8L, "score" to 0xFFF3D17CL,
+    ))
+    val halloweenPreset = ColorPreset("Halloween", "Dark purple and pumpkin orange.", mapOf(
+        "background" to 0xFF140C1AL, "foreground" to 0xFFFFF1E0L, "card" to 0xFF25152DL,
+        "card-foreground" to 0xFFFFF1E0L, "muted" to 0xFF37213FL, "muted-foreground" to 0xFFDFC1C8L,
+        "primary" to 0xFFFFB45EL, "primary-foreground" to 0xFF251008L, "sidebar" to 0xFF100914L,
+        "accent" to 0xFF4A2756L, "accent-foreground" to 0xFFFFF1E0L, "score" to 0xFFFFB45EL,
+    ))
+    val thanksgivingPreset = ColorPreset("Thanksgiving", "Autumn brown and warm gold with leaves.", mapOf(
+        "background" to 0xFF1A100AL, "foreground" to 0xFFFFF2DFL, "card" to 0xFF2C1A10L,
+        "card-foreground" to 0xFFFFF2DFL, "muted" to 0xFF41291AL, "muted-foreground" to 0xFFE0C7A9L,
+        "primary" to 0xFFEFB86EL, "primary-foreground" to 0xFF241308L, "sidebar" to 0xFF140B07L,
+        "accent" to 0xFF59331CL, "accent-foreground" to 0xFFFFF2DFL, "score" to 0xFFEFB86EL,
+    ))
+
     /** One-click colour schemes. Each names the tokens it overrides; the rest keep the defaults. */
     val colorPresets: List<ColorPreset> = listOf(
         christmasPreset,
         chineseNewYearPreset,
+        newYearPreset,
+        halloweenPreset,
+        thanksgivingPreset,
         ColorPreset(
             name = "Anime",
             description = "The green-black default look.",
@@ -206,6 +228,8 @@ object ThemeCss {
         when {
             preset.name.equals(christmasPreset.name, ignoreCase = true) && preset.colors == christmasPreset.colors -> append(snowfallMarker).append('\n')
             preset.name.equals(chineseNewYearPreset.name, ignoreCase = true) && preset.colors == chineseNewYearPreset.colors -> append(lanternMarker).append('\n')
+            preset == newYearPreset -> append(effectMarker(AppearanceEffect.STARS)).append('\n')
+            preset == thanksgivingPreset -> append(effectMarker(AppearanceEffect.LEAVES)).append('\n')
         }
         append(":root {\n")
         preset.colors.forEach { (name, value) ->
@@ -216,12 +240,19 @@ object ThemeCss {
 
     fun hasSnowfall(css: String): Boolean = css.lines().any { it.trim() == snowfallMarker }
 
+    internal fun effectMarker(effect: AppearanceEffect): String = when (effect) {
+        AppearanceEffect.SNOW -> snowfallMarker
+        AppearanceEffect.LANTERNS -> lanternMarker
+        else -> "/* AniLife effect: ${effect.name.lowercase()} */"
+    }
+
+    internal fun stylesheetWithEffect(preset: ColorPreset, effect: AppearanceEffect): String {
+        val plain = presetStylesheet(preset).lineSequence().filterNot { it.trim().startsWith("/* AniLife effect:") }.joinToString("\n")
+        return if (effect == AppearanceEffect.NONE) plain else "${effectMarker(effect)}\n$plain"
+    }
+
     internal fun presetEffect(css: String): AppearanceEffect = css.lineSequence().mapNotNull { line ->
-        when (line.trim()) {
-            snowfallMarker -> AppearanceEffect.SNOW
-            lanternMarker -> AppearanceEffect.LANTERNS
-            else -> null
-        }
+        AppearanceEffect.entries.firstOrNull { it != AppearanceEffect.AUTO && it != AppearanceEffect.NONE && line.trim() == effectMarker(it) }
     }.firstOrNull() ?: AppearanceEffect.NONE
 
     /** Serialises a preset to JSON (colors as CSS hex strings). */

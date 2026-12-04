@@ -24,11 +24,13 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 **Settings > Recommended** explains optional suggestions, links to their original pages, and lets you change them individually or apply them all. Applying them enables Smart downloads, High Refresh Rate UI, resume playback, update checks on launch, and debounced search; other preferences are left unchanged. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your existing deletion setting, and forces local diagnostic logging while enabled. It does not run in the Cave. Review logs before sharing and adjust the deletion policy under **Settings > App > Experimental**.
 
+The **Recommended presets** section loads holiday or community suggestions from the extension index on request. The current theme is replaced only after confirmation, and Apply all does not apply a preset. If a file is missing, invalid or unavailable, an error is shown; the existing theme remains unchanged. Suggested effects apply only when the appearance overlay is set to **Follow preset**. The index maintainer must publish the files at `themes/holidays/recommended.json` and `themes/community/recommended.json` before these links work.
+
 ### Appearance effects
 
-Apply **Christmas** or **Chinese New Year** under **Settings > Appearance > Theme colors > Presets** for festive colors. They work with any of the three theme modes. As with other presets, applying one replaces the current stylesheet; save custom colors as a preset first if you want to restore them later.
+Apply **Christmas**, **Chinese New Year**, **New Year's**, **Halloween** or **Thanksgiving** under **Settings > Appearance > Theme colors > Presets** for festive colors. They work with any of the three theme modes. As with other presets, applying one replaces the current stylesheet; save custom colors as a preset first if you want to restore them later.
 
-Below Presets, **Effects** lets you choose one overlay: snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles or fireflies. **Follow preset** shows snow for Christmas and lanterns for Chinese New Year while the preset's effect comment is present in the stylesheet; another preset or reset replaces it. Explicit selections stay active when changing presets. **None** disables the selected overlay; disco is controlled separately in The Cave. The main **Effects** switch and Reduced motion disable all overlays without changing your selection, colors or music. Effects are not drawn over playback.
+Below Presets, **Effects** lets you choose one overlay: snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles or fireflies. **Follow preset** uses the preset's effect comment while present in the stylesheet; another preset or reset replaces it. Explicit selections stay active when changing presets. **None** disables the selected overlay; disco is controlled separately in The Cave. The main **Effects** switch and Reduced motion disable all overlays without changing your selection, colors or music. Effects are not drawn over playback.
 
 ### Homepage and servers
 

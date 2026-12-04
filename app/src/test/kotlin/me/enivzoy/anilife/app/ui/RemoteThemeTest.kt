@@ -1,0 +1,52 @@
+package me.enivzoy.anilife.app.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+import me.enivzoy.anilife.app.data.AppSettings
+import me.enivzoy.anilife.app.data.AppearanceEffect
+
+class RemoteThemeTest {
+	private val sample = """{"name":"Test","description":"Sample","effect":"LEAVES","colors":{"background":"#091510","primary":"#F0C875"}}"""
+
+	@Test
+	fun remoteThemeIsValidatedAndEffectIsPreserved() {
+		val theme = parseRemoteTheme(sample)
+		assertEquals("Test", theme.preset.name)
+		val css = theme.stylesheet()
+		assertEquals(theme.preset.colors, ThemeCss.parse(css).colors)
+		assertEquals(AppearanceEffect.LEAVES, effectiveAppearanceEffect(AppSettings(themeCss = css), false))
+		assertEquals(AppearanceEffect.NONE, effectiveAppearanceEffect(AppSettings(themeCss = css, reducedMotion = true), false))
+		assertEquals(AppearanceEffect.RAIN, effectiveAppearanceEffect(AppSettings(themeCss = css, appearanceEffect = AppearanceEffect.RAIN), false))
+	}
+
+	@Test
+	fun invalidRemoteDataCannotBecomeATheme() {
+		listOf("not json", "{}", sample.replace("LEAVES", "AUTO"), sample.replace("LEAVES", "UNKNOWN"),
+			sample.replace("background", "unknown"), sample.replace("#091510", "url(https://example.com)"),
+			sample.replace("\"name\":\"Test\"", "\"name\":\"\""),
+			sample.replace("\"name\":\"Test\"", "\"name\":17"),
+			sample.replace("\"name\":\"Test\"", "\"name\":\"\\u202eTest\""),
+			sample.replace("\"effect\":\"LEAVES\"", "\"effect\":\"LEAVES\",\"url\":\"bad\""),
+		).forEach { invalid -> assertFailsWith<IllegalArgumentException>(invalid) { parseRemoteTheme(invalid) } }
+	}
+
+	@Test
+	fun seasonalPresetsUseKnownTokensAndReadableText() {
+		listOf(ThemeCss.newYearPreset, ThemeCss.halloweenPreset, ThemeCss.thanksgivingPreset).forEach { preset ->
+			assertTrue(preset in ThemeCss.colorPresets)
+			assertTrue(preset.colors.keys.all { key -> ThemeCss.tokens.any { it.name == key } })
+			listOf("foreground" to "background", "card-foreground" to "card", "primary-foreground" to "primary", "accent-foreground" to "accent").forEach { (text, background) ->
+				val a = Color(preset.colors.getValue(text)).luminance()
+				val b = Color(preset.colors.getValue(background)).luminance()
+				assertTrue((maxOf(a, b) + 0.05f) / (minOf(a, b) + 0.05f) >= 4.5f, "${preset.name}: $text on $background")
+			}
+		}
+		assertEquals(AppearanceEffect.STARS, ThemeCss.presetEffect(ThemeCss.presetStylesheet(ThemeCss.newYearPreset)))
+		assertEquals(AppearanceEffect.NONE, ThemeCss.presetEffect(ThemeCss.presetStylesheet(ThemeCss.halloweenPreset)))
+		assertEquals(AppearanceEffect.LEAVES, ThemeCss.presetEffect(ThemeCss.presetStylesheet(ThemeCss.thanksgivingPreset)))
+	}
+}
