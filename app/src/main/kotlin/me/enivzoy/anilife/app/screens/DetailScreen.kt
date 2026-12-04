@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -93,6 +94,7 @@ import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.RemoteImage
 import me.enivzoy.anilife.app.ui.RecapSelectorDialog
+import me.enivzoy.anilife.app.ui.nextRecapPage
 import me.enivzoy.anilife.app.ui.Resolution
 import me.enivzoy.anilife.app.ui.Shimmer
 import me.enivzoy.anilife.app.ui.cardMeta
@@ -107,6 +109,7 @@ import me.enivzoy.anilife.core.model.statusLabel
 import me.enivzoy.anilife.core.net.RecapFinder
 import me.enivzoy.anilife.core.net.RecapStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -149,12 +152,42 @@ internal fun DetailScreen(
     var recapVideos by remember(id) { mutableStateOf(emptyList<RecapVideo>()) }
     var showRecapSelector by remember(id) { mutableStateOf(false) }
     var recapError by remember(id) { mutableStateOf<String?>(null) }
+    var recapSearchFailed by remember(id) { mutableStateOf(false) }
+    var recapPage by remember(id) { mutableIntStateOf(0) }
+    var recapExhausted by remember(id) { mutableStateOf(false) }
+    var recapJob by remember(id) { mutableStateOf<Job?>(null) }
+    var recapGeneration by remember(id) { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(recapError) {
-        recapError?.let {
-            snackbarHostState.showSnackbar(it)
-            recapError = null
+    fun searchRecaps(title: String) {
+        recapGeneration++
+        val generation = recapGeneration
+        recapJob?.cancel()
+        recapPage = 0
+        recapExhausted = false
+        recapVideos = emptyList()
+        recapError = null
+        recapSearchFailed = false
+        isLoadingRecap = true
+        recapJob = scope.launch {
+            try {
+                val executable = me.enivzoy.anilife.app.data.SillyMode.recapYtDlp()
+                recapVideos = RecapFinder.find(title, executable)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                recapSearchFailed = true
+                recapError = "Could not search for recaps: ${failure.message ?: "unknown error"}"
+            } finally {
+                if (generation == recapGeneration) isLoadingRecap = false
+            }
+        }
+    }
+
+    DisposableEffect(id) {
+        onDispose {
+            recapGeneration++
+            recapJob?.cancel()
         }
     }
 
@@ -186,20 +219,8 @@ internal fun DetailScreen(
                     },
                     onRecapClick = {
                         if (!isLoadingRecap) {
-                            scope.launch {
-                                isLoadingRecap = true
-                                recapError = null
-                                try {
-                                    recapVideos = RecapFinder.find(current.value.title)
-                                    showRecapSelector = true
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    recapError = "Failed to search for recaps. Check your connection."
-                                } finally {
-                                    isLoadingRecap = false
-                                }
-                            }
+                            showRecapSelector = true
+                            searchRecaps(current.value.title)
                         }
                     },
                     recapLoading = isLoadingRecap,
@@ -310,22 +331,37 @@ internal fun DetailScreen(
     }
     if (showRecapSelector) {
         RecapSelectorDialog(
+            synopsis = loadedDetail?.description,
             videos = recapVideos,
-            onDismiss = { showRecapSelector = false },
+            page = recapPage,
+            exhausted = recapExhausted,
+            loading = isLoadingRecap,
+            error = recapError,
+            searchFailed = recapSearchFailed,
+            onRetry = { if (recapSearchFailed) loadedDetail?.let { searchRecaps(it.title) } else recapError = null },
+            onSkip = { nextRecapPage(recapPage)?.let { recapPage = it } ?: run { recapExhausted = true } },
+            onDismiss = { showRecapSelector = false; recapGeneration++; recapJob?.cancel(); isLoadingRecap = false },
             onVideoSelected = { video ->
-                showRecapSelector = false
-                scope.launch {
-                    val stream = try {
-                        RecapFinder.resolveStream(video.id)
+                recapGeneration++
+                val generation = recapGeneration
+                isLoadingRecap = true
+                recapError = null
+                recapJob = scope.launch {
+                    try {
+                        val executable = me.enivzoy.anilife.app.data.SillyMode.recapYtDlp()
+                        val stream = RecapFinder.resolveStream(video.id, executable)
+                        if (stream == null) {
+                            recapError = "Couldn't play that recap. Try another video."
+                        } else {
+                            showRecapSelector = false
+                            onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (stream == null) {
-                        recapError = "Couldn't play that recap. Try another video."
-                    } else {
-                        onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
+                    } catch (failure: Exception) {
+                        recapError = "Couldn't play that recap: ${failure.message ?: "unknown error"}"
+                    } finally {
+                        if (generation == recapGeneration) isLoadingRecap = false
                     }
                 }
             },

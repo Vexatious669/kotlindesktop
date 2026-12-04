@@ -20,6 +20,10 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
 - **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
 
+### Recaps
+
+The recap button on a series opens a scrollable side panel with the AniList synopsis and YouTube search results. The synopsis is not an episode-by-episode recap. Select a result to play it, or skip up to three groups of five; results may be unrelated or unavailable and fewer than five may be found. Search sends the series title to YouTube. AniLife uses its machine-local yt-dlp and downloads it from its official GitHub release on first use if needed; the download is checksum-verified. Search and playback failures are shown in the panel. Automated episode mashups are not available.
+
 ### Recommended settings
 
 **Settings > Recommended** explains optional suggestions, links to their original pages, and lets you change them individually or apply them all. Applying them enables Smart downloads, High Refresh Rate UI, resume playback, update checks on launch, and debounced search; other preferences are left unchanged. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your existing deletion setting, and forces local diagnostic logging while enabled. It does not run in the Cave. Review logs before sharing and adjust the deletion policy under **Settings > App > Experimental**.

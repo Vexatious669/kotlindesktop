@@ -1,7 +1,7 @@
 package me.enivzoy.anilife.core.net
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import me.enivzoy.anilife.core.model.RecapVideo
 import java.io.File
 import java.io.IOException
@@ -17,29 +17,31 @@ object RecapFinder {
     private const val MAX_DURATION_SECONDS = 14_400L
     private val rejectedTitleParts = listOf("part 1", "part 2", "episode 1", "vol 1", "reaction", "react")
 
-    suspend fun find(animeTitle: String): List<RecapVideo> = withContext(Dispatchers.IO) {
-        val executable = ytDlpPath()
-        if (!File(executable).isFile) throw IOException("yt-dlp is not installed.")
-        val safeTitle = animeTitle.replace('"', ' ').trim()
-        val query = "\"$safeTitle\" (AniCap OR AniRoll OR Anime Recaps) full season recap"
+    suspend fun find(animeTitle: String, executable: File = File(ytDlpPath())): List<RecapVideo> = runInterruptible(Dispatchers.IO) {
+        if (!executable.isFile) throw IOException("yt-dlp is not installed.")
+        val safeTitle = animeTitle.replace('"', ' ').replace(Regex("[\\r\\n]+"), " ").trim().take(200)
+        require(safeTitle.isNotBlank()) { "The series has no searchable title." }
+        val query = "\"$safeTitle\" anime full season recap"
         val command = listOf(
-            executable,
-            "ytsearch15:$query",
+            executable.absolutePath,
+            "--ignore-config",
+            "ytsearch80:$query",
             "--flat-playlist",
             "--no-warnings",
+            "--encoding", "utf-8",
             "--socket-timeout", "15",
             "--retries", "1",
             "--print", "%(id)s|||%(title)s|||%(channel)s|||%(duration)s|||%(thumbnail)s",
         )
-        val output = run(command) ?: throw IOException("yt-dlp search failed.")
-        parseRecapOutput(output)
+        parseRecapOutput(run(command))
     }
 
-    suspend fun resolveStream(videoId: String): RecapStream? = withContext(Dispatchers.IO) {
-        val executable = ytDlpPath()
-        if (!File(executable).isFile) return@withContext null
+    suspend fun resolveStream(videoId: String, executable: File = File(ytDlpPath())): RecapStream? = runInterruptible(Dispatchers.IO) {
+        require(Regex("[A-Za-z0-9_-]{11}").matches(videoId)) { "Invalid YouTube video ID." }
+        if (!executable.isFile) throw IOException("yt-dlp is not installed.")
         val command = listOf(
-            executable,
+            executable.absolutePath,
+            "--ignore-config",
             "-g",
             "-f", "bestvideo[height<=1080]+bestaudio/best",
             "--no-warnings",
@@ -47,7 +49,7 @@ object RecapFinder {
             "--retries", "1",
             "https://www.youtube.com/watch?v=$videoId",
         )
-        parseStreamUrls(run(command).orEmpty())
+        parseStreamUrls(run(command))
     }
 
     internal fun parseStreamUrls(lines: List<String>): RecapStream? {
@@ -66,7 +68,7 @@ object RecapFinder {
         val channel = parts[2].trim().takeIf { it.isNotBlank() && it != "NA" } ?: "YouTube"
         val thumbnail = parts[4].trim().takeIf { it.startsWith("http") } ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
         RecapVideo(id, title, channel, duration, thumbnail)
-    }.distinctBy { it.id }.take(15).toList()
+    }.distinctBy { it.id }.take(20).toList()
 
     internal fun isRecapCandidate(title: String, durationSeconds: Long): Boolean {
         if (durationSeconds !in MIN_DURATION_SECONDS..MAX_DURATION_SECONDS) return false
@@ -75,31 +77,33 @@ object RecapFinder {
     }
 
     internal fun ytDlpPath(): String {
-        val appData = System.getenv("APPDATA")?.takeIf(String::isNotBlank)
-        val root = if (appData != null) File(appData, "AniLife") else File(System.getProperty("user.home"), ".local/share/AniLife")
+        val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)
+            ?: System.getenv("APPDATA")?.takeIf(String::isNotBlank)
+        val root = if (appData != null) File(appData, "AniLife") else File(System.getProperty("user.home"), "AniLife")
         val executable = if (System.getProperty("os.name").startsWith("Windows", true)) "yt-dlp.exe" else "yt-dlp"
         return File(root, "bin/$executable").absolutePath
     }
 
-    private fun run(command: List<String>): List<String>? {
+    private fun run(command: List<String>): List<String> {
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
-        } catch (_: IOException) {
-            return null
+        } catch (failure: IOException) {
+            throw IOException("Could not start yt-dlp.", failure)
         }
         val output = Collections.synchronizedList(mutableListOf<String>())
         val reader = thread(name = "recap-yt-dlp", isDaemon = true) {
-            process.inputStream.bufferedReader().useLines { lines -> lines.forEach(output::add) }
+            process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach(output::add) }
         }
         return try {
             val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 process.waitFor(5, TimeUnit.SECONDS)
-                null
+                throw IOException("Recap search timed out. Try again.")
             } else {
                 reader.join(1_000)
-                if (process.exitValue() == 0) output.toList() else null
+                if (process.exitValue() != 0) throw IOException("yt-dlp failed (exit ${process.exitValue()}). Check your connection or update yt-dlp.")
+                output.toList()
             }
         } finally {
             if (process.isAlive) process.destroyForcibly()

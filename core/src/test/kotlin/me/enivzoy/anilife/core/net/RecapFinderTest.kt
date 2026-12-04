@@ -58,9 +58,9 @@ class RecapFinderTest {
     }
 
     @Test
-    fun capsResultsAtFifteen() {
-        val lines = (1..20).map { "id$it|||Recap $it|||Channel|||1800|||https://img/$it.jpg" }
-        assertEquals(15, RecapFinder.parseRecapOutput(lines).size)
+    fun capsResultsAtTwentyForFourPages() {
+        val lines = (1..30).map { "id$it|||Recap $it|||Channel|||1800|||https://img/$it.jpg" }
+        assertEquals(20, RecapFinder.parseRecapOutput(lines).size)
     }
 
     @Test
