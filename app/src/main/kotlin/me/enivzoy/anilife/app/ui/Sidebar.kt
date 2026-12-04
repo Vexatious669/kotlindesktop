@@ -26,23 +26,45 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import me.enivzoy.anilife.app.Screen
 import me.enivzoy.anilife.app.ui.theme.GlassStyle
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.glassStyle
 
- 
-
-
+private val caveIcon = ImageVector.Builder(
+    name = "Cave", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+        moveTo(1f, 20f)
+        lineTo(9f, 5f)
+        quadTo(9.8f, 3.5f, 10.7f, 5f)
+        lineTo(13f, 9f)
+        lineTo(14.1f, 7.4f)
+        quadTo(15f, 6.2f, 15.9f, 7.6f)
+        lineTo(23f, 20f)
+        quadTo(23.5f, 21f, 22f, 21f)
+        horizontalLineTo(2f)
+        quadTo(0.5f, 21f, 1f, 20f)
+        close()
+        moveTo(8f, 21f)
+        lineTo(8f, 18f)
+        curveTo(8f, 12.5f, 16f, 12.5f, 16f, 18f)
+        lineTo(16f, 21f)
+        close()
+    }
+}.build()
 
 @Composable
 fun AppSidebar(
@@ -127,7 +149,7 @@ fun AppSidebar(
             }
             if (showDisco || sillyMode) {
             NavIcon(
-                Icons.Rounded.VisibilityOff,
+                caveIcon,
                 if (sillyMode) "Leave The Cave" else "Enter The Cave",
                 selected = sillyMode,
                 size = iconSize,

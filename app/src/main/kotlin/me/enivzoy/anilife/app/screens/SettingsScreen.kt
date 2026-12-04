@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -93,6 +95,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -173,6 +176,7 @@ internal fun SettingsScreen(
 ) {
     var page by remember { mutableStateOf(SettingsPage.Player) }
     var query by remember { mutableStateOf("") }
+    var appearancePresetTarget by remember { mutableStateOf<RemoteThemeSource?>(null) }
     var listeningForAction by remember { mutableStateOf<PlayerAction?>(null) }
     var shortcutMessage by remember { mutableStateOf<String?>(null) }
 
@@ -218,6 +222,7 @@ internal fun SettingsScreen(
                     width = settingsSidebarWidth,
                     onQueryChange = { query = it },
                     onSelect = {
+                        appearancePresetTarget = null
                         page = it
                         query = ""
                     },
@@ -233,7 +238,9 @@ internal fun SettingsScreen(
                         },
                     )
                     val settingsScrollState = rememberScrollState()
-                    LaunchedEffect(page, query.isBlank()) { settingsScrollState.scrollTo(0) }
+                    LaunchedEffect(page, query.isBlank()) {
+                        if (page != SettingsPage.Appearance || appearancePresetTarget == null) settingsScrollState.scrollTo(0)
+                    }
                     val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
                         onSettingsChange { current ->
                             val rows = moveServerPriority(current.serverPriority, source, target)
@@ -255,6 +262,7 @@ internal fun SettingsScreen(
                         ) {
                             if (query.isNotBlank()) {
                                 SearchResults(results) {
+                                    appearancePresetTarget = null
                                     page = it
                                     query = ""
                                 }
@@ -265,6 +273,10 @@ internal fun SettingsScreen(
                                         caveMode = caveMode,
                                         onSettingsChange = onSettingsChange,
                                         onOpenPage = { page = it },
+                                        onOpenPreset = { source ->
+                                            appearancePresetTarget = source
+                                            page = SettingsPage.Appearance
+                                        },
                                     )
                                     SettingsPage.Player -> PlayerSettings(
                                         settings = settings,
@@ -292,7 +304,7 @@ internal fun SettingsScreen(
                                     )
                                     SettingsPage.Notifications -> NotificationSettings()
                                     SettingsPage.Content -> ContentSettings(settings, onSettingsChange)
-                                    SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange)
+                                    SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange, appearancePresetTarget) { appearancePresetTarget = null }
                                     SettingsPage.Data -> DataSettings(settings, onSettingsChange, repository)
                                     SettingsPage.Diagnostics -> DiagnosticsSettings(settings, onSettingsChange)
                                     SettingsPage.App -> AppSettingsPage(
@@ -410,6 +422,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("App font", SettingsPage.Appearance, "font typeface text sans serif mono"),
     SettingSearchEntry("Theme colors", SettingsPage.Appearance, "css theme colors palette editor custom look style"),
     SettingSearchEntry("Holiday preset", SettingsPage.Appearance, "seasonal recommendation holiday spring summer autumn winter"),
+    SettingSearchEntry("Community preset", SettingsPage.Appearance, "community recommendation theme colors"),
     SettingSearchEntry("Playback buffer", SettingsPage.Data, "stream buffering memory"),
     SettingSearchEntry("Back up to a file", SettingsPage.Data, "backup save export library settings json"),
     SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json"),
@@ -598,6 +611,7 @@ private fun RecommendedSettingsPage(
     caveMode: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onOpenPage: (SettingsPage) -> Unit,
+    onOpenPreset: (RemoteThemeSource) -> Unit,
 ) {
     var pendingConfirmation by remember { mutableStateOf(false) }
     var applyAll by remember { mutableStateOf(false) }
@@ -627,11 +641,10 @@ private fun RecommendedSettingsPage(
         }
     }
     SettingsSection("Recommended presets") {
-        SettingsRow("Holiday preset", "Load the current date-based holiday or seasonal recommendation under Appearance.") {
-            SettingsButton("Open Appearance") { onOpenPage(SettingsPage.Appearance) }
-        }
         SettingsNote("Applying a recommendation replaces your theme colors; Apply all above does not change them.")
-        RemotePresetLoader(RemoteThemeSource.COMMUNITY, onSettingsChange)
+        RemoteThemeSource.entries.forEach { source ->
+            RemotePresetLoader(source, onSettingsChange, onOpenAppearance = { onOpenPreset(source) })
+        }
     }
     if (pendingConfirmation) {
         AlertDialog(
@@ -1867,24 +1880,33 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
 }
 
 @Composable
-private fun RemotePresetLoader(source: RemoteThemeSource, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun RemotePresetLoader(
+    source: RemoteThemeSource,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onApplied: () -> Unit = {},
+    loadTheme: suspend (RemoteThemeSource) -> RemoteTheme = ::fetchRemoteTheme,
+) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var themeError by remember { mutableStateOf<String?>(null) }
     var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
     SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
-        SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
-            loading = true
-            themeError = null
-            scope.launch {
-                try {
-                    pendingTheme = fetchRemoteTheme(source)
-                } catch (failure: java.io.IOException) {
-                    themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
-                } catch (failure: IllegalArgumentException) {
-                    themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
-                } finally {
-                    loading = false
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onOpenAppearance != null) SettingsButton("Open Appearance", onClick = onOpenAppearance)
+            SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
+                loading = true
+                themeError = null
+                scope.launch {
+                    try {
+                        pendingTheme = loadTheme(source)
+                    } catch (failure: java.io.IOException) {
+                        themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                    } catch (failure: IllegalArgumentException) {
+                        themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                    } finally {
+                        loading = false
+                    }
                 }
             }
         }
@@ -1902,6 +1924,7 @@ private fun RemotePresetLoader(source: RemoteThemeSource, onSettingsChange: ((Ap
             confirmButton = {
                 TextButton(onClick = {
                     onSettingsChange { it.copy(themeCss = theme.stylesheet()) }
+                    onApplied()
                     pendingTheme = null
                 }) { Text("Apply", color = AniLifeColors.Primary) }
             },
@@ -1913,8 +1936,29 @@ private fun RemotePresetLoader(source: RemoteThemeSource, onSettingsChange: ((Ap
 }
 
 @Composable
-private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun AppearanceSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    presetTarget: RemoteThemeSource?,
+    onPresetTargetReached: () -> Unit,
+) {
     val themeMode = ThemeMode.fromStorage(settings.themeMode)
+    var presetReplacementVersion by remember { mutableIntStateOf(0) }
+    val holidayRequester = remember { BringIntoViewRequester() }
+    val communityRequester = remember { BringIntoViewRequester() }
+    var holidayPositioned by remember { mutableStateOf(false) }
+    var communityPositioned by remember { mutableStateOf(false) }
+    LaunchedEffect(presetTarget, holidayPositioned, communityPositioned) {
+        val ready = when (presetTarget) {
+            RemoteThemeSource.HOLIDAY -> holidayPositioned
+            RemoteThemeSource.COMMUNITY -> communityPositioned
+            null -> false
+        }
+        if (ready) {
+            (if (presetTarget == RemoteThemeSource.HOLIDAY) holidayRequester else communityRequester).bringIntoView()
+            onPresetTargetReached()
+        }
+    }
 
     SettingsSection("Theme") {
         SettingsNote("Default keeps the original AniLife look. Glass themes apply instantly and are remembered in your app settings.")
@@ -1928,19 +1972,9 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
                 )
             }
         }
-        SettingsRow("Effects", "Show decorative overlays such as Christmas snowfall and disco. Reduced motion also disables these effects; music is unaffected.") {
-            SettingsSwitch(settings.visualEffectsEnabled) { enabled ->
-                onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
-            }
         }
-    }
 
-    SettingsSection("Holiday preset") {
-        SettingsNote("Load the index recommendation for today's local date. It changes only when you load and confirm it; your current colors stay unchanged otherwise.")
-        RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange)
-    }
-
-    SettingsSection("Surface and motion") {
+        SettingsSection("Surface and motion") {
         SettingsRow(
             "High Refresh Rate UI",
             "Drives hover, reveal, scroll and loading motion from a 120 Hz frame clock. Only used on high-refresh displays.",
@@ -2076,11 +2110,28 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
         ThemeEditor(
             css = settings.themeCss,
             onChange = { css -> onSettingsChange { it.copy(themeCss = css) } },
+            replacementVersion = presetReplacementVersion,
         )
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(holidayRequester).onGloballyPositioned { holidayPositioned = true }) {
+        SettingsSection("Holiday preset") {
+            SettingsNote("Load the index recommendation for today's local date. It changes only when you load and confirm it; your current colors stay unchanged otherwise.")
+            RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange, onApplied = { presetReplacementVersion++ })
+        }
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(communityRequester).onGloballyPositioned { communityPositioned = true }) {
+        SettingsSection("Community preset") {
+            RemotePresetLoader(RemoteThemeSource.COMMUNITY, onSettingsChange, onApplied = { presetReplacementVersion++ })
+        }
     }
     SettingsSection("Effects") {
         SettingsNote("Choose one overlay. Follow preset uses the effect included with the selected preset. Disco remains controlled separately in The Cave.")
-        SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion above can pause all overlays.") {
+        SettingsRow("Effects", "Show decorative overlays such as snowfall and disco. Reduced motion also disables these effects; music is unaffected.") {
+            SettingsSwitch(settings.visualEffectsEnabled) { enabled ->
+                onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
+            }
+        }
+        SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion can pause all overlays.") {
             SettingsDropdown(
                 choices = AppearanceEffect.entries.map { it.name to it.label },
                 selected = settings.appearanceEffect.name,

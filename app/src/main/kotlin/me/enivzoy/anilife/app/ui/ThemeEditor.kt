@@ -26,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,9 +63,12 @@ fun ThemeEditor(
     css: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    replacementVersion: Int = 0,
 ) {
     var draft by remember { mutableStateOf(css.ifBlank { ThemeCss.defaultCss() }) }
     var dirty by remember { mutableStateOf(false) }
+    var lastCommittedCss by remember { mutableStateOf(css) }
+    var lastReplacementVersion by remember { mutableIntStateOf(replacementVersion) }
     val parsed = remember(draft) { ThemeCss.parse(draft) }
 
     val shippedNames = remember { ThemeCss.colorPresets.map { it.name.lowercase() }.toSet() }
@@ -78,9 +82,19 @@ fun ThemeEditor(
         saveCustomPresets(presets.filter { it.name.lowercase() !in shippedNames })
     }
 
+    LaunchedEffect(css, replacementVersion) {
+        if (css != lastCommittedCss || replacementVersion != lastReplacementVersion) {
+            lastCommittedCss = css
+            lastReplacementVersion = replacementVersion
+            dirty = false
+            draft = css.ifBlank { ThemeCss.defaultCss() }
+        }
+    }
+
     LaunchedEffect(draft) {
         if (!dirty) return@LaunchedEffect
         delay(350)
+        lastCommittedCss = draft
         onChange(draft)
         dirty = false
     }
