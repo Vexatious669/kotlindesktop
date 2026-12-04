@@ -142,6 +142,7 @@ import me.enivzoy.anilife.app.ui.RemoteThemeSource
 import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
+import me.enivzoy.anilife.app.ui.caveIcon
 import me.enivzoy.anilife.app.ui.englishOverrideEnabled
 import me.enivzoy.anilife.app.ui.fetchRemoteTheme
 import me.enivzoy.anilife.app.ui.glassSurface
@@ -359,7 +360,7 @@ private enum class SettingsPage(
 ) {
     Recommended("Recommended", "Suggested settings and their trade-offs", Icons.Rounded.Star, "suggested recommendations apply all"),
     Player("Player", "Playback, skipping, and how the player looks", Icons.Rounded.PlayCircle, "audio dubbed sub resume autoplay skip volume picture gpu hardware decoding performance"),
-    Cave("The Cave", "Cave appearance and sound", Icons.Rounded.VideoLibrary, "cave disco music"),
+    Cave("The Cave", "Cave appearance and sound", caveIcon, "cave disco music"),
     Subtitles("Subtitles", "Captions, language, and text size", Icons.Rounded.Subtitles, "captions subtitles language text size"),
     Downloads("Downloads", "Where episodes are saved", Icons.Rounded.Download, "folder directory storage path"),
     Servers("Servers", "The video providers AniLife plays through", Icons.Rounded.Dns, "providers streaming wasm servers extensions"),

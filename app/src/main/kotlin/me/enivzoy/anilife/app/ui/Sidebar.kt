@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,7 +44,7 @@ import me.enivzoy.anilife.app.ui.theme.GlassStyle
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.glassStyle
 
-private val caveIcon = ImageVector.Builder(
+internal val caveIcon = ImageVector.Builder(
     name = "Cave", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
 ).apply {
     path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
@@ -149,7 +150,7 @@ fun AppSidebar(
             }
             if (showDisco || sillyMode) {
             NavIcon(
-                caveIcon,
+                Icons.Rounded.VisibilityOff,
                 if (sillyMode) UiText.LEAVE_CAVE else UiText.ENTER_CAVE,
                 selected = sillyMode,
                 size = iconSize,
