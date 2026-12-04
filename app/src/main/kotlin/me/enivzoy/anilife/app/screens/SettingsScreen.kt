@@ -111,6 +111,7 @@ import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppBackup
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.AppearanceEffect
 import me.enivzoy.anilife.app.data.RecommendedSetting
 import me.enivzoy.anilife.app.data.applyRecommendedSettings
 import me.enivzoy.anilife.app.data.UpdateChannel
@@ -396,7 +397,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native"),
     SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh"),
     SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview"),
-    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco animation overlay"),
+    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco rain cloud lantern bird insect leaves petals stars bubbles fireflies animation overlay"),
     SettingSearchEntry("Smooth scrolling", SettingsPage.Appearance, "scroll animation programmatic jump fling"),
     SettingSearchEntry("Scrollbar visibility", SettingsPage.Appearance, "scrollbar automatic always hidden rounded thumb"),
     SettingSearchEntry("Scroll animation duration", SettingsPage.Appearance, "scroll speed short normal long"),
@@ -2013,6 +2014,16 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
             css = settings.themeCss,
             onChange = { css -> onSettingsChange { it.copy(themeCss = css) } },
         )
+    }
+    SettingsSection("Effects") {
+        SettingsNote("Choose one overlay. Follow preset uses snow with the Christmas preset; other presets have no overlay. Disco remains controlled separately in The Cave.")
+        SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion above can pause all overlays.") {
+            SettingsDropdown(
+                choices = AppearanceEffect.entries.map { it.name to it.label },
+                selected = settings.appearanceEffect.name,
+                onSelect = { value -> onSettingsChange { it.copy(appearanceEffect = AppearanceEffect.parse(value)) } },
+            )
+        }
     }
 }
 

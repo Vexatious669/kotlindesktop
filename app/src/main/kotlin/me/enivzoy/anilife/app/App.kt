@@ -107,12 +107,12 @@ import me.enivzoy.anilife.core.diagnostics.DiagnosticsPaths
 import me.enivzoy.anilife.core.diagnostics.MemoryProfiler
 import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.app.ui.AniLifeColors
-import me.enivzoy.anilife.app.ui.ThemeCss
 import me.enivzoy.anilife.app.ui.RemoteImages
 import me.enivzoy.anilife.app.ui.AppSidebar
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.discoMode
-import me.enivzoy.anilife.app.ui.snowfall
+import me.enivzoy.anilife.app.ui.appearanceOverlay
+import me.enivzoy.anilife.app.ui.effectiveAppearanceEffect
 import me.enivzoy.anilife.app.ui.visualEffectsActive
 import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.rememberAppScreenTransition
@@ -824,11 +824,11 @@ fun AniLifeApp(
     }
 
     val effectsActive = visualEffectsActive(settings, screen is Screen.Player)
-    val snowEnabled = remember(settings.themeCss) { ThemeCss.hasSnowfall(settings.themeCss) }
+    val appearanceEffect = effectiveAppearanceEffect(settings, screen is Screen.Player)
     Box(
         Modifier.fillMaxSize()
             .discoMode(effectsActive && isSillyMode && settings.caveDiscoMode)
-            .snowfall(effectsActive && snowEnabled)
+            .appearanceOverlay(appearanceEffect)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
                     (event.isCtrlPressed || event.isMetaPressed) &&

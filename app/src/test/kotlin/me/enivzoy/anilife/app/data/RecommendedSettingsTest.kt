@@ -21,6 +21,7 @@ class RecommendedSettingsTest {
 			themeMode = "FROSTED_GLASS",
 			themeCss = me.enivzoy.anilife.app.ui.ThemeCss.presetStylesheet(me.enivzoy.anilife.app.ui.ThemeCss.christmasPreset),
 			visualEffectsEnabled = false,
+			appearanceEffect = AppearanceEffect.LANTERNS,
 			audio = "dub",
 		)
 		val expected = original.copy(

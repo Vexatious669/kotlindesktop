@@ -121,6 +121,7 @@ data class AppSettings(
     val highRefreshRateUi: Boolean = false,
     val themeMode: String = "DEFAULT",
     val visualEffectsEnabled: Boolean = true,
+    val appearanceEffect: AppearanceEffect = AppearanceEffect.AUTO,
     val smoothScrolling: Boolean = true,
     val scrollbarVisibility: String = "AUTOMATIC",
     val scrollAnimationDuration: String = "NORMAL",
@@ -290,6 +291,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             highRefreshRateUi = properties.getProperty("highRefreshRateUi", "false").toBooleanStrictOrNull() ?: false,
             themeMode = properties.getProperty("themeMode", "DEFAULT"),
             visualEffectsEnabled = properties.getProperty("visualEffectsEnabled", "true").toBooleanStrictOrNull() ?: true,
+            appearanceEffect = AppearanceEffect.parse(properties.getProperty("appearanceEffect")),
             smoothScrolling = properties.getProperty("smoothScrolling", "true").toBooleanStrictOrNull() ?: true,
             scrollbarVisibility = properties.getProperty("scrollbarVisibility", "AUTOMATIC"),
             scrollAnimationDuration = properties.getProperty("scrollAnimationDuration", "NORMAL"),
@@ -400,6 +402,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("highRefreshRateUi", settings.highRefreshRateUi.toString())
             setProperty("themeMode", settings.themeMode)
             setProperty("visualEffectsEnabled", settings.visualEffectsEnabled.toString())
+            setProperty("appearanceEffect", settings.appearanceEffect.name)
             setProperty("smoothScrolling", settings.smoothScrolling.toString())
             setProperty("scrollbarVisibility", settings.scrollbarVisibility)
             setProperty("scrollAnimationDuration", settings.scrollAnimationDuration)
