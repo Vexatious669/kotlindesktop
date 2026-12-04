@@ -67,6 +67,7 @@ import androidx.compose.material3.Slider
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.AnimeEpisode
 import me.enivzoy.anilife.app.data.AnimeVideoSource
+import me.enivzoy.anilife.app.data.isLikelyPlayableStream
 import me.enivzoy.anilife.app.data.AnimeSubtitleSource
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.DiscordPlaybackInfo
@@ -149,13 +150,17 @@ fun PlayerScreen(
     val privacyLatch = remember { me.enivzoy.anilife.app.data.PlaybackPrivacyGate(privatePlayback) }
     if (privatePlayback) privacyLatch.protect()
     val isPrivatePlayback = privacyLatch.isPrivate
+    val scope = rememberCoroutineScope()
     val orderedEpisodes = remember(episodes) { episodes.filter { it.isFinite() }.distinct().sorted() }
     val previous = remember(orderedEpisodes, episode) { previousEpisodeNumber(orderedEpisodes, episode) }
     val next = remember(orderedEpisodes, episode) { nextEpisodeNumber(orderedEpisodes, episode) }
     val fallbackDurationSeconds = remember(durationMinutes) {
         ((durationMinutes ?: 24).coerceAtLeast(1) * 60).toDouble()
     }
-    val selectedSource = remember(alternatives, url) { alternatives.firstOrNull { it.url == url } ?: alternatives.firstOrNull() }
+    val playableAlternatives = remember(alternatives) { alternatives.filter(::isLikelyPlayableStream) }
+    val selectedSource = remember(playableAlternatives, url) {
+        playableAlternatives.firstOrNull { it.url == url } ?: playableAlternatives.firstOrNull()
+    }
 
     val aniskip = remember { AniSkipClient() }
     var skipTimes by remember(title, episode) { mutableStateOf<SkipTimes?>(null) }
@@ -189,6 +194,44 @@ fun PlayerScreen(
     val presenceReporter = rememberUpdatedState(onPresence)
     val reportPresence = remember { { p: Presence? -> privacyLatch.whenAllowed { presenceReporter.value(p) } } }
     val currentAlternatives = rememberUpdatedState(alternatives)
+    val currentOnSourceSelect = rememberUpdatedState(onSourceSelect)
+    var failedSourceUrls by remember(detail?.id, episode) { mutableStateOf<Set<String>>(emptySet()) }
+
+    val chooseSource: (AnimeVideoSource) -> Unit = { source ->
+        failedSourceUrls = failedSourceUrls - source.url
+        currentOnSourceSelect.value(source)
+    }
+
+    val selectNextSource: (String, String) -> Unit = { failedUrl, reason ->
+        scope.launch {
+            if (failedUrl in failedSourceUrls) return@launch
+            failedSourceUrls = failedSourceUrls + failedUrl
+            val failed = currentAlternatives.value.firstOrNull { it.url == failedUrl }
+            if (failed != null) {
+                me.enivzoy.anilife.app.data.ServerLog.warn(
+                    "Playback failed ${me.enivzoy.anilife.app.data.ServerLog.label(failed)} $reason",
+                )
+                detail?.let { anime ->
+                    me.enivzoy.anilife.app.data.SeriesProviderPerformanceStoreInstance.recordFailure(
+                        seriesId = anime.id.toString(),
+                        providerId = failed.provider,
+                        isNsfw = me.enivzoy.anilife.app.data.adultProviderLookup(anime.isAdult, anime.genres),
+                        resolutionMs = 15_000L,
+                    )
+                }
+            }
+            val next = me.enivzoy.anilife.app.data.nextPlayableSource(
+                currentAlternatives.value,
+                failedUrl,
+                failedSourceUrls,
+            )
+            if (next != null) {
+                currentOnSourceSelect.value(next)
+            } else {
+                me.enivzoy.anilife.app.data.ServerLog.warn("No playable fallback source after failure")
+            }
+        }
+    }
 
     val hasStream = url?.takeIf(String::isNotBlank) != null
     val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream, audioUrl) {
@@ -210,11 +253,7 @@ fun PlayerScreen(
                 preferredAudioIsDub = selectedSource?.audio.equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
-                onSourceFailure = { failedUrl, reason ->
-                    currentAlternatives.value.firstOrNull { it.url == failedUrl }?.let { source ->
-                        me.enivzoy.anilife.app.data.ServerLog.warn("Playback failed ${me.enivzoy.anilife.app.data.ServerLog.label(source)} $reason")
-                    }
-                },
+                onSourceFailure = selectNextSource,
             )
         }
     }
@@ -233,8 +272,8 @@ fun PlayerScreen(
             },
         )
     }
-    val audioChoices = remember(engine?.audioTracks, alternatives, url, engine?.currentLoadedUrl) {
-        buildAudioChoices(engine?.audioTracks.orEmpty(), alternatives, engine?.currentLoadedUrl ?: url)
+    val audioChoices = remember(engine?.audioTracks, playableAlternatives, url, engine?.currentLoadedUrl) {
+        buildAudioChoices(engine?.audioTracks.orEmpty(), playableAlternatives, engine?.currentLoadedUrl ?: url)
     }
     LaunchedEffect(engine, settings.subtitleAppearance) {
         engine?.applySubtitleAppearance(settings.subtitleAppearance)
@@ -820,7 +859,7 @@ fun PlayerScreen(
                     },
                     showLabel = showLabels,
                 )
-                if (alternatives.isNotEmpty()) PlayerActionPill(
+                if (playableAlternatives.isNotEmpty()) PlayerActionPill(
                     label = selectedSource?.provider ?: "Sources",
                     icon = Icons.Rounded.Dns,
                     onClick = { openPanel = "sources" },
@@ -852,7 +891,7 @@ fun PlayerScreen(
         PlayerPanelLayer(
             panel = openPanel,
             onDismiss = { openPanel = null },
-            sources = alternatives,
+            sources = playableAlternatives,
             selectedSourceUrl = url,
             subtitles = engine?.subtitleTracks.orEmpty(),
             subtitleSources = selectedSource?.subtitles.orEmpty(),
@@ -881,11 +920,11 @@ fun PlayerScreen(
                     if (engine?.currentLoadedUrl == source.url) {
                         engine.selectAudioForSource(source.audioLanguage, source.audio.equals("Dub", true))
                     } else {
-                        onSourceSelect(source)
+                        chooseSource(source)
                     }
                 }
             },
-            onSourceSelect = { source -> openPanel = null; onSourceSelect(source) },
+            onSourceSelect = { source -> openPanel = null; chooseSource(source) },
             onEpisodeSelect = { selectedEpisode -> openPanel = null; onEpisodeChange(selectedEpisode) },
             onSubtitleSelect = { track, source ->
                 if (source != null) engine?.addSubtitle(source) else engine?.selectSubtitleTrack(track)

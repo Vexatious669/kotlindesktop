@@ -505,7 +505,10 @@ fun AnimeWatchScreen(
                                         ServerRow(source = source) {
                                             val serverName = source.server.takeIf(String::isNotBlank) ?: source.provider
                                             ActionBreadcrumbs.record("Clicked server: $serverName")
-                                            logger.info { "server selected provider=${source.provider} server=${source.server} quality=${source.quality}" }
+                                            logger.info {
+                                            "server selected provider=${source.provider} server=${source.server} " +
+                                                "quality=${source.quality} headers=${source.headers.keys.sorted().joinToString(",")}"
+                                        }
                                             playSource(activeEpisode, source, sources)
                                         }
                                     }
