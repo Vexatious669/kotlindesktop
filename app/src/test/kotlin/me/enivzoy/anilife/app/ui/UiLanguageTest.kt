@@ -1,0 +1,87 @@
+package me.enivzoy.anilife.app.ui
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.unit.Density
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import me.enivzoy.anilife.app.data.AppSettingsStore
+
+class UiLanguageTest {
+	@Test
+	fun defaultsToEnglishAndPersistsChineseWithoutChangingPlaybackLanguages() {
+		val root = Files.createTempDirectory("AniLife-ui-language")
+		try {
+			val file = root.resolve("settings.properties").toFile()
+			val store = AppSettingsStore(file)
+			assertEquals(UiLanguage.ENGLISH, store.settings.value.uiLanguage)
+			val before = store.settings.value
+			store.update { it.copy(uiLanguage = UiLanguage.SIMPLIFIED_CHINESE) }
+			val restored = AppSettingsStore(file).settings.value
+			assertEquals(UiLanguage.SIMPLIFIED_CHINESE, restored.uiLanguage)
+			assertEquals(before.audio, restored.audio)
+			assertEquals(before.preferredAudioLanguage, restored.preferredAudioLanguage)
+			assertEquals(before.subtitleLanguage, restored.subtitleLanguage)
+			assertTrue(restored.diagnosticsLocked)
+			assertTrue("interface-language" in restored.experimentalFeatureNames)
+			store.update { it.copy(uiLanguage = UiLanguage.ENGLISH) }
+			assertFalse(AppSettingsStore(file).settings.value.diagnosticsLocked)
+		} finally {
+			root.toFile().deleteRecursively()
+		}
+	}
+
+	@Test
+	fun invalidSavedLanguageUsesEnglish() {
+		assertEquals(UiLanguage.ENGLISH, UiLanguage.parse(null))
+		assertEquals(UiLanguage.ENGLISH, UiLanguage.parse("unknown"))
+	}
+
+	@Test
+	fun recoveryOverrideDoesNotModifySavedPreference() {
+		assertTrue(englishOverrideEnabled("true", null))
+		assertTrue(englishOverrideEnabled(null, "1"))
+		assertFalse(englishOverrideEnabled("false", "0"))
+		assertEquals(UiLanguage.ENGLISH, effectiveUiLanguage(UiLanguage.SIMPLIFIED_CHINESE, true))
+		assertEquals(UiLanguage.SIMPLIFIED_CHINESE, effectiveUiLanguage(UiLanguage.SIMPLIFIED_CHINESE, false))
+	}
+
+	@OptIn(ExperimentalComposeUiApi::class)
+	@Test
+	fun languageChangesRecomposeWithoutRestarting() {
+		val language = mutableStateOf(UiLanguage.ENGLISH)
+		var displayed = ""
+		val scene = ImageComposeScene(200, 80, Density(1f)) {
+			CompositionLocalProvider(LocalUiLanguage provides language.value) {
+				displayed = uiText(UiText.SETTINGS)
+			}
+		}
+		try {
+			scene.render(0)
+			assertEquals("Settings", displayed)
+			language.value = UiLanguage.SIMPLIFIED_CHINESE
+			scene.render(50_000_000L)
+			assertEquals("设置", displayed)
+			language.value = UiLanguage.ENGLISH
+			scene.render(100_000_000L)
+			assertEquals("Settings", displayed)
+		} finally {
+			scene.close()
+		}
+	}
+
+	@Test
+	fun catalogProvidesBothLanguages() {
+		UiText.entries.forEach { key ->
+			assertTrue(key.inLanguage(UiLanguage.ENGLISH).isNotBlank(), key.name)
+			assertTrue(key.inLanguage(UiLanguage.SIMPLIFIED_CHINESE).isNotBlank(), key.name)
+		}
+		assertEquals("Settings", UiText.SETTINGS.inLanguage(UiLanguage.ENGLISH))
+		assertEquals("设置", UiText.SETTINGS.inLanguage(UiLanguage.SIMPLIFIED_CHINESE))
+	}
+}

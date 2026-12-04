@@ -36,6 +36,12 @@ Below the preset controls, **Effects** lets you choose one overlay: snow, rain, 
 
 **Settings > App > Experimental > Menu Ambience** is off by default. When enabled it plays bundled calming music offline, picking a different random track after each song. Music stops before video selection or playback and fades back in 15 seconds after leaving the player. Cave music takes priority when enabled. The setting follows the experimental diagnostics policy described below. Track credits and CC0 licensing are in `app/src/main/resources/ambience/CREDITS.txt`.
 
+### Interface language preview
+
+**Settings > App > Experimental > Interface language (preview)** defaults to English and can switch selected navigation and settings headings to Simplified Chinese. This is an incomplete translation: most screens, descriptions, dialogs and messages remain English. Video, subtitle and audio preferences are not changed. The preview enables local diagnostic logging under the experimental policy below. The Chinese New Year preset does not yet change the language or automatically restore a previous theme.
+
+If the interface cannot be navigated, force English for the process with JVM property `-Danilife.ui.forceEnglish=true`; the saved preference is not changed. For the installed Windows app, close AniLife fully and launch it from PowerShell with `$env:ANILIFE_UI_FORCE_ENGLISH='1'; & "$env:LOCALAPPDATA\AniLifeApp\AniLife.exe"` (adjust the path for a custom installation). Select English in settings to save it, then close AniLife and remove the environment variable with `Remove-Item Env:ANILIFE_UI_FORCE_ENGLISH`. The override also survives the managed JVM relaunch. Translatable preview text is in `app\src\main\kotlin\me\enivzoy\anilife\app\ui\UiLanguage.kt`; use explicit keys rather than translating user or server data.
+
 ### Homepage and servers
 
 - Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.

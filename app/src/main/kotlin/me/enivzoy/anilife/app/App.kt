@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -108,6 +109,8 @@ import me.enivzoy.anilife.core.diagnostics.MemoryProfiler
 import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.RemoteImages
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.effectiveUiLanguage
 import me.enivzoy.anilife.app.ui.AppSidebar
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.discoMode
@@ -153,6 +156,19 @@ fun AniLifeApp(
     onPlayerFullscreen: (Boolean) -> Unit = {},
     onPlayerPip: (Boolean) -> Unit = {},
     onExitApplication: () -> Unit = {},
+) {
+    val settings by settingsStore.settings.collectAsState()
+    CompositionLocalProvider(LocalUiLanguage provides effectiveUiLanguage(settings.uiLanguage)) {
+        AniLifeAppContent(settingsStore, onPlayerFullscreen, onPlayerPip, onExitApplication)
+    }
+}
+
+@Composable
+private fun AniLifeAppContent(
+    settingsStore: AppSettingsStore,
+    onPlayerFullscreen: (Boolean) -> Unit,
+    onPlayerPip: (Boolean) -> Unit,
+    onExitApplication: () -> Unit,
 ) {
     var isSillyMode by remember { mutableStateOf(false) }
     val normalVideoProviders = remember(settingsStore) {

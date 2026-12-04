@@ -139,6 +139,10 @@ import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.ThemeEditor
 import me.enivzoy.anilife.app.ui.RemoteTheme
 import me.enivzoy.anilife.app.ui.RemoteThemeSource
+import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
+import me.enivzoy.anilife.app.ui.englishOverrideEnabled
 import me.enivzoy.anilife.app.ui.fetchRemoteTheme
 import me.enivzoy.anilife.app.ui.glassSurface
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
@@ -230,7 +234,7 @@ internal fun SettingsScreen(
                 Box(Modifier.width(1.dp).fillMaxHeight().background(AniLifeColors.SettingsDivider))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     SettingsHeader(
-                        title = if (query.isBlank()) page.title else "Search results",
+                        title = if (query.isBlank()) uiText(page.titleKey) else uiText(UiText.SEARCH_RESULTS),
                         subtitle = if (query.isBlank()) {
                             page.subtitle
                         } else {
@@ -367,6 +371,24 @@ private enum class SettingsPage(
     Diagnostics("Diagnostics", "Local logs and troubleshooting", Icons.Rounded.Info, "logs diagnostic troubleshooting debug support report"),
     App("App", "Updates and startup", Icons.Rounded.Apps, "updates version release startup intro splash"),
     About("About", "Version, keyboard shortcuts, and the people behind it", Icons.Rounded.Info, "app version metadata player providers credits links website discord shortcuts repository"),
+    ;
+
+    val titleKey: UiText get() = when (this) {
+        Recommended -> UiText.RECOMMENDED
+        Player -> UiText.PLAYER
+        Cave -> UiText.CAVE
+        Subtitles -> UiText.SUBTITLES
+        Downloads -> UiText.DOWNLOADS
+        Servers -> UiText.SERVERS
+        Accounts -> UiText.ACCOUNTS
+        Notifications -> UiText.NOTIFICATIONS
+        Content -> UiText.CONTENT
+        Appearance -> UiText.APPEARANCE
+        Data -> UiText.DATA
+        Diagnostics -> UiText.DIAGNOSTICS
+        App -> UiText.APP
+        About -> UiText.ABOUT
+    }
 }
 
 private data class SettingSearchEntry(
@@ -379,6 +401,7 @@ private val settingSearchEntries = listOf(
     SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all"),
     SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download"),
     SettingSearchEntry("Menu Ambience", SettingsPage.App, "experimental relaxing music background soundtrack"),
+    SettingSearchEntry("Interface language", SettingsPage.App, "experimental chinese english translation preview"),
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
     SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
@@ -453,7 +476,7 @@ private fun SettingsSidebar(
             .padding(top = 18.dp),
     ) {
         Text(
-            "Settings",
+            uiText(UiText.SETTINGS),
             color = AniLifeColors.Foreground,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
@@ -491,7 +514,7 @@ private fun SettingsSidebar(
                     )
                     Spacer(Modifier.width(13.dp))
                     Text(
-                        entry.title,
+                        uiText(entry.titleKey),
                         color = if (selected) AniLifeColors.SettingsSelectedForeground else AniLifeColors.MutedForeground,
                         fontSize = 14.sp,
                         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
@@ -516,7 +539,7 @@ private fun SidebarSearch(query: String, onQueryChange: (String) -> Unit) {
     ) {
         Icon(
             Icons.Rounded.Search,
-            contentDescription = "Search settings",
+            contentDescription = uiText(UiText.SEARCH_SETTINGS),
             tint = AniLifeColors.MutedForeground,
             modifier = Modifier.size(16.dp),
         )
@@ -531,7 +554,7 @@ private fun SidebarSearch(query: String, onQueryChange: (String) -> Unit) {
             decorationBox = { inner ->
                 Box {
                     if (query.isBlank()) {
-                        Text("Search settings", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                        Text(uiText(UiText.SEARCH_SETTINGS), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                     }
                     inner()
                 }
@@ -570,7 +593,7 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(result.label, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(result.page.title, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                Text(uiText(result.page.titleKey), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
             Icon(
                 Icons.Rounded.ChevronRight,
@@ -2491,7 +2514,7 @@ private fun AppSettingsPage(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Experimental",
+                uiText(UiText.EXPERIMENTAL),
                 color = AniLifeColors.Destructive,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2513,6 +2536,14 @@ private fun AppSettingsPage(
                 lineHeight = 17.sp,
             )
         }
+        SettingsRow(uiText(UiText.INTERFACE_LANGUAGE), uiText(UiText.LANGUAGE_DESCRIPTION)) {
+            SettingsDropdown(
+                choices = listOf(UiLanguage.ENGLISH.name to "English", UiLanguage.SIMPLIFIED_CHINESE.name to "简体中文"),
+                selected = settings.uiLanguage.name,
+                onSelect = { value -> onSettingsChange { it.copy(uiLanguage = UiLanguage.parse(value)) } },
+            )
+        }
+        if (englishOverrideEnabled()) SettingsNote(uiText(UiText.LANGUAGE_FORCED))
         ExperimentalRow(
             title = "Menu Ambience",
             description = "Play calming music in menus. Stops for video and Cave music; resumes after leaving video. Enables local diagnostic logging while active.",

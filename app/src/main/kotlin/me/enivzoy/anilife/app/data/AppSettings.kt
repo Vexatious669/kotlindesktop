@@ -12,6 +12,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.Properties
 import java.util.UUID
+import me.enivzoy.anilife.app.ui.UiLanguage
 
 private val settingsLogger = KotlinLogging.logger("AniLife.settings")
 
@@ -153,6 +154,7 @@ data class AppSettings(
     val diagnosticsEnabled: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
     val expMenuAmbience: Boolean = false,
+    val uiLanguage: UiLanguage = UiLanguage.ENGLISH,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -187,6 +189,7 @@ data class AppSettings(
             expInfiniteHome ||
             expServerSelectionAvailability ||
             expMenuAmbience ||
+            uiLanguage != UiLanguage.ENGLISH ||
             expSmartDownloads ||
             (expSmartDownloads && expSmartDownloadsFast4K)
 
@@ -197,6 +200,7 @@ data class AppSettings(
             if (expInfiniteHome) add("infinite-home")
             if (expServerSelectionAvailability) add("server-selection")
             if (expMenuAmbience) add("menu-ambience")
+            if (uiLanguage != UiLanguage.ENGLISH) add("interface-language")
             if (expSmartDownloads) add("smart-downloads")
             if (expSmartDownloads && expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
         }
@@ -334,6 +338,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             strictFilter = properties.getProperty("strictFilter", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
+            uiLanguage = UiLanguage.parse(properties.getProperty("uiLanguage")),
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -443,6 +448,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("strictFilter", settings.strictFilter.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expMenuAmbience", settings.expMenuAmbience.toString())
+            setProperty("uiLanguage", settings.uiLanguage.name)
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())
