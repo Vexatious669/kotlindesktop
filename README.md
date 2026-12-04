@@ -20,6 +20,10 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
 - **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
 
+### Recommended settings
+
+**Settings > Recommended** explains optional suggestions, links to their original pages, and lets you change them individually or apply them all. Applying them enables Smart downloads, High Refresh Rate UI, resume playback, update checks on launch, and debounced search; other preferences are left unchanged. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your existing deletion setting, and forces local diagnostic logging while enabled. It does not run in the Cave. Review logs before sharing and adjust the deletion policy under **Settings > App > Experimental**.
+
 ### Homepage and servers
 
 - Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.

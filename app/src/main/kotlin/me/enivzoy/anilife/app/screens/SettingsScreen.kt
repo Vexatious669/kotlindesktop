@@ -111,6 +111,8 @@ import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppBackup
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.RecommendedSetting
+import me.enivzoy.anilife.app.data.applyRecommendedSettings
 import me.enivzoy.anilife.app.data.UpdateChannel
 import me.enivzoy.anilife.app.data.AutoDetectCandidate
 import me.enivzoy.anilife.app.data.AutoDetectScan
@@ -227,6 +229,7 @@ internal fun SettingsScreen(
                         },
                     )
                     val settingsScrollState = rememberScrollState()
+                    LaunchedEffect(page, query.isBlank()) { settingsScrollState.scrollTo(0) }
                     val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
                         onSettingsChange { current ->
                             val rows = moveServerPriority(current.serverPriority, source, target)
@@ -253,6 +256,12 @@ internal fun SettingsScreen(
                                 }
                             } else {
                                 when (page) {
+                                    SettingsPage.Recommended -> RecommendedSettingsPage(
+                                        settings = settings,
+                                        caveMode = caveMode,
+                                        onSettingsChange = onSettingsChange,
+                                        onOpenPage = { page = it },
+                                    )
                                     SettingsPage.Player -> PlayerSettings(
                                         settings = settings,
                                         onSettingsChange = onSettingsChange,
@@ -328,6 +337,7 @@ private enum class SettingsPage(
     val icon: ImageVector,
     val keywords: String,
 ) {
+    Recommended("Recommended", "Suggested settings and their trade-offs", Icons.Rounded.Star, "suggested recommendations apply all"),
     Player("Player", "Playback, skipping, and how the player looks", Icons.Rounded.PlayCircle, "audio dubbed sub resume autoplay skip volume picture gpu hardware decoding performance"),
     Cave("The Cave", "Cave appearance and sound", Icons.Rounded.VideoLibrary, "cave disco music"),
     Subtitles("Subtitles", "Captions, language, and text size", Icons.Rounded.Subtitles, "captions subtitles language text size"),
@@ -350,6 +360,8 @@ private data class SettingSearchEntry(
 )
 
 private val settingSearchEntries = listOf(
+    SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all"),
+    SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download"),
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
     SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
@@ -547,6 +559,94 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+private data class Recommendation(
+    val setting: RecommendedSetting,
+    val title: String,
+    val description: String,
+    val page: SettingsPage,
+    val location: String,
+)
+
+private val recommendations = listOf(
+    Recommendation(RecommendedSetting.SMART_DOWNLOADS, "Smart downloads",
+        "Prepare the next episode while you watch. Experimental: uses bandwidth and storage, may delete older smart downloads, and requires local diagnostic logging. Not active in the Cave.",
+        SettingsPage.App, "App > Experimental"),
+    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, "High Refresh Rate UI",
+        "Smoother interface motion on high-refresh displays; may use more resources. Reduced motion still takes precedence.",
+        SettingsPage.Appearance, "Appearance > Surface and motion"),
+    Recommendation(RecommendedSetting.RESUME_PLAYBACK, "Resume where you left off",
+        "Continue unfinished episodes from your saved position.", SettingsPage.Player, "Player"),
+    Recommendation(RecommendedSetting.CHECK_UPDATES, "Check for updates on launch",
+        "Find newer releases at startup; installation remains your choice.", SettingsPage.App, "App > Updates"),
+    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, "Debounced search",
+        "Wait until you pause typing before searching, reducing unnecessary requests.", SettingsPage.App, "App > Search"),
+)
+
+@Composable
+private fun RecommendedSettingsPage(
+    settings: AppSettings,
+    caveMode: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenPage: (SettingsPage) -> Unit,
+) {
+    var pendingConfirmation by remember { mutableStateOf(false) }
+    var applyAll by remember { mutableStateOf(false) }
+    SettingsSection("Suggested settings") {
+        SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
+        if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
+        SettingsRow("Apply all", "Turn on all the recommendations below. Other settings stay as they are.") {
+            SettingsButton("Apply all", enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
+                applyAll = true
+                pendingConfirmation = true
+            }
+        }
+        recommendations.forEach { recommendation ->
+            SettingsRow(recommendation.title, "${recommendation.description} Recommended: On. ${recommendation.location}.") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsButton("Open ${recommendation.page.title}") { onOpenPage(recommendation.page) }
+                    SettingsSwitch(recommendation.setting.isEnabled(settings)) { enabled ->
+                        if (recommendation.setting == RecommendedSetting.SMART_DOWNLOADS && enabled) {
+                            applyAll = false
+                            pendingConfirmation = true
+                        } else {
+                            onSettingsChange { recommendation.setting.setEnabled(it, enabled) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (pendingConfirmation) {
+        AlertDialog(
+            onDismissRequest = { pendingConfirmation = false },
+            modifier = Modifier.appEnter(),
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text(if (applyAll) "Apply recommended settings?" else "Enable Smart downloads?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "Smart downloads is experimental. It downloads the next episode using bandwidth and storage and may delete older smart-downloaded episodes according to your existing App > Experimental deletion setting. It also forces local diagnostic logging on while enabled; logs can contain private information. Smart downloads do not run in the Cave. " +
+                        if (applyAll) "Apply all also enables high refresh rate UI, resume playback, update checks, and debounced search." else "You can change these options later in App > Experimental.",
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSettingsChange { current ->
+                        if (applyAll) applyRecommendedSettings(current) else RecommendedSetting.SMART_DOWNLOADS.setEnabled(current, true)
+                    }
+                    pendingConfirmation = false
+                }) { Text(if (applyAll) "Apply all" else "Enable", color = AniLifeColors.Primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirmation = false }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            },
+        )
     }
 }
 
