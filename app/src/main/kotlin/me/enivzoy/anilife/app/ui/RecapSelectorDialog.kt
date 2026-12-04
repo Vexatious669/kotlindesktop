@@ -53,6 +53,13 @@ fun RecapSelectorDialog(
     loading: Boolean,
     error: String?,
     searchFailed: Boolean,
+    mashupStatus: String?,
+    mashupBusy: Boolean,
+    mashupOutput: String?,
+    mashupAvailable: Boolean,
+    onCreateMashup: () -> Unit,
+    onCancelMashup: () -> Unit,
+    onPlayMashup: () -> Unit,
     onRetry: () -> Unit,
     onSkip: () -> Unit,
     onDismiss: () -> Unit,
@@ -89,7 +96,16 @@ fun RecapSelectorDialog(
                         TextButton(onClick = onSkip) { Text(if (page < 3) "Skip results (${3 - page} remaining)" else "Skip results", color = AniLifeColors.Primary) }
                     }
                     Text("Episode mashup", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
-                    Text("Automatic episode mashups are not available.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    Text("Download the season and create a recap with CC0 music and four normal-speed moments per episode. Requires FFmpeg, substantial storage and time.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    if (!mashupAvailable) Text("Mashups are unavailable in The Cave.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    mashupStatus?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 13.sp) }
+                    mashupOutput?.let { Text("Saved: $it", color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
+                    if (mashupBusy) {
+                        TextButton(onClick = onCancelMashup) { Text("Cancel mashup", color = AniLifeColors.Primary) }
+                    } else {
+                        if (mashupAvailable) TextButton(onClick = onCreateMashup) { Text("Create mashup", color = AniLifeColors.Primary) }
+                        if (mashupOutput != null) TextButton(onClick = onPlayMashup) { Text("Play mashup", color = AniLifeColors.Primary) }
+                    }
                 }
             }
         }
