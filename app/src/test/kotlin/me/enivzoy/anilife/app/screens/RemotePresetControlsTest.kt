@@ -13,16 +13,38 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.unit.Density
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import java.time.LocalDate
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AppearanceEffect
 import me.enivzoy.anilife.app.ui.AniLifeTheme
 import me.enivzoy.anilife.app.ui.RemoteTheme
 import me.enivzoy.anilife.app.ui.RemoteThemeSource
+import me.enivzoy.anilife.app.ui.ScheduledHoliday
+import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.ThemeCss
 
 @OptIn(ExperimentalComposeUiApi::class)
 class RemotePresetControlsTest {
+	@Test
+	fun confirmedScheduledChineseHolidayChangesLanguageOnlyForHolidaySource() {
+		val start = LocalDate.of(2027, 1, 30)
+		val end = LocalDate.of(2027, 2, 13)
+		val theme = RemoteTheme(ThemeCss.christmasPreset, AppearanceEffect.SNOW, ScheduledHoliday("chinese-new-year.json", start, end))
+		val before = AppSettings(themeCss = "original")
+		val applied = applyConfirmedRemotePreset(before, RemoteThemeSource.HOLIDAY, theme, end)
+		assertEquals(UiLanguage.SIMPLIFIED_CHINESE, applied.uiLanguage)
+		assertEquals("original", applied.holidayTheme?.previousCss)
+		assertEquals(end, applied.holidayTheme?.endDate)
+		assertFailsWith<IllegalArgumentException> { applyConfirmedRemotePreset(before, RemoteThemeSource.HOLIDAY, theme, end.plusDays(1)) }
+		assertFailsWith<IllegalArgumentException> { applyConfirmedRemotePreset(before, RemoteThemeSource.HOLIDAY, theme, start.minusDays(1)) }
+		val community = applyConfirmedRemotePreset(before, RemoteThemeSource.COMMUNITY, theme, end)
+		assertEquals(UiLanguage.ENGLISH, community.uiLanguage)
+		assertNull(community.holidayTheme)
+	}
+
 	@Test
 	fun appearanceLinksScrollToEachPreset() {
 		RemoteThemeSource.entries.forEach { source ->

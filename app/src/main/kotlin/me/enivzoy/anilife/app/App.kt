@@ -158,6 +158,12 @@ fun AniLifeApp(
     onExitApplication: () -> Unit = {},
 ) {
     val settings by settingsStore.settings.collectAsState()
+    LaunchedEffect(settingsStore) {
+        while (true) {
+            settingsStore.expireHoliday()
+            delay(60_000)
+        }
+    }
     CompositionLocalProvider(LocalUiLanguage provides effectiveUiLanguage(settings.uiLanguage)) {
         AniLifeAppContent(settingsStore, onPlayerFullscreen, onPlayerPip, onExitApplication)
     }

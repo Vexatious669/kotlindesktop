@@ -64,6 +64,7 @@ fun ThemeEditor(
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     replacementVersion: Int = 0,
+    onEditStarted: () -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(css.ifBlank { ThemeCss.defaultCss() }) }
     var dirty by remember { mutableStateOf(false) }
@@ -128,6 +129,7 @@ fun ThemeEditor(
             BasicTextField(
                 value = draft,
                 onValueChange = {
+                    onEditStarted()
                     draft = it
                     dirty = true
                 },
@@ -163,6 +165,7 @@ fun ThemeEditor(
             ) { Text("Copy") }
             OutlinedButton(
                 onClick = {
+                    onEditStarted()
                     draft = ThemeCss.defaultCss()
                     dirty = true
                 },
@@ -183,6 +186,7 @@ fun ThemeEditor(
 
         Text("Tokens", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         TokenGrid(parsed.colors) { token ->
+            onEditStarted()
             val current = draft.trimEnd()
             val line = "  --${token.name}: ${token.default};"
             draft = if (current.endsWith("}")) {
@@ -201,6 +205,7 @@ fun ThemeEditor(
             lineHeight = 17.sp,
         )
         PaletteStrip(parsed.colors, onPicked = { name, picked ->
+            onEditStarted()
             draft = setToken(draft, name, ThemeCss.toHex(picked))
             dirty = true
         })
@@ -226,6 +231,7 @@ fun ThemeEditor(
                         }
                     }
                     OutlinedButton(onClick = {
+                        onEditStarted()
                         draft = ThemeCss.presetStylesheet(preset)
                         dirty = true
                     }) { Text("Apply") }

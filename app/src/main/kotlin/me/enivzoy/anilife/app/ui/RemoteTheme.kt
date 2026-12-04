@@ -24,8 +24,15 @@ internal enum class RemoteThemeSource(val label: String, val url: String) {
 	COMMUNITY("Community", "$themeIndexRoot/community/recommended.json"),
 }
 
-internal data class RemoteTheme(val preset: ThemeCss.ColorPreset, val effect: AppearanceEffect) {
+internal data class ScheduledHoliday(val file: String, val startDate: LocalDate, val endDate: LocalDate)
+
+internal data class RemoteTheme(
+	val preset: ThemeCss.ColorPreset,
+	val effect: AppearanceEffect,
+	val holiday: ScheduledHoliday? = null,
+) {
 	fun stylesheet(): String = ThemeCss.stylesheetWithEffect(preset, effect)
+	val chineseNewYear: ScheduledHoliday? get() = holiday?.takeIf { it.file == "chinese-new-year.json" }
 }
 
 internal fun parseRemoteTheme(text: String): RemoteTheme {
@@ -61,7 +68,9 @@ internal fun parseRemoteTheme(text: String): RemoteTheme {
 	}
 }
 
-internal fun scheduledHolidayFile(text: String, date: LocalDate): String {
+internal fun scheduledHolidayFile(text: String, date: LocalDate): String = scheduledHoliday(text, date).file
+
+internal fun scheduledHoliday(text: String, date: LocalDate): ScheduledHoliday {
 	try {
 		val root = Json.parseToJsonElement(text).jsonObject
 		require(root.keys == setOf("schedule")) { "Invalid schedule fields" }
@@ -91,9 +100,14 @@ internal fun scheduledHolidayFile(text: String, date: LocalDate): String {
 			}
 			require(year == null || start <= end) { "Year-specific ranges cannot cross New Year" }
 			val inRange = if (start <= end) today >= start && today <= end else today >= start || today <= end
-			file to (inRange && (year == null || date.year == year))
+			if (inRange && (year == null || date.year == year)) {
+				require(file != "chinese-new-year.json" || year != null) { "Chinese New Year requires a year-specific schedule" }
+				val startYear = if (start > end && today <= end) date.year - 1 else date.year
+				val endYear = if (start > end && today >= start) date.year + 1 else date.year
+				ScheduledHoliday(file, start.atYear(startYear), end.atYear(endYear))
+			} else null
 		}
-		return candidates.firstOrNull { it.second }?.first ?: throw IllegalArgumentException("No holiday preset scheduled for today")
+		return candidates.firstOrNull { it != null } ?: throw IllegalArgumentException("No holiday preset scheduled for today")
 	} catch (failure: SerializationException) {
 		throw IllegalArgumentException("Invalid schedule JSON", failure)
 	} catch (failure: NoSuchElementException) {
@@ -104,11 +118,9 @@ internal fun scheduledHolidayFile(text: String, date: LocalDate): String {
 }
 
 internal suspend fun fetchRemoteTheme(source: RemoteThemeSource): RemoteTheme = withContext(Dispatchers.IO) {
-	val url = if (source == RemoteThemeSource.HOLIDAY) {
-		val file = scheduledHolidayFile(fetchThemeText(source.url), LocalDate.now())
-		"$themeIndexRoot/holidays/$file"
-	} else source.url
-	parseRemoteTheme(fetchThemeText(url))
+	val holiday = if (source == RemoteThemeSource.HOLIDAY) scheduledHoliday(fetchThemeText(source.url), LocalDate.now()) else null
+	val url = if (holiday != null) "$themeIndexRoot/holidays/${holiday.file}" else source.url
+	parseRemoteTheme(fetchThemeText(url)).copy(holiday = holiday)
 }
 
 private fun fetchThemeText(url: String): String {

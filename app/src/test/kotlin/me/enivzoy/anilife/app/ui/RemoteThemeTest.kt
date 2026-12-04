@@ -53,6 +53,25 @@ class RemoteThemeTest {
 	}
 
 	@Test
+	fun scheduleReturnsConcreteInclusiveDatesAcrossNewYear() {
+		val text = """{"schedule":[{"start":"12-31","end":"01-07","file":"winter.json"}]}"""
+		val expected = ScheduledHoliday("winter.json", LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 7))
+		assertEquals(expected, scheduledHoliday(text, LocalDate.of(2026, 12, 31)))
+		assertEquals(expected, scheduledHoliday(text, LocalDate.of(2027, 1, 7)))
+	}
+
+	@Test
+	fun chineseNewYearRequiresASelectedYearSpecificSchedule() {
+		val text = """{"schedule":[{"start":"01-30","end":"02-13","year":2027,"file":"chinese-new-year.json"}]}"""
+		val holiday = scheduledHoliday(text, LocalDate.of(2027, 2, 1))
+		assertEquals(LocalDate.of(2027, 1, 30), holiday.startDate)
+		assertEquals(LocalDate.of(2027, 2, 13), holiday.endDate)
+		assertEquals(holiday, parseRemoteTheme(sample).copy(holiday = holiday).chineseNewYear)
+		assertFailsWith<IllegalArgumentException> { scheduledHoliday(text.replace(",\"year\":2027", ""), LocalDate.of(2027, 2, 1)) }
+		assertFailsWith<IllegalArgumentException> { scheduledHoliday(text, LocalDate.of(2028, 2, 1)) }
+	}
+
+	@Test
 	fun unsafeOrInvalidSchedulesAreRejected() {
 		val valid = """{"schedule":[{"start":"01-01","end":"12-31","file":"spring.json"}]}"""
 		listOf("[]", "{}", valid.replace("spring.json", "../spring.json"),

@@ -111,6 +111,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.data.AppSettings
+import me.enivzoy.anilife.app.data.applyChineseNewYear
+import me.enivzoy.anilife.app.data.chooseTheme
+import me.enivzoy.anilife.app.data.chooseUiLanguage
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppBackup
 import me.enivzoy.anilife.app.data.AppSettingsStore
@@ -1903,6 +1906,20 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
     }
 }
 
+internal fun applyConfirmedRemotePreset(
+    settings: AppSettings,
+    source: RemoteThemeSource,
+    theme: RemoteTheme,
+    today: java.time.LocalDate,
+): AppSettings {
+    val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+    if (holiday != null) {
+        require(today in holiday.startDate..holiday.endDate) { "The scheduled holiday is no longer active. Load the preset again." }
+        return settings.applyChineseNewYear(theme.stylesheet(), holiday.endDate, today)
+    }
+    return settings.chooseTheme(theme.stylesheet())
+}
+
 @Composable
 internal fun RemotePresetLoader(
     source: RemoteThemeSource,
@@ -1944,11 +1961,23 @@ internal fun RemotePresetLoader(
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
             title = { Text("Apply ${theme.preset.name}?") },
-            text = { Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.") },
+            text = {
+                val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+                val details = if (holiday != null) {
+                    "\n\nThis also enables the incomplete Simplified Chinese interface preview and local diagnostic logging. After ${holiday.endDate}, the previous stylesheet and language are restored unless you change them yourself."
+                } else ""
+                Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.$details")
+            },
             confirmButton = {
                 TextButton(onClick = {
-                    onSettingsChange { it.copy(themeCss = theme.stylesheet()) }
-                    onApplied()
+                    val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+                    val today = java.time.LocalDate.now()
+                    if (holiday != null && today !in holiday.startDate..holiday.endDate) {
+                        themeError = "The scheduled holiday is no longer active. Load the preset again."
+                    } else {
+                        onSettingsChange { settings -> applyConfirmedRemotePreset(settings, source, theme, today) }
+                        onApplied()
+                    }
                     pendingTheme = null
                 }) { Text("Apply", color = AniLifeColors.Primary) }
             },
@@ -2133,13 +2162,14 @@ internal fun AppearanceSettings(
     SettingsSection("Theme colors") {
         ThemeEditor(
             css = settings.themeCss,
-            onChange = { css -> onSettingsChange { it.copy(themeCss = css) } },
+            onChange = { css -> onSettingsChange { it.chooseTheme(css) } },
             replacementVersion = presetReplacementVersion,
+            onEditStarted = { onSettingsChange { it.chooseTheme(it.themeCss) } },
         )
     }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(holidayRequester).onGloballyPositioned { holidayPositioned = true }) {
         SettingsSection("Holiday preset") {
-            SettingsNote("Load the index recommendation for today's local date. It changes only when you load and confirm it; your current colors stay unchanged otherwise.")
+            SettingsNote("Load the index recommendation for today's local date and confirm before applying it. Chinese New Year temporarily changes colors and interface language; other presets remain until changed.")
             RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange, onApplied = { presetReplacementVersion++ })
         }
     }
@@ -2541,7 +2571,7 @@ private fun AppSettingsPage(
             SettingsDropdown(
                 choices = listOf(UiLanguage.ENGLISH.name to "English", UiLanguage.SIMPLIFIED_CHINESE.name to "简体中文"),
                 selected = settings.uiLanguage.name,
-                onSelect = { value -> onSettingsChange { it.copy(uiLanguage = UiLanguage.parse(value)) } },
+                onSelect = { value -> onSettingsChange { it.chooseUiLanguage(UiLanguage.parse(value)) } },
             )
         }
         if (englishOverrideEnabled()) SettingsNote(uiText(UiText.LANGUAGE_FORCED))

@@ -12,6 +12,8 @@ import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.Properties
 import java.util.UUID
+import java.time.LocalDate
+import java.time.DateTimeException
 import me.enivzoy.anilife.app.ui.UiLanguage
 
 private val settingsLogger = KotlinLogging.logger("AniLife.settings")
@@ -155,6 +157,7 @@ data class AppSettings(
     val expServerSelectionAvailability: Boolean = false,
     val expMenuAmbience: Boolean = false,
     val uiLanguage: UiLanguage = UiLanguage.ENGLISH,
+    val holidayTheme: HolidayThemeSnapshot? = null,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -217,14 +220,40 @@ data class AppSettings(
         get() = experimentalFeaturesEnabled
 }
 
-class AppSettingsStore(private val file: File = settingsFile()) {
+private fun readHolidaySnapshot(properties: Properties): HolidayThemeSnapshot? {
+    val end = properties.getProperty("holidayEndDate") ?: return null
+    try {
+        val previousCss = requireNotNull(properties.getProperty("holidayPreviousCss"))
+        val appliedCss = requireNotNull(properties.getProperty("holidayAppliedCss"))
+        require(previousCss.length <= 20_000 && appliedCss.length <= 20_000)
+        val previousLanguage = UiLanguage.entries.first { it.name == properties.getProperty("holidayPreviousLanguage") }
+        val restoreCss = requireNotNull(properties.getProperty("holidayRestoreCss")?.toBooleanStrictOrNull())
+        val restoreLanguage = requireNotNull(properties.getProperty("holidayRestoreLanguage")?.toBooleanStrictOrNull())
+        return HolidayThemeSnapshot(LocalDate.parse(end), previousCss, previousLanguage, appliedCss, restoreCss, restoreLanguage)
+    } catch (failure: IllegalArgumentException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot; leaving current theme and language unchanged." }
+    } catch (failure: DateTimeException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot date; leaving current theme and language unchanged." }
+    } catch (failure: NoSuchElementException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot language; leaving current theme and language unchanged." }
+    }
+    return null
+}
+
+class AppSettingsStore(private val file: File = settingsFile(), private val today: () -> LocalDate = LocalDate::now) {
     private val lock = Any()
     private val mutableSettings = MutableStateFlow(readSettings())
     val settings = mutableSettings.asStateFlow()
 
+    init {
+        expireHoliday()
+    }
+
+    fun expireHoliday() = update { it.restoreExpiredHoliday(today()) }
+
     fun update(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
         val current = mutableSettings.value
-        val updated = transform(current).validated()
+        val updated = preserveHolidayOverrides(current, transform(current).validated())
         if (updated == current) return@synchronized
         writeSettings(updated)
         mutableSettings.value = updated
@@ -339,6 +368,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
             uiLanguage = UiLanguage.parse(properties.getProperty("uiLanguage")),
+            holidayTheme = readHolidaySnapshot(properties),
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -449,6 +479,14 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expMenuAmbience", settings.expMenuAmbience.toString())
             setProperty("uiLanguage", settings.uiLanguage.name)
+            settings.holidayTheme?.let { snapshot ->
+                setProperty("holidayEndDate", snapshot.endDate.toString())
+                setProperty("holidayPreviousCss", snapshot.previousCss)
+                setProperty("holidayPreviousLanguage", snapshot.previousLanguage.name)
+                setProperty("holidayAppliedCss", snapshot.appliedCss)
+                setProperty("holidayRestoreCss", snapshot.restoreCss.toString())
+                setProperty("holidayRestoreLanguage", snapshot.restoreLanguage.toString())
+            }
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())
