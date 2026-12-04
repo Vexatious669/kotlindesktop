@@ -193,7 +193,7 @@ fun ThemeEditor(
 
         Text("Presets", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(
-            "Applying a preset replaces the current stylesheet. Christmas includes a snowfall comment; applying another preset or resetting removes it.",
+            "Applying a preset replaces the current stylesheet. Christmas and Chinese New Year include an effect comment; applying another preset or resetting removes it.",
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
             lineHeight = 17.sp,

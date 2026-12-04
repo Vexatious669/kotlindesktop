@@ -2,6 +2,7 @@ package me.enivzoy.anilife.app.ui
 
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.json.*
+import me.enivzoy.anilife.app.data.AppearanceEffect
 
 /**
  * CSS-like theme tokens. Values are stored as raw CSS in [me.enivzoy.anilife.app.data.AppSettings.themeCss]
@@ -74,11 +75,29 @@ object ThemeCss {
     )
 
     private const val snowfallMarker = "/* AniLife effect: snowfall */"
+    private const val lanternMarker = "/* AniLife effect: lanterns */"
     val christmasPreset = ColorPreset("Christmas", "Festive red, green and gold with snowfall.", christmasColors)
+    val chineseNewYearPreset = ColorPreset(
+        "Chinese New Year", "Rich red and gold with lanterns.",
+        mapOf(
+            "background" to 0xFF1A0809L, "foreground" to 0xFFFFF3DFL,
+            "card" to 0xFF301011L, "card-foreground" to 0xFFFFF3DFL,
+            "card-hover" to 0xFF592024L, "muted" to 0xFF4A191CL,
+            "muted-foreground" to 0xFFE0C3A8L, "border" to 0x66D9A955L,
+            "input" to 0xFF552021L, "primary" to 0xFFF4C86AL,
+            "primary-foreground" to 0xFF2A1010L, "secondary" to 0xFF8A2228L,
+            "secondary-foreground" to 0xFFFFF3DFL, "accent" to 0xFF8A2228L,
+            "accent-foreground" to 0xFFFFF3DFL, "sidebar" to 0xFF130506L,
+            "sidebar-accent" to 0xFF702024L, "checkbox" to 0xFFF4C86AL,
+            "checkbox-tick" to 0xFF2A1010L, "score" to 0xFFF4C86AL,
+            "destructive" to 0xFFF07A70L,
+        ),
+    )
 
     /** One-click colour schemes. Each names the tokens it overrides; the rest keep the defaults. */
     val colorPresets: List<ColorPreset> = listOf(
         christmasPreset,
+        chineseNewYearPreset,
         ColorPreset(
             name = "Anime",
             description = "The green-black default look.",
@@ -184,8 +203,9 @@ object ThemeCss {
 
     /** The stylesheet a preset writes, as plain CSS the editor and the parser both understand. */
     fun presetStylesheet(preset: ColorPreset): String = buildString {
-        if (preset.name.equals(christmasPreset.name, ignoreCase = true) && preset.colors == christmasPreset.colors) {
-            append(snowfallMarker).append('\n')
+        when {
+            preset.name.equals(christmasPreset.name, ignoreCase = true) && preset.colors == christmasPreset.colors -> append(snowfallMarker).append('\n')
+            preset.name.equals(chineseNewYearPreset.name, ignoreCase = true) && preset.colors == chineseNewYearPreset.colors -> append(lanternMarker).append('\n')
         }
         append(":root {\n")
         preset.colors.forEach { (name, value) ->
@@ -195,6 +215,14 @@ object ThemeCss {
     }
 
     fun hasSnowfall(css: String): Boolean = css.lines().any { it.trim() == snowfallMarker }
+
+    internal fun presetEffect(css: String): AppearanceEffect = css.lineSequence().mapNotNull { line ->
+        when (line.trim()) {
+            snowfallMarker -> AppearanceEffect.SNOW
+            lanternMarker -> AppearanceEffect.LANTERNS
+            else -> null
+        }
+    }.firstOrNull() ?: AppearanceEffect.NONE
 
     /** Serialises a preset to JSON (colors as CSS hex strings). */
     fun exportPreset(preset: ColorPreset): String {

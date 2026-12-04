@@ -2016,7 +2016,7 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
         )
     }
     SettingsSection("Effects") {
-        SettingsNote("Choose one overlay. Follow preset uses snow with the Christmas preset; other presets have no overlay. Disco remains controlled separately in The Cave.")
+        SettingsNote("Choose one overlay. Follow preset uses snow for Christmas and lanterns for Chinese New Year; other presets have no overlay. Disco remains controlled separately in The Cave.")
         SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion above can pause all overlays.") {
             SettingsDropdown(
                 choices = AppearanceEffect.entries.map { it.name to it.label },

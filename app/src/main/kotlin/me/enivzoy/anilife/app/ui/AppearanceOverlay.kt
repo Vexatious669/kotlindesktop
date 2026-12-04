@@ -18,7 +18,7 @@ import me.enivzoy.anilife.app.data.AppearanceEffect
 internal fun effectiveAppearanceEffect(settings: AppSettings, playing: Boolean): AppearanceEffect {
 	if (!visualEffectsActive(settings, playing)) return AppearanceEffect.NONE
 	return when (settings.appearanceEffect) {
-		AppearanceEffect.AUTO -> if (ThemeCss.hasSnowfall(settings.themeCss)) AppearanceEffect.SNOW else AppearanceEffect.NONE
+		AppearanceEffect.AUTO -> ThemeCss.presetEffect(settings.themeCss)
 		else -> settings.appearanceEffect
 	}
 }
