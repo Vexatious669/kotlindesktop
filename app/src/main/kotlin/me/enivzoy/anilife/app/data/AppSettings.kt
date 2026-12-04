@@ -152,6 +152,7 @@ data class AppSettings(
     val expMpvBuffering: Boolean = true,
     val diagnosticsEnabled: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
+    val expMenuAmbience: Boolean = false,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -185,6 +186,7 @@ data class AppSettings(
             expPagination ||
             expInfiniteHome ||
             expServerSelectionAvailability ||
+            expMenuAmbience ||
             expSmartDownloads ||
             (expSmartDownloads && expSmartDownloadsFast4K)
 
@@ -194,6 +196,7 @@ data class AppSettings(
             if (expPagination) add("infinite-pagination")
             if (expInfiniteHome) add("infinite-home")
             if (expServerSelectionAvailability) add("server-selection")
+            if (expMenuAmbience) add("menu-ambience")
             if (expSmartDownloads) add("smart-downloads")
             if (expSmartDownloads && expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
         }
@@ -330,6 +333,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             showDiscoButton = properties.getProperty("showDiscoButton", "true").toBooleanStrictOrNull() ?: true,
             strictFilter = properties.getProperty("strictFilter", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
+            expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -438,6 +442,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("showDiscoButton", settings.showDiscoButton.toString())
             setProperty("strictFilter", settings.strictFilter.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
+            setProperty("expMenuAmbience", settings.expMenuAmbience.toString())
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())

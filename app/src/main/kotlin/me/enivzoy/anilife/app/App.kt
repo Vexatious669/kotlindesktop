@@ -394,11 +394,13 @@ fun AniLifeApp(
             checkForUpdates(showUpToDate = false)
         }
     }
+    var mpvBootstrapDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val path = MpvBootstrap.ensure { status -> NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = status) }
         if (path == null) {
             NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = "libmpv not found. Install mpv manually.")
         }
+        mpvBootstrapDone = true
     }
 
     // Configuration only: the player reports position/pause/episode changes directly to the worker.
@@ -457,6 +459,12 @@ fun AniLifeApp(
     var pickError by remember { mutableStateOf<String?>(null) }
     val mpvLibrary = remember { runCatching { Mpv.defaultLibraryPath() }.getOrNull() }
     var showIntro by remember { mutableStateOf(settings.playIntro) }
+    val menuAmbience = remember {
+        me.enivzoy.anilife.app.data.MenuAmbience(
+            me.enivzoy.anilife.app.data.menuAmbienceTracks,
+            { name -> me.enivzoy.anilife.app.data.extractAmbienceTrack(name) },
+        )
+    }
 
     LaunchedEffect(screen is Screen.Player) {
         playerFullscreen = screen is Screen.Player && settings.fullscreenOnPlayback
@@ -467,6 +475,7 @@ fun AniLifeApp(
 
     fun navigateTo(next: Screen) {
         if (next == screen) return
+        if (next is Screen.Player || next is Screen.Watch) menuAmbience.stopForVideo()
         if (shouldPushBackStack(screen, next)) {
             backStack.add(screen)
         }
@@ -474,7 +483,9 @@ fun AniLifeApp(
     }
 
     fun goBack() {
-        screen = popBackStackScreen(backStack) ?: Screen.Home
+        val next = popBackStackScreen(backStack) ?: Screen.Home
+        if (next is Screen.Player || next is Screen.Watch) menuAmbience.stopForVideo()
+        screen = next
     }
 
     fun pickRandom() {
@@ -813,6 +824,15 @@ fun AniLifeApp(
 
     var paletteOpen by remember { mutableStateOf(false) }
 
+    LaunchedEffect(settings.expMenuAmbience, screen is Screen.Player, screen is Screen.Watch, isSillyMode, settings.caveMusic, showIntro, mpvBootstrapDone) {
+        menuAmbience.update(
+            enabled = settings.expMenuAmbience,
+            video = screen is Screen.Player || screen is Screen.Watch,
+            otherAudio = !mpvBootstrapDone || showIntro || (isSillyMode && settings.caveMusic),
+        )
+    }
+    DisposableEffect(menuAmbience) { onDispose { menuAmbience.close() } }
+
     LaunchedEffect(isSillyMode, settings.caveMusic) {
         if (isSillyMode && settings.caveMusic) SillyMode.start() else SillyMode.stop()
     }
@@ -852,6 +872,7 @@ fun AniLifeApp(
                 sillyMode = isSillyMode,
                 showDisco = settings.showDiscoButton,
                 onSillyMode = {
+                    if (!isSillyMode && settings.caveMusic) menuAmbience.update(settings.expMenuAmbience, video = false, otherAudio = true)
                     if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
                         me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
                         discordPresence.clear()

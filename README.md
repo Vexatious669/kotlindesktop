@@ -32,6 +32,10 @@ Under **Settings > Appearance > Holiday preset**, Load chooses the first matchin
 
 Below Presets, **Effects** lets you choose one overlay: snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles or fireflies. **Follow preset** uses the preset's effect comment while present in the stylesheet; another preset or reset replaces it. Explicit selections stay active when changing presets. **None** disables the selected overlay; disco is controlled separately in The Cave. The main **Effects** switch and Reduced motion disable all overlays without changing your selection, colors or music. Effects are not drawn over playback.
 
+### Menu ambience
+
+**Settings > App > Experimental > Menu Ambience** is off by default. When enabled it plays bundled calming music offline, picking a different random track after each song. Music stops before video selection or playback and fades back in 15 seconds after leaving the player. Cave music takes priority when enabled. The setting follows the experimental diagnostics policy described below. Track credits and CC0 licensing are in `app/src/main/resources/ambience/CREDITS.txt`.
+
 ### Homepage and servers
 
 - Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.

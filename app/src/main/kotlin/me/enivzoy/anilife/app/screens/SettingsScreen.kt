@@ -366,6 +366,7 @@ private data class SettingSearchEntry(
 private val settingSearchEntries = listOf(
     SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all"),
     SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download"),
+    SettingSearchEntry("Menu Ambience", SettingsPage.App, "experimental relaxing music background soundtrack"),
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
     SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
@@ -2461,6 +2462,11 @@ private fun AppSettingsPage(
                 lineHeight = 17.sp,
             )
         }
+        ExperimentalRow(
+            title = "Menu Ambience",
+            description = "Play calming music in menus. Stops for video and Cave music; resumes after leaving video. Enables local diagnostic logging while active.",
+            checked = settings.expMenuAmbience,
+        ) { enabled -> onSettingsChange { it.copy(expMenuAmbience = enabled) } }
         ExperimentalRow(
             title = "Async fetching",
             description = "Keep the previous results on screen while the next request is loading.",
