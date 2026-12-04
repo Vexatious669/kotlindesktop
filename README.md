@@ -24,6 +24,10 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 
 **Settings > Recommended** explains optional suggestions, links to their original pages, and lets you change them individually or apply them all. Applying them enables Smart downloads, High Refresh Rate UI, resume playback, update checks on launch, and debounced search; other preferences are left unchanged. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your existing deletion setting, and forces local diagnostic logging while enabled. It does not run in the Cave. Review logs before sharing and adjust the deletion policy under **Settings > App > Experimental**.
 
+### Appearance effects
+
+Choose **Settings > Appearance > Christmas** for a red, green and gold palette with falling snow. The palette temporarily overrides its festive color tokens without replacing your saved custom colors. The **Effects** switch disables decorative overlays, including snow and disco, without changing your theme or music. Reduced motion also disables these overlays. Effects are not drawn over playback.
+
 ### Homepage and servers
 
 - Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.

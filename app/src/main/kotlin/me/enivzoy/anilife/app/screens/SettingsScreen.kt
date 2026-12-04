@@ -133,6 +133,7 @@ import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.adaptiveGlass
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.ThemeEditor
+import me.enivzoy.anilife.app.ui.ThemeCss
 import me.enivzoy.anilife.app.ui.glassSurface
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.ScrollAnimationDuration
@@ -395,7 +396,8 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Discord Application ID", SettingsPage.Accounts, "discord developer application id"),
     SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native"),
     SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh"),
-    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass theme mode look preview"),
+    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview"),
+    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco animation overlay"),
     SettingSearchEntry("Smooth scrolling", SettingsPage.Appearance, "scroll animation programmatic jump fling"),
     SettingSearchEntry("Scrollbar visibility", SettingsPage.Appearance, "scrollbar automatic always hidden rounded thumb"),
     SettingSearchEntry("Scroll animation duration", SettingsPage.Appearance, "scroll speed short normal long"),
@@ -1857,15 +1859,24 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
     val themeMode = ThemeMode.fromStorage(settings.themeMode)
 
     SettingsSection("Theme") {
-        SettingsNote("Default keeps the original AniLife look. Glass themes apply instantly and are remembered in your app settings.")
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ThemeMode.entries.forEach { mode ->
-                ThemePreviewCard(
-                    mode = mode,
-                    selected = mode == themeMode,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onSettingsChange { it.copy(themeMode = mode.storageKey) } },
-                )
+        SettingsNote("Themes apply instantly and are remembered. Christmas uses a festive palette and snowfall; your custom colors return when you choose another theme.")
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ThemeMode.entries.chunked(2).forEach { modes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    modes.forEach { mode ->
+                        ThemePreviewCard(
+                            mode = mode,
+                            selected = mode == themeMode,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onSettingsChange { it.copy(themeMode = mode.storageKey) } },
+                        )
+                    }
+                }
+            }
+        }
+        SettingsRow("Effects", "Show decorative overlays such as Christmas snowfall and disco. Reduced motion also disables these effects; music is unaffected.") {
+            SettingsSwitch(settings.visualEffectsEnabled) { enabled ->
+                onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
             }
         }
     }
@@ -1933,7 +1944,7 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
         }
     }
 
-    if (themeMode != ThemeMode.DEFAULT) {
+    if (themeMode == ThemeMode.FROSTED_GLASS || themeMode == ThemeMode.LIQUID_GLASS) {
         SettingsSection("Glass customization") {
             SettingsNote("Conservative adjustments keep legibility and performance intact. Themes with limited blur support fall back to tinted surfaces.")
             SettingsRow("Blur strength", "Strength of the backdrop blur on glass surfaces.") {
@@ -2003,6 +2014,7 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
     }
 
     SettingsSection("Theme colors") {
+        if (themeMode == ThemeMode.CHRISTMAS) SettingsNote("Christmas overrides its festive color tokens. Custom colors are retained and return when another theme is selected.")
         ThemeEditor(
             css = settings.themeCss,
             onChange = { css -> onSettingsChange { it.copy(themeCss = css) } },
@@ -2028,22 +2040,27 @@ private fun ThemePreviewCard(
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         val appearance = LocalAppearance.current
+        val christmas = mode == ThemeMode.CHRISTMAS
         CompositionLocalProvider(LocalAppearance provides appearance.copy(themeMode = mode)) {
             Box(
-                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).background(AniLifeColors.Background),
+                Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp))
+                    .background(if (christmas) Color(ThemeCss.christmasColors.getValue("background")) else AniLifeColors.Background),
             ) {
                 Box(
                     Modifier.padding(5.dp).size(width = 11.dp, height = 38.dp)
-                        .clip(RoundedCornerShape(4.dp)).background(AniLifeColors.Sidebar),
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (christmas) Color(ThemeCss.christmasColors.getValue("secondary")) else AniLifeColors.Sidebar),
                 )
                 Box(
                     Modifier.align(Alignment.TopEnd).padding(7.dp).size(width = 34.dp, height = 6.dp)
-                        .clip(RoundedCornerShape(3.dp)).background(AniLifeColors.Muted),
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(if (christmas) Color(ThemeCss.christmasColors.getValue("primary")) else AniLifeColors.Muted),
                 )
                 Box(
                     Modifier.align(Alignment.BottomEnd).padding(7.dp)
                         .size(width = 52.dp, height = 18.dp)
-                        .glassSurface(shape = RoundedCornerShape(5.dp), alpha = 0.4f),
+                        .then(if (christmas) Modifier.clip(RoundedCornerShape(5.dp)).background(Color(ThemeCss.christmasColors.getValue("card")))
+                            else Modifier.glassSurface(shape = RoundedCornerShape(5.dp), alpha = 0.4f)),
                 )
             }
         }

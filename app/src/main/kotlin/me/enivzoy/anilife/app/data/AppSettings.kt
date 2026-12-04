@@ -120,6 +120,7 @@ data class AppSettings(
     val discordPresenceEnabled: Boolean = true,
     val highRefreshRateUi: Boolean = false,
     val themeMode: String = "DEFAULT",
+    val visualEffectsEnabled: Boolean = true,
     val smoothScrolling: Boolean = true,
     val scrollbarVisibility: String = "AUTOMATIC",
     val scrollAnimationDuration: String = "NORMAL",
@@ -288,6 +289,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             discordPresenceEnabled = properties.getProperty("discordPresenceEnabled", "true").toBooleanStrictOrNull() ?: true,
             highRefreshRateUi = properties.getProperty("highRefreshRateUi", "false").toBooleanStrictOrNull() ?: false,
             themeMode = properties.getProperty("themeMode", "DEFAULT"),
+            visualEffectsEnabled = properties.getProperty("visualEffectsEnabled", "true").toBooleanStrictOrNull() ?: true,
             smoothScrolling = properties.getProperty("smoothScrolling", "true").toBooleanStrictOrNull() ?: true,
             scrollbarVisibility = properties.getProperty("scrollbarVisibility", "AUTOMATIC"),
             scrollAnimationDuration = properties.getProperty("scrollAnimationDuration", "NORMAL"),
@@ -397,6 +399,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("discordPresenceEnabled", settings.discordPresenceEnabled.toString())
             setProperty("highRefreshRateUi", settings.highRefreshRateUi.toString())
             setProperty("themeMode", settings.themeMode)
+            setProperty("visualEffectsEnabled", settings.visualEffectsEnabled.toString())
             setProperty("smoothScrolling", settings.smoothScrolling.toString())
             setProperty("scrollbarVisibility", settings.scrollbarVisibility)
             setProperty("scrollAnimationDuration", settings.scrollAnimationDuration)
@@ -527,7 +530,7 @@ class AppSettingsStore(private val file: File = settingsFile()) {
         val screenshotResolutions = listOf("native", "4k", "8k")
         val supportedSubtitleLanguages = listOf("en", "ja", "es", "pt", "fr", "de", "it", "ru", "ar", "zh", "none")
         val fontFamilies = listOf("SansSerif", "Serif", "Monospaced", "Cursive")
-        val themeModes = setOf("DEFAULT", "FROSTED_GLASS", "LIQUID_GLASS")
+        val themeModes = setOf("DEFAULT", "FROSTED_GLASS", "LIQUID_GLASS", "CHRISTMAS")
         val scrollbarVisibilities = setOf("AUTOMATIC", "ALWAYS", "HIDDEN")
         val scrollAnimationDurations = setOf("SHORT", "NORMAL", "LONG")
         val captionEdgeStyles = setOf("none", "outline", "shadow")

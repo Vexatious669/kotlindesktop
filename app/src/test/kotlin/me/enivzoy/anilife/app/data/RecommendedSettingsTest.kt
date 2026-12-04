@@ -18,6 +18,8 @@ class RecommendedSettingsTest {
 			expSmartDownloadsStartAfter = 0,
 			diagnosticsEnabled = false,
 			reducedMotion = true,
+			themeMode = "CHRISTMAS",
+			visualEffectsEnabled = false,
 			audio = "dub",
 		)
 		val expected = original.copy(

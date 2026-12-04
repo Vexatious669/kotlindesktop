@@ -60,6 +60,19 @@ object ThemeCss {
     @kotlinx.serialization.Serializable
     data class ColorPreset(val name: String, val description: String, val colors: Map<String, Long>)
 
+    val christmasColors: Map<String, Long> = mapOf(
+        "background" to 0xFF091510L, "foreground" to 0xFFF9F3E8L,
+        "card" to 0xFF14251BL, "card-foreground" to 0xFFF9F3E8L,
+        "card-hover" to 0xFF254432L, "muted" to 0xFF203C2BL,
+        "muted-foreground" to 0xFFC0CFC2L, "border" to 0x667BA389L,
+        "input" to 0xFF294333L, "primary" to 0xFFF0C875L,
+        "primary-foreground" to 0xFF241409L, "secondary" to 0xFF702B32L,
+        "secondary-foreground" to 0xFFFFF5EDL, "accent" to 0xFF702B32L,
+        "accent-foreground" to 0xFFFFF5EDL, "sidebar" to 0xFF07100BL,
+        "sidebar-accent" to 0xFF702B32L, "checkbox" to 0xFFF0C875L,
+        "checkbox-tick" to 0xFF241409L, "score" to 0xFFF0C875L,
+    )
+
     /** One-click colour schemes. Each names the tokens it overrides; the rest keep the defaults. */
     val colorPresets: List<ColorPreset> = listOf(
         ColorPreset(
