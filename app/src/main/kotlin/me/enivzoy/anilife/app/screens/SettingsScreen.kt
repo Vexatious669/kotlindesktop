@@ -408,6 +408,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Glass customization", SettingsPage.Appearance, "blur transparency highlight edge reflections"),
     SettingSearchEntry("App font", SettingsPage.Appearance, "font typeface text sans serif mono"),
     SettingSearchEntry("Theme colors", SettingsPage.Appearance, "css theme colors palette editor custom look style"),
+    SettingSearchEntry("Holiday preset", SettingsPage.Appearance, "seasonal recommendation holiday spring summer autumn winter"),
     SettingSearchEntry("Playback buffer", SettingsPage.Data, "stream buffering memory"),
     SettingSearchEntry("Back up to a file", SettingsPage.Data, "backup save export library settings json"),
     SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json"),
@@ -599,10 +600,6 @@ private fun RecommendedSettingsPage(
 ) {
     var pendingConfirmation by remember { mutableStateOf(false) }
     var applyAll by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var loading by remember { mutableStateOf<RemoteThemeSource?>(null) }
-    var themeError by remember { mutableStateOf<String?>(null) }
-    var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
     SettingsSection("Suggested settings") {
         SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
         if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
@@ -629,47 +626,11 @@ private fun RecommendedSettingsPage(
         }
     }
     SettingsSection("Recommended presets") {
-        SettingsNote("Load the current recommendation from the extension index. Applying it replaces your current theme colors; Apply all above does not change them.")
-        RemoteThemeSource.entries.forEach { source ->
-            SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
-                SettingsButton(if (loading == source) "Loading…" else "Load", enabled = loading == null) {
-                    loading = source
-                    themeError = null
-                    scope.launch {
-                        try {
-                            pendingTheme = fetchRemoteTheme(source)
-                        } catch (failure: java.io.IOException) {
-                            themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
-                        } catch (failure: IllegalArgumentException) {
-                            themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
-                        } finally {
-                            loading = null
-                        }
-                    }
-                }
-            }
+        SettingsRow("Holiday preset", "Load the current date-based holiday or seasonal recommendation under Appearance.") {
+            SettingsButton("Open Appearance") { onOpenPage(SettingsPage.Appearance) }
         }
-        themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
-    }
-    pendingTheme?.let { theme ->
-        AlertDialog(
-            onDismissRequest = { pendingTheme = null },
-            modifier = Modifier.appEnter(),
-            containerColor = AniLifeColors.Card,
-            titleContentColor = AniLifeColors.Foreground,
-            textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Apply ${theme.preset.name}?") },
-            text = { Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    onSettingsChange { it.copy(themeCss = theme.stylesheet()) }
-                    pendingTheme = null
-                }) { Text("Apply", color = AniLifeColors.Primary) }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
-            },
-        )
+        SettingsNote("Applying a recommendation replaces your theme colors; Apply all above does not change them.")
+        RemotePresetLoader(RemoteThemeSource.COMMUNITY, onSettingsChange)
     }
     if (pendingConfirmation) {
         AlertDialog(
@@ -1905,6 +1866,52 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
 }
 
 @Composable
+private fun RemotePresetLoader(source: RemoteThemeSource, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(false) }
+    var themeError by remember { mutableStateOf<String?>(null) }
+    var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
+    SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
+        SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
+            loading = true
+            themeError = null
+            scope.launch {
+                try {
+                    pendingTheme = fetchRemoteTheme(source)
+                } catch (failure: java.io.IOException) {
+                    themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                } catch (failure: IllegalArgumentException) {
+                    themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                } finally {
+                    loading = false
+                }
+            }
+        }
+    }
+    themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    pendingTheme?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { pendingTheme = null },
+            modifier = Modifier.appEnter(),
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Apply ${theme.preset.name}?") },
+            text = { Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSettingsChange { it.copy(themeCss = theme.stylesheet()) }
+                    pendingTheme = null
+                }) { Text("Apply", color = AniLifeColors.Primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            },
+        )
+    }
+}
+
+@Composable
 private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     val themeMode = ThemeMode.fromStorage(settings.themeMode)
 
@@ -1925,6 +1932,11 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
                 onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
             }
         }
+    }
+
+    SettingsSection("Holiday preset") {
+        SettingsNote("Load the index recommendation for today's local date. It changes only when you load and confirm it; your current colors stay unchanged otherwise.")
+        RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange)
     }
 
     SettingsSection("Surface and motion") {

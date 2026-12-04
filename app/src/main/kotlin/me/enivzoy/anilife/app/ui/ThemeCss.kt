@@ -115,11 +115,6 @@ object ThemeCss {
 
     /** One-click colour schemes. Each names the tokens it overrides; the rest keep the defaults. */
     val colorPresets: List<ColorPreset> = listOf(
-        christmasPreset,
-        chineseNewYearPreset,
-        newYearPreset,
-        halloweenPreset,
-        thanksgivingPreset,
         ColorPreset(
             name = "Anime",
             description = "The green-black default look.",

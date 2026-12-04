@@ -2,6 +2,7 @@ package me.enivzoy.anilife.app.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -35,9 +36,37 @@ class RemoteThemeTest {
 	}
 
 	@Test
+	fun scheduleUsesFirstMatchingRangeAndLocalDate() {
+		val schedule = """{"schedule":[
+			{"start":"02-01","end":"02-10","year":2027,"file":"lunar.json"},
+			{"start":"12-15","end":"01-05","file":"winter-holiday.json"},
+			{"start":"02-01","end":"04-30","file":"spring.json"}
+		]}"""
+		fun select(year: Int, month: Int, day: Int) = scheduledHolidayFile(schedule, LocalDate.of(year, month, day))
+		assertEquals("lunar.json", select(2027, 2, 1))
+		assertEquals("lunar.json", select(2027, 2, 10))
+		assertEquals("spring.json", select(2027, 2, 11))
+		assertEquals("spring.json", select(2028, 2, 1))
+		assertEquals("winter-holiday.json", select(2026, 12, 15))
+		assertEquals("winter-holiday.json", select(2027, 1, 5))
+		assertFailsWith<IllegalArgumentException> { select(2027, 1, 6) }
+	}
+
+	@Test
+	fun unsafeOrInvalidSchedulesAreRejected() {
+		val valid = """{"schedule":[{"start":"01-01","end":"12-31","file":"spring.json"}]}"""
+		listOf("[]", "{}", valid.replace("spring.json", "../spring.json"),
+			valid.replace("spring.json", "https://bad.json"), valid.replace("01-01", "02-30"),
+			valid.replace("01-01", "1-01"), valid.replace("\"file\":", "\"extra\":true,\"file\":"),
+			valid.replace("\"file\":\"spring.json\"", "\"file\":\"spring.json\",\"year\":\"2027\""),
+			valid.replace("01-01", "12-31").replace("12-31\",\"file", "01-01\",\"file").replace("\"file\":", "\"year\":2027,\"file\":"),
+		).forEach { invalid -> assertFailsWith<IllegalArgumentException>(invalid) { scheduledHolidayFile(invalid, LocalDate.of(2027, 2, 1)) } }
+	}
+
+	@Test
 	fun seasonalPresetsUseKnownTokensAndReadableText() {
 		listOf(ThemeCss.newYearPreset, ThemeCss.halloweenPreset, ThemeCss.thanksgivingPreset).forEach { preset ->
-			assertTrue(preset in ThemeCss.colorPresets)
+			assertTrue(preset !in ThemeCss.colorPresets)
 			assertTrue(preset.colors.keys.all { key -> ThemeCss.tokens.any { it.name == key } })
 			listOf("foreground" to "background", "card-foreground" to "card", "primary-foreground" to "primary", "accent-foreground" to "accent").forEach { (text, background) ->
 				val a = Color(preset.colors.getValue(text)).luminance()

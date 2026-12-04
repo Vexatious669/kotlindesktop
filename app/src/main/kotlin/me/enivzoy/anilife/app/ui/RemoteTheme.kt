@@ -5,17 +5,23 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.MonthDay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import me.enivzoy.anilife.app.data.AppearanceEffect
 
+private const val themeIndexRoot = "https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/themes"
+
 internal enum class RemoteThemeSource(val label: String, val url: String) {
-	HOLIDAY("Holiday", "https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/themes/holidays/recommended.json"),
-	COMMUNITY("Community", "https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/themes/community/recommended.json"),
+	HOLIDAY("Holiday", "$themeIndexRoot/holidays/schedule.json"),
+	COMMUNITY("Community", "$themeIndexRoot/community/recommended.json"),
 }
 
 internal data class RemoteTheme(val preset: ThemeCss.ColorPreset, val effect: AppearanceEffect) {
@@ -55,8 +61,58 @@ internal fun parseRemoteTheme(text: String): RemoteTheme {
 	}
 }
 
+internal fun scheduledHolidayFile(text: String, date: LocalDate): String {
+	try {
+		val root = Json.parseToJsonElement(text).jsonObject
+		require(root.keys == setOf("schedule")) { "Invalid schedule fields" }
+		val entries = root.getValue("schedule").jsonArray
+		require(entries.isNotEmpty() && entries.size <= 100) { "Invalid schedule size" }
+		val today = MonthDay.from(date)
+		val candidates = entries.map { item ->
+			val entry = item.jsonObject
+			require(entry.keys.containsAll(setOf("start", "end", "file")) && entry.keys.all { it in setOf("start", "end", "file", "year") }) { "Invalid schedule entry" }
+			fun stringField(key: String): String {
+				val value = entry.getValue(key).jsonPrimitive
+				require(value.isString) { "$key must be a string" }
+				return value.content
+			}
+			fun monthDay(key: String): MonthDay {
+				val value = stringField(key)
+				require(Regex("[0-9]{2}-[0-9]{2}").matches(value)) { "Invalid $key date" }
+				return MonthDay.parse("--$value")
+			}
+			val start = monthDay("start")
+			val end = monthDay("end")
+			val file = stringField("file")
+			require(Regex("[a-z0-9]+(?:-[a-z0-9]+)*\\.json").matches(file) && file.length <= 80) { "Invalid theme filename" }
+			val year = entry["year"]?.jsonPrimitive?.let {
+				require(!it.isString && Regex("[0-9]{4}").matches(it.content)) { "Invalid year" }
+				it.content.toInt().also { value -> require(value in 1..9999) { "Invalid year" } }
+			}
+			require(year == null || start <= end) { "Year-specific ranges cannot cross New Year" }
+			val inRange = if (start <= end) today >= start && today <= end else today >= start || today <= end
+			file to (inRange && (year == null || date.year == year))
+		}
+		return candidates.firstOrNull { it.second }?.first ?: throw IllegalArgumentException("No holiday preset scheduled for today")
+	} catch (failure: SerializationException) {
+		throw IllegalArgumentException("Invalid schedule JSON", failure)
+	} catch (failure: NoSuchElementException) {
+		throw IllegalArgumentException("Missing schedule field", failure)
+	} catch (failure: DateTimeException) {
+		throw IllegalArgumentException("Invalid schedule date", failure)
+	}
+}
+
 internal suspend fun fetchRemoteTheme(source: RemoteThemeSource): RemoteTheme = withContext(Dispatchers.IO) {
-	val connection = URI(source.url).toURL().openConnection() as HttpURLConnection
+	val url = if (source == RemoteThemeSource.HOLIDAY) {
+		val file = scheduledHolidayFile(fetchThemeText(source.url), LocalDate.now())
+		"$themeIndexRoot/holidays/$file"
+	} else source.url
+	parseRemoteTheme(fetchThemeText(url))
+}
+
+private fun fetchThemeText(url: String): String {
+	val connection = URI(url).toURL().openConnection() as HttpURLConnection
 	connection.connectTimeout = 10_000
 	connection.readTimeout = 10_000
 	connection.instanceFollowRedirects = false
@@ -68,9 +124,8 @@ internal suspend fun fetchRemoteTheme(source: RemoteThemeSource): RemoteTheme = 
 		if (connection.contentLengthLong > maxBytes) throw IOException("Theme file exceeds 32 KiB")
 		val bytes = connection.inputStream.use { it.readNBytes(maxBytes + 1) }
 		if (bytes.size > maxBytes) throw IOException("Theme file exceeds 32 KiB")
-		val text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+		return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
 			.onUnmappableCharacter(CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString()
-		parseRemoteTheme(text)
 	} finally {
 		connection.disconnect()
 	}

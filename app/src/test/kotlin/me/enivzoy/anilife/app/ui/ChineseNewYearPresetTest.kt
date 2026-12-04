@@ -16,7 +16,7 @@ class ChineseNewYearPresetTest {
 	@Test
 	fun presetUsesExistingTokensAndReadableColorPairs() {
 		val preset = ThemeCss.chineseNewYearPreset
-		assertTrue(preset in ThemeCss.colorPresets)
+		assertFalse(preset in ThemeCss.colorPresets)
 		assertTrue(preset.colors.keys.all { key -> ThemeCss.tokens.any { it.name == key } })
 		fun contrast(first: String, second: String): Float {
 			val a = Color(preset.colors.getValue(first)).luminance()

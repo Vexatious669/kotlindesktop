@@ -75,7 +75,7 @@ class VisualEffectsTest {
 		val css = ThemeCss.presetStylesheet(ThemeCss.christmasPreset)
 		val edited = setToken(css, "primary", "#123456")
 		val other = ThemeCss.presetStylesheet(ThemeCss.colorPresets.first { it.name == "Midnight" })
-		assertTrue(ThemeCss.colorPresets.contains(ThemeCss.christmasPreset))
+		assertFalse(ThemeCss.colorPresets.contains(ThemeCss.christmasPreset))
 		assertTrue(ThemeCss.hasSnowfall(edited))
 		assertFalse(ThemeCss.hasSnowfall(other))
 		assertFalse(ThemeCss.hasSnowfall(ThemeCss.defaultCss()))
