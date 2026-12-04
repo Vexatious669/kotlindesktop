@@ -120,7 +120,7 @@ internal fun <T> LocalHomeRow(
 	drag: HomeDragState,
 	content: @Composable (T) -> Unit,
 ) {
-	var page by remember(title, items.size) { mutableIntStateOf(1) }
+	var page by remember(section, items.size) { mutableIntStateOf(1) }
 	val state = rememberLazyListState()
 	val scope = rememberCoroutineScope()
 	val count = homePageCount(items.size)

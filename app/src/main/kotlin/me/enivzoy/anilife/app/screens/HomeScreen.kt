@@ -80,6 +80,9 @@ import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.Shimmer
 import me.enivzoy.anilife.app.ui.loadState
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.homeSectionKey
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.Home
@@ -213,7 +216,7 @@ private fun HomeContent(
                 when (section) {
                     HomeSection.CONTINUE_WATCHING -> if (continueEntries.isNotEmpty()) {
                         item(key = section.name) {
-                            LocalHomeRow(section.label, continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
+                            LocalHomeRow(uiText(homeSectionKey(section)), continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
                                 ContinueCard(
                                     entry = entry,
                                     onResume = { e -> onContinue(e) },
@@ -229,7 +232,7 @@ private fun HomeContent(
                     HomeSection.BECAUSE_YOU_WATCHED -> if (becauseSeed != null && becauseItems.isNotEmpty()) {
                         item(key = section.name) {
                             HomeCategoryRow(
-                                title = "Because you watched ${becauseSeed!!.title}", initial = becauseItems,
+                                title = uiText(UiText.BECAUSE_YOU_WATCHED_TITLE, becauseSeed!!.title), initial = becauseItems,
                                 category = HomeCategory.RECOMMENDED, repository = repository,
                                 infinite = settings.expInfiniteHome, upscaledIds = upscaledIds,
                                 onOpen = onOpen, section = section, drag = drag, seedId = becauseSeed!!.id,
@@ -247,7 +250,7 @@ private fun HomeContent(
                     HomeSection.COMING_SOON -> addHomeRow(section, HomeCategory.UPCOMING, home.upcoming, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
                     HomeSection.MY_LIBRARY -> if (libraryEntries.isNotEmpty()) {
                         item(key = section.name) {
-                            LocalHomeRow(section.label, libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
+                            LocalHomeRow(uiText(homeSectionKey(section)), libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
                                 AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
                             }
                             Spacer(Modifier.height(38.dp))
@@ -268,7 +271,7 @@ private fun HomeContent(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Arrange Home", fontSize = 13.sp)
+                        Text(uiText(UiText.ARRANGE_HOME), fontSize = 13.sp)
                     }
                 }
             }
@@ -328,7 +331,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.addHomeRow(
     onVisible: (AnimeCard) -> Unit = {},
 ) {
     item(key = section.name) {
-        HomeCategoryRow(section.label, items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
+        HomeCategoryRow(uiText(homeSectionKey(section)), items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
         Spacer(Modifier.height(38.dp))
     }
 }
@@ -365,7 +368,7 @@ private fun HomeArrangementDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Arrange Home",
+                        uiText(UiText.ARRANGE_HOME),
                         Modifier.weight(1f),
                         color = AniLifeColors.Foreground,
                         fontSize = 17.sp,
@@ -374,14 +377,14 @@ private fun HomeArrangementDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
                         Icon(
                             Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = uiText(UiText.CLOSE),
                             tint = AniLifeColors.MutedForeground,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
                 Text(
-                    "Rows with nothing in them are skipped either way.",
+                    uiText(UiText.EMPTY_ROWS),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 10.dp),
@@ -400,7 +403,7 @@ private fun HomeArrangementDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                section.label,
+                                uiText(homeSectionKey(section)),
                                 Modifier.weight(1f),
                                 color = AniLifeColors.Foreground,
                                 fontSize = 13.sp,
@@ -417,7 +420,7 @@ private fun HomeArrangementDialog(
                             ) {
                                 Icon(
                                     Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Move ${section.label} up",
+                                    contentDescription = uiText(UiText.MOVE_UP, uiText(homeSectionKey(section))),
                                     tint = if (index > 0) AniLifeColors.Foreground else AniLifeColors.MutedForeground.copy(alpha = 0.4f),
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -433,7 +436,7 @@ private fun HomeArrangementDialog(
                             ) {
                                 Icon(
                                     Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Move ${section.label} down",
+                                    contentDescription = uiText(UiText.MOVE_DOWN, uiText(homeSectionKey(section))),
                                     tint = if (index < draftOrder.lastIndex) AniLifeColors.Foreground else AniLifeColors.MutedForeground.copy(alpha = 0.4f),
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -460,11 +463,11 @@ private fun HomeArrangementDialog(
                             hidden = emptySet()
                         },
                     ) {
-                        Text("Reset", color = AniLifeColors.Foreground)
+                        Text(uiText(UiText.RESET), color = AniLifeColors.Foreground)
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { onApply(draftOrder, hidden) }) {
-                        Text("Done")
+                        Text(uiText(UiText.DONE))
                     }
                 }
             }

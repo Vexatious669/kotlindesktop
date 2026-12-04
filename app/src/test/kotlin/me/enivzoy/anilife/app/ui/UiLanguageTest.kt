@@ -2,6 +2,7 @@ package me.enivzoy.anilife.app.ui
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -11,6 +12,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.HomeSection
+import java.util.Locale
 
 class UiLanguageTest {
 	@Test
@@ -65,14 +68,33 @@ class UiLanguageTest {
 			scene.render(0)
 			assertEquals("Settings", displayed)
 			language.value = UiLanguage.SIMPLIFIED_CHINESE
+			Snapshot.sendApplyNotifications()
 			scene.render(50_000_000L)
 			assertEquals("设置", displayed)
 			language.value = UiLanguage.ENGLISH
+			Snapshot.sendApplyNotifications()
 			scene.render(100_000_000L)
 			assertEquals("Settings", displayed)
 		} finally {
 			scene.close()
 		}
+	}
+
+	@Test
+	fun homepageKeysCoverEverySectionAndKeepEnglishLabels() {
+		HomeSection.entries.forEach { section ->
+			val key = homeSectionKey(section)
+			assertEquals(section.label, key.inLanguage(UiLanguage.ENGLISH))
+			assertTrue(key.inLanguage(UiLanguage.SIMPLIFIED_CHINESE).isNotBlank())
+		}
+	}
+
+	@Test
+	fun dynamicTemplatesKeepExternalTextIntact() {
+		val title = "100% Anime"
+		assertEquals("Because you watched 100% Anime", String.format(Locale.ROOT, UiText.BECAUSE_YOU_WATCHED_TITLE.english, title))
+		assertEquals("因为你观看了 100% Anime", String.format(Locale.ROOT, UiText.BECAUSE_YOU_WATCHED_TITLE.chinese, title))
+		assertEquals("科幻 中的“100% Anime”", String.format(Locale.ROOT, UiText.QUERY_IN_GENRE.chinese, title, "科幻"))
 	}
 
 	@Test
