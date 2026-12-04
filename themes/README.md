@@ -1,6 +1,6 @@
 # Theme index handoff
 
-Copy the `themes` directory into the root of `enivzoy/extindex` on its `main` branch. AniLife fetches files only when a user chooses Load:
+Copy the `themes` directory into the root of `enivzoy/extindex` on its `main` branch. AniLife fetches files only when a user chooses Load. The separate automatic homepage island uses `home/events.json`; see `home/README.md` for its handoff and independent schedule.
 
 - `themes/holidays/schedule.json`: the date-based schedule for Settings > Appearance > Holiday preset. The selected filename is loaded from the same directory.
 - `themes/community/recommended.json`: the community recommendation under Settings > Recommended. Replace its JSON object when choosing another community theme.
