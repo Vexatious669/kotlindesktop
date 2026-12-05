@@ -20,6 +20,7 @@ data class ThumbnailEntry(
     val y: Int,
     val width: Int,
     val height: Int,
+    val endMs: Long? = null,
 )
 
 data class ThumbnailSheetInfo(
@@ -45,23 +46,21 @@ data class ThumbnailIndex(
     val source: String = "",
     val version: Int = THUMBNAIL_INDEX_VERSION,
 ) {
-    fun nearest(timeMs: Long, maxDistanceMs: Long = Long.MAX_VALUE): ThumbnailEntry? {
+    fun frameAt(timeMs: Long, maxDistanceMs: Long = Long.MAX_VALUE): ThumbnailEntry? {
         if (entries.isEmpty()) return null
         var low = 0
         var high = entries.lastIndex
         while (low <= high) {
             val mid = (low + high) ushr 1
-            if (entries[mid].timestampMs < timeMs) low = mid + 1 else high = mid - 1
+            if (entries[mid].timestampMs <= timeMs) low = mid + 1 else high = mid - 1
         }
-        val after = entries.getOrNull(low)
-        val before = entries.getOrNull(low - 1)
-        val chosen = when {
-            before == null -> after
-            after == null -> before
-            abs(after.timestampMs - timeMs) < abs(before.timestampMs - timeMs) -> after
-            else -> before
-        } ?: return null
-        return chosen.takeIf { maxDistanceMs == Long.MAX_VALUE || abs(it.timestampMs - timeMs) <= maxDistanceMs }
+        val index = low - 1
+        if (index < 0) return null
+        val entry = entries[index]
+        val next = entries.getOrNull(index + 1)
+        val coverageEnd = entry.endMs ?: next?.timestampMs
+        if (coverageEnd != null && timeMs < coverageEnd) return entry
+        return entry.takeIf { maxDistanceMs == Long.MAX_VALUE || abs(timeMs - it.timestampMs) <= maxDistanceMs }
     }
 
     fun hasWindow(timeMs: Long): Boolean = windows.any { it.covers(timeMs) }

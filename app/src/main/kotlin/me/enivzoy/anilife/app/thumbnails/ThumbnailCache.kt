@@ -148,6 +148,7 @@ internal class ThumbnailDiskCache(
                     put("y", entry.y)
                     put("width", entry.width)
                     put("height", entry.height)
+                    entry.endMs?.let { put("endMs", it) }
                 }
             }
         }
@@ -186,11 +187,13 @@ internal class ThumbnailDiskCache(
             val y = entry["y"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
             val width = entry["width"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
             val height = entry["height"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+            val endMs = entry["endMs"]?.jsonPrimitive?.longOrNull
             val sheet = sheets[sheetId] ?: return@mapNotNull null
             if (timestampMs < 0L || width <= 0 || height <= 0 || x < 0 || y < 0) return@mapNotNull null
             if (x + width > sheet.width || y + height > sheet.height) return@mapNotNull null
             if (durationMs > 0L && timestampMs > durationMs + 5_000L) return@mapNotNull null
-            ThumbnailEntry(timestampMs, sheetId, x, y, width, height)
+            if (endMs != null && endMs < timestampMs) return@mapNotNull null
+            ThumbnailEntry(timestampMs, sheetId, x, y, width, height, endMs)
         }.sortedBy(ThumbnailEntry::timestampMs)
         val windows = (json["windows"] as? JsonArray).orEmpty().mapNotNull { element ->
             val window = element as? JsonObject ?: return@mapNotNull null

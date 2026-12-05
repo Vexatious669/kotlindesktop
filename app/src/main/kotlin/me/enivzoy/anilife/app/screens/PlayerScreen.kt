@@ -411,7 +411,7 @@ fun PlayerScreen(
     }
     val thumbnailTimelines by ThumbnailRepositoryInstance.timelinesState.collectAsState()
     val thumbnailRevision by ThumbnailRepositoryInstance.revisionState.collectAsState()
-    LaunchedEffect(thumbnailMedia?.fingerprint, thumbnailMedia?.durationMs) {
+    LaunchedEffect(thumbnailMedia?.fingerprint) {
         thumbnailMedia?.let { ThumbnailRepositoryInstance.prepare(it, (positionSeconds * 1000.0).toLong()) }
     }
     DisposableEffect(thumbnailMedia?.fingerprint) {

@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -44,8 +45,8 @@ internal class ThumbnailRepository(
     private val timelines = MutableStateFlow<Map<String, ThumbnailTimeline>>(emptyMap())
     private val revision = MutableStateFlow(0L)
     private val jobs = ConcurrentHashMap<String, Job>()
-    private val windowStates = ConcurrentHashMap<String, WindowState>()
     private val frameStates = ConcurrentHashMap<String, WindowState>()
+    private val frameCounts = ConcurrentHashMap<String, AtomicInteger>()
     private val generationLocks = ConcurrentHashMap<String, Mutex>()
     private val indexLocks = ConcurrentHashMap<String, Mutex>()
     private val inputLocks = ConcurrentHashMap<String, Mutex>()
@@ -113,47 +114,14 @@ internal class ThumbnailRepository(
         job.start()
     }
 
-    fun requestWindow(media: ThumbnailMedia, timeMs: Long) {
-        if (media.isLocal) return
-        val timeline = timelines.value[media.fingerprint] ?: return
-        if (timeline.index.complete || timeline.index.hasWindow(timeMs)) return
-        if (timeline.index.nearest(timeMs, WINDOW_NEAR_MS) != null) return
-        synchronized(windowStates) {
-            val state = windowStates.computeIfAbsent(media.fingerprint) { WindowState() }
-            state.pendingMs = timeMs
-            if (state.job?.isActive == true) return
-            val job = scope.launch {
-                try {
-                    while (true) {
-                        delay(WINDOW_DEBOUNCE_MS)
-                        val target = synchronized(windowStates) {
-                            val pending = state.pendingMs
-                            state.pendingMs = null
-                            pending
-                        } ?: break
-                        val current = timelines.value[media.fingerprint]?.index
-                        if (current != null && current.windows.size >= MAX_REMOTE_WINDOWS) break
-                        if (current != null && current.hasWindow(target)) continue
-                        generateRemoteWindow(media, cache.directory(media.fingerprint) ?: break, target)
-                        if (synchronized(windowStates) { state.pendingMs } == null) break
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Throwable) {
-                    thumbnailLogger.warn(failure) { "remote thumbnail window failed fingerprint=${media.fingerprint.take(12)}" }
-                } finally {
-                    synchronized(windowStates) { state.job = null }
-                }
-            }
-            state.job = job
-        }
-    }
-
     fun requestFrame(media: ThumbnailMedia, timeMs: Long) {
         if (media.isLocal) return
         val timeline = timelines.value[media.fingerprint]
-        if (timeline != null && (timeline.index.complete || timeline.index.source.startsWith("provider"))) return
-        if (timeline?.index?.nearest(timeMs, FAST_FRAME_NEAR_MS) != null) return
+        if (timeline?.index?.complete == true) return
+        if (timeline?.index?.frameAt(timeMs, FAST_FRAME_NEAR_MS) != null) return
+        val generated = frameCounts.computeIfAbsent(media.fingerprint) { AtomicInteger() }
+        if (generated.get() >= MAX_FAST_FRAMES) return
+        if ((timeline?.index?.sheets?.size ?: 0) >= MAX_TOTAL_SHEETS) return
         synchronized(frameStates) {
             val state = frameStates.computeIfAbsent(media.fingerprint) { WindowState() }
             state.pendingMs = timeMs
@@ -168,7 +136,7 @@ internal class ThumbnailRepository(
                             pending
                         } ?: break
                         val current = timelines.value[media.fingerprint]?.index
-                        if (current != null && current.nearest(target, FAST_FRAME_NEAR_MS) != null) continue
+                        if (current != null && current.frameAt(target, FAST_FRAME_NEAR_MS) != null) continue
                         generateFastFrame(media, cache.directory(media.fingerprint) ?: break, target)
                         if (synchronized(frameStates) { state.pendingMs } == null) break
                     }
@@ -177,7 +145,11 @@ internal class ThumbnailRepository(
                 } catch (failure: Throwable) {
                     thumbnailLogger.warn(failure) { "fast thumbnail frame failed fingerprint=${media.fingerprint.take(12)}" }
                 } finally {
-                    synchronized(frameStates) { state.job = null }
+                    val pending = synchronized(frameStates) {
+                        state.job = null
+                        state.pendingMs.also { state.pendingMs = null }
+                    }
+                    if (pending != null && scope.isActive) requestFrame(media, pending)
                 }
             }
             state.job = job
@@ -186,21 +158,17 @@ internal class ThumbnailRepository(
 
     fun cancel(fingerprint: String) {
         jobs.remove(fingerprint)?.cancel()
-        synchronized(windowStates) {
-            windowStates.remove(fingerprint)?.job?.cancel()
-        }
         synchronized(frameStates) {
             frameStates.remove(fingerprint)?.job?.cancel()
         }
+        frameCounts.remove(fingerprint)
         resolvedInputs.remove(fingerprint)
         trackLoader.forgetVideoVariant(fingerprint)
     }
 
     fun image(fingerprint: String, entry: ThumbnailEntry): ImageBitmap? {
         val key = SheetKey(fingerprint, entry.sheetId)
-        synchronized(sheetLock) { sheetMemory[key] }?.let { return it }
-        ensureSheet(fingerprint, entry)
-        return null
+        return synchronized(sheetLock) { sheetMemory[key] }
     }
 
     fun ensureSheet(fingerprint: String, entry: ThumbnailEntry) {
@@ -254,10 +222,9 @@ internal class ThumbnailRepository(
     fun close() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
-        windowStates.values.forEach { it.job?.cancel() }
-        windowStates.clear()
         frameStates.values.forEach { it.job?.cancel() }
         frameStates.clear()
+        frameCounts.clear()
         scope.cancel()
         generator.destroyActive()
     }
@@ -372,6 +339,8 @@ internal class ThumbnailRepository(
 
     private suspend fun generateFastFrame(media: ThumbnailMedia, directory: Path, timeMs: Long) {
         if (!generator.available()) return
+        val generated = frameCounts.computeIfAbsent(media.fingerprint) { AtomicInteger() }.incrementAndGet()
+        if (generated > MAX_FAST_FRAMES) return
         val start = (timeMs - FAST_FRAME_LEAD_MS).coerceAtLeast(0L)
         val length = if (media.durationMs > 0L) {
             min(FAST_FRAME_LENGTH_MS, (media.durationMs - start).coerceAtLeast(0L))
@@ -457,9 +426,15 @@ internal class ThumbnailRepository(
 
     private fun indexLock(fingerprint: String): Mutex = indexLocks.computeIfAbsent(fingerprint) { Mutex() }
 
-    private fun reserveSheetIds(fingerprint: String, count: Int): Int {
-        val currentMax = timelines.value[fingerprint]?.index?.sheets?.maxOfOrNull(ThumbnailSheetInfo::id) ?: -1
-        val counter = sheetCounters.computeIfAbsent(fingerprint) { AtomicInteger(currentMax + 1) }
+    private suspend fun reserveSheetIds(fingerprint: String, count: Int): Int {
+        val existing = sheetCounters[fingerprint]
+        if (existing != null) return existing.getAndAdd(count)
+        val cacheMax = cache.load(fingerprint)?.sheets?.maxOfOrNull(ThumbnailSheetInfo::id) ?: -1
+        val timelineMax = timelines.value[fingerprint]?.index?.sheets?.maxOfOrNull(ThumbnailSheetInfo::id) ?: -1
+        val base = maxOf(cacheMax, timelineMax) + 1
+        val created = AtomicInteger(base)
+        val counter = sheetCounters.putIfAbsent(fingerprint, created) ?: created
+        counter.updateAndGet { maxOf(it, base) }
         return counter.getAndAdd(count)
     }
 
@@ -493,9 +468,9 @@ internal class ThumbnailRepository(
     companion object {
         private const val MAX_CACHED_SHEETS = 8
         private const val MAX_CACHED_BYTES = 96L * 1024L * 1024L
-        private const val WINDOW_NEAR_MS = 10_000L
-        private const val WINDOW_DEBOUNCE_MS = 350L
         private const val MAX_REMOTE_WINDOWS = 5
+        private const val MAX_FAST_FRAMES = 24
+        private const val MAX_TOTAL_SHEETS = 40
         private const val FAST_FRAME_NEAR_MS = 3_000L
         private const val FAST_FRAME_LEAD_MS = 1_000L
         private const val FAST_FRAME_LENGTH_MS = 3_000L

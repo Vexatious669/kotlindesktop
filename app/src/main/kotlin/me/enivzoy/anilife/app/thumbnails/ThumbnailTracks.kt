@@ -90,35 +90,61 @@ internal class ThumbnailTrackLoader(
         val cues = ThumbnailTrackParser.parseWebVtt(String(fetched.bytes, Charsets.UTF_8), fetched.url)
         if (cues.isEmpty()) return null
         val sheetsByUrl = LinkedHashMap<String, ThumbnailSheetInfo>()
+        val failedUrls = mutableSetOf<String>()
         val entries = mutableListOf<ThumbnailEntry>()
         var totalBytes = 0L
+        var skipped = 0
+        var truncated = false
         for (cue in cues) {
-            if (sheetsByUrl.size >= 48 || totalBytes >= 24L * 1024 * 1024) break
+            if (sheetsByUrl.size >= 48 || totalBytes >= 24L * 1024 * 1024) {
+                truncated = true
+                break
+            }
+            val x = cue.x
+            val y = cue.y
+            val width = cue.width
+            val height = cue.height
+            if (x == null || y == null || width == null || height == null) {
+                skipped++
+                continue
+            }
             var sheet = sheetsByUrl[cue.url]
             if (sheet == null) {
-                val image = fetch(cue.url, headers, 6 * 1024 * 1024) ?: continue
+                if (cue.url in failedUrls) {
+                    skipped++
+                    continue
+                }
+                val image = fetch(cue.url, headers, 6 * 1024 * 1024)
+                if (image == null) {
+                    failedUrls += cue.url
+                    skipped++
+                    continue
+                }
                 totalBytes += image.bytes.size
-                val dimensions = imageDimensions(image.bytes) ?: continue
-                if (dimensions.first > 8_192 || dimensions.second > 8_192) continue
+                val dimensions = imageDimensions(image.bytes)
+                if (dimensions == null || dimensions.first > 8_192 || dimensions.second > 8_192) {
+                    failedUrls += cue.url
+                    skipped++
+                    continue
+                }
                 val id = sheetsByUrl.size
                 val file = fileFor(directory, id, cue.url)
                 Files.write(directory.resolve(file), image.bytes)
                 sheet = ThumbnailSheetInfo(id, file, dimensions.first, dimensions.second)
                 sheetsByUrl[cue.url] = sheet
             }
-            val x = cue.x ?: 0
-            val y = cue.y ?: 0
-            val width = cue.width ?: sheet.width
-            val height = cue.height ?: sheet.height
-            if (width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > sheet.width || y + height > sheet.height) continue
-            entries += ThumbnailEntry(cue.startMs, sheet.id, x, y, width, height)
+            if (width <= 0 || height <= 0 || x < 0 || y < 0 || x + width > sheet.width || y + height > sheet.height) {
+                skipped++
+                continue
+            }
+            entries += ThumbnailEntry(cue.startMs, sheet.id, x, y, width, height, cue.endMs)
         }
         if (entries.isEmpty()) return null
         return ThumbnailIndex(
             fingerprint = media.fingerprint,
             durationMs = media.durationMs,
             generatedAt = System.currentTimeMillis(),
-            complete = true,
+            complete = !truncated && skipped == 0,
             sheets = sheetsByUrl.values.sortedBy(ThumbnailSheetInfo::id),
             entries = entries.sortedBy(ThumbnailEntry::timestampMs),
             source = "provider-vtt",
@@ -229,9 +255,12 @@ internal class ThumbnailTrackLoader(
     private suspend fun fetch(url: String, headers: Map<String, String>, maxBytes: Int): FetchedBytes? =
         withContext(Dispatchers.IO) {
             val uri = runCatching { URI(url) }.getOrNull() ?: return@withContext null
-            val builder = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(20))
-                .GET()
+            if (uri.scheme?.lowercase() !in setOf("http", "https")) return@withContext null
+            val builder = runCatching {
+                HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(20))
+                    .GET()
+            }.getOrNull() ?: return@withContext null
             headers.forEach { (key, value) ->
                 if (key.lowercase() !in restrictedHeaders) runCatching { builder.header(key, value) }
             }

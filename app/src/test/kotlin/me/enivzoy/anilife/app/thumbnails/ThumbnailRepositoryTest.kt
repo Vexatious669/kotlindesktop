@@ -126,28 +126,6 @@ class ThumbnailRepositoryTest {
     }
 
     @Test
-    fun rapidRemoteWindowRequestsCoalesceIntoOneWindow() {
-        val fingerprint = "e".repeat(64)
-        val media = ThumbnailMedia(
-            fingerprint, null, "https://example.test/episode.mp4", emptyMap(), 600_000,
-            null, "mp4", "provider", "server", "Sub", "Episode", 1.0, 1L,
-        )
-        val producer = FakeProducer(complete = false)
-        val repository = repository(producer)
-        try {
-            repository.prepare(media, 0)
-            await { repository.timelinesState.value[fingerprint]?.index?.windows?.isNotEmpty() == true }
-            repeat(12) { repository.requestWindow(media, 500_000) }
-            await(timeoutMs = 5_000) { producer.calls.get() == 2 }
-            Thread.sleep(600)
-            assertEquals(2, producer.calls.get())
-            assertEquals(2, repository.timelinesState.value[fingerprint]?.index?.windows?.size)
-        } finally {
-            repository.close()
-        }
-    }
-
-    @Test
     fun hoverFrameUsesAShortWindowAndAppendsAPreview() {
         val fingerprint = "d".repeat(64)
         val media = ThumbnailMedia(

@@ -43,7 +43,6 @@ import me.enivzoy.anilife.app.thumbnails.ThumbnailEntry
 import me.enivzoy.anilife.app.thumbnails.ThumbnailTimeline
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
@@ -65,20 +64,25 @@ internal fun PlayerSeekBar(
     var dragging by remember { mutableStateOf<Double?>(null) }
     var hoverSeconds by remember { mutableStateOf<Double?>(null) }
     var barWidthPx by remember { mutableStateOf(0f) }
-    val previewFingerprint = thumbnailTimeline?.index?.fingerprint
-    var lastImage by remember(previewFingerprint) { mutableStateOf<ImageBitmap?>(null) }
-    var lastEntry by remember(previewFingerprint) { mutableStateOf<ThumbnailEntry?>(null) }
     val density = LocalDensity.current
     val duration = durationSeconds.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+    val insetPx = with(density) { 6.dp.toPx() }
+    val previewFingerprint = thumbnailTimeline?.index?.fingerprint
+    val previewSource = thumbnailTimeline?.index?.source.orEmpty()
+    val previewCoverageMs = if (previewSource == "remote-window" || previewSource == "remote-timeline") {
+        REMOTE_PREVIEW_COVERAGE_MS
+    } else {
+        TIMELINE_PREVIEW_COVERAGE_MS
+    }
     val fraction = (dragging ?: positionSeconds.takeIf(Double::isFinite).orZero())
         .let { if (duration > 0.0) (it / duration).coerceIn(0.0, 1.0).toFloat() else 0f }
     val previewSeconds = dragging ?: hoverSeconds
     val previewFraction = previewSeconds?.let {
         if (duration > 0.0) (it / duration).coerceIn(0.0, 1.0) else 0.0
     }
-    val previewEntry = remember(previewFingerprint, thumbnailTimeline?.index?.generatedAt, thumbnailRevision, previewSeconds) {
+    val previewEntry = remember(previewFingerprint, thumbnailTimeline?.index?.generatedAt, thumbnailRevision, previewSeconds, previewCoverageMs) {
         previewSeconds?.let { seconds ->
-            thumbnailTimeline?.index?.nearest((seconds * 1000.0).toLong(), NEAREST_PREVIEW_MS)
+            thumbnailTimeline?.index?.frameAt((seconds * 1000.0).toLong(), previewCoverageMs)
         }
     }
     val previewImage = remember(previewEntry, thumbnailRevision) {
@@ -87,51 +91,49 @@ internal fun PlayerSeekBar(
     LaunchedEffect(previewEntry, previewImage) {
         if (previewEntry != null && previewImage == null) onThumbnailRequested(previewEntry)
     }
-    LaunchedEffect(previewEntry, previewImage) {
-        if (previewEntry != null && previewImage != null) {
-            lastEntry = previewEntry
-            lastImage = previewImage
-        }
-    }
-    LaunchedEffect(previewSeconds, previewEntry, thumbnailTimeline?.index?.fingerprint) {
+    LaunchedEffect(previewSeconds, previewEntry, previewFingerprint) {
         val seconds = previewSeconds ?: return@LaunchedEffect
         if (previewEntry == null) onThumbnailMissing((seconds * 1000.0).toLong())
     }
-    val shownEntry = if (previewEntry != null && previewImage != null) previewEntry else lastEntry
-    val shownImage = previewImage ?: lastImage
     val trackColor = Color.White.copy(alpha = if (enabled && duration > 0.0) 0.30f else 0.14f)
     val playedColor = Color.White.copy(alpha = if (enabled && duration > 0.0) 0.92f else 0.2f)
 
     BoxWithConstraints(modifier.fillMaxWidth().height(touchHeight + 18.dp)) {
+        fun updateHover(x: Float?) {
+            hoverSeconds = seekSecondsAt(x, barWidthPx, insetPx, duration)
+        }
         val barModifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(touchHeight)
             .onSizeChanged { barWidthPx = it.width.toFloat() }
             .onPointerEvent(PointerEventType.Enter) { event ->
-                updateHover(event.changes.firstOrNull()?.position?.x, barWidthPx, density.density, duration) { hoverSeconds = it }
+                updateHover(event.changes.firstOrNull()?.position?.x)
             }
             .onPointerEvent(PointerEventType.Move) { event ->
-                updateHover(event.changes.firstOrNull()?.position?.x, barWidthPx, density.density, duration) { hoverSeconds = it }
+                updateHover(event.changes.firstOrNull()?.position?.x)
             }
             .onPointerEvent(PointerEventType.Exit) { hoverSeconds = null }
             .pointerInput(duration, enabled) {
                 detectTapGestures { point ->
-                    if (enabled && duration > 0.0) onSeek((point.x / size.width * duration).coerceIn(0.0, duration))
+                    val mapped = seekSecondsAt(point.x, size.width.toFloat(), insetPx, duration)
+                    if (enabled && mapped != null) onSeek(mapped)
                 }
             }
             .pointerInput(duration, enabled) {
                 detectDragGestures(
                     onDragStart = { point ->
-                        if (enabled && duration > 0.0) {
-                            dragging = (point.x / size.width * duration).coerceIn(0.0, duration)
-                            hoverSeconds = dragging
-                            onScrubChange(dragging)
+                        val mapped = seekSecondsAt(point.x, size.width.toFloat(), insetPx, duration)
+                        if (enabled && mapped != null) {
+                            dragging = mapped
+                            hoverSeconds = mapped
+                            onScrubChange(mapped)
                         }
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        if (enabled && duration > 0.0) {
-                            dragging = (change.position.x / size.width * duration).coerceIn(0.0, duration)
-                            hoverSeconds = dragging
-                            onScrubChange(dragging)
+                        val mapped = seekSecondsAt(change.position.x, size.width.toFloat(), insetPx, duration)
+                        if (enabled && mapped != null) {
+                            dragging = mapped
+                            hoverSeconds = mapped
+                            onScrubChange(mapped)
                         }
                     },
                     onDragEnd = { dragging?.let(onSeek); dragging = null; onScrubChange(null) },
@@ -154,9 +156,12 @@ internal fun PlayerSeekBar(
         if (previewSeconds != null && previewFraction != null && duration > 0.0) {
             val previewWidth = if (maxWidth < 360.dp) 120.dp else 160.dp
             val previewHeight = previewWidth * 9f / 16f
-            val imageVisible = shownImage != null && shownEntry != null
+            val imageVisible = previewImage != null && previewEntry != null
             val popupHeight = previewHeight + 30.dp
-            val popupX = (maxWidth * previewFraction.toFloat() - previewWidth / 2f)
+            val insetDp = 6.dp
+            val usableDp = (maxWidth - insetDp * 2).coerceAtLeast(0.dp)
+            val centerX = insetDp + usableDp * previewFraction.toFloat()
+            val popupX = (centerX - previewWidth / 2f)
                 .coerceIn(0.dp, (maxWidth - previewWidth).coerceAtLeast(0.dp))
             Column(
                 Modifier.align(Alignment.TopStart).offset(x = popupX, y = -(popupHeight + 6.dp))
@@ -170,8 +175,8 @@ internal fun PlayerSeekBar(
                     Canvas(
                         Modifier.width(previewWidth).height(previewHeight).clip(RoundedCornerShape(5.dp)),
                     ) {
-                        val entry = shownEntry ?: return@Canvas
-                        val image = shownImage ?: return@Canvas
+                        val entry = previewEntry ?: return@Canvas
+                        val image = previewImage ?: return@Canvas
                         val scale = min(size.width / entry.width.toFloat(), size.height / entry.height.toFloat())
                         val destinationWidth = (entry.width * scale).roundToInt().coerceAtLeast(1)
                         val destinationHeight = (entry.height * scale).roundToInt().coerceAtLeast(1)
@@ -212,23 +217,20 @@ internal fun PlayerSeekBar(
     }
 }
 
-private fun updateHover(x: Float?, widthPx: Float, density: Float, duration: Double, update: (Double?) -> Unit) {
-    if (x == null || widthPx <= 0f || duration <= 0.0) {
-        update(null)
-        return
-    }
-    val inset = 6f * density
-    val usable = (widthPx - inset * 2f).coerceAtLeast(1f)
-    val fraction = ((x - inset) / usable).coerceIn(0f, 1f)
-    update(fraction * duration)
+internal fun seekSecondsAt(x: Float?, widthPx: Float, insetPx: Float, durationSeconds: Double): Double? {
+    if (x == null || widthPx <= 0f || durationSeconds <= 0.0) return null
+    val usable = (widthPx - insetPx * 2f).coerceAtLeast(1f)
+    val fraction = ((x - insetPx) / usable).coerceIn(0f, 1f)
+    return fraction * durationSeconds
 }
 
-private const val NEAREST_PREVIEW_MS = 15_000L
+private const val REMOTE_PREVIEW_COVERAGE_MS = 3_000L
+private const val TIMELINE_PREVIEW_COVERAGE_MS = 15_000L
 
 private fun Double?.orZero(): Double = this ?: 0.0
 
 internal fun formatPlayerTime(seconds: Double): String {
-    val total = seconds.takeIf(Double::isFinite)?.coerceAtLeast(0.0)?.roundToLong() ?: 0L
+    val total = seconds.takeIf(Double::isFinite)?.coerceAtLeast(0.0)?.toLong() ?: 0L
     val hours = total / 3600
     val minutes = (total % 3600) / 60
     val remainder = total % 60

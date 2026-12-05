@@ -19,6 +19,15 @@ import me.enivzoy.anilife.app.thumbnails.ThumbnailTimeline
 @OptIn(ExperimentalComposeUiApi::class)
 class SeekPreviewTest {
     @Test
+    fun pointerMappingAndLabelsUseTheVisibleTrack() {
+        assertEquals(0.0, seekSecondsAt(6f, 400f, 6f, 120.0))
+        assertEquals(60.0, seekSecondsAt(200f, 400f, 6f, 120.0))
+        assertEquals(120.0, seekSecondsAt(394f, 400f, 6f, 120.0))
+        assertEquals("00:59", formatPlayerTime(59.9))
+        assertEquals("01:00", formatPlayerTime(60.0))
+    }
+
+    @Test
     fun hoveringUpdatesThePreviewWithoutSeekingThePlayer() {
         var seekCalls = 0
         var seekedTo = -1.0

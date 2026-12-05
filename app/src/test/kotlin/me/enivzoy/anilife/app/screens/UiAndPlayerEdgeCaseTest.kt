@@ -56,14 +56,14 @@ class UiAndPlayerEdgeCaseTest {
     }
 
     @Test
-    fun formatPlayerTimeHandlesHoursRoundingNegativeAndNonFiniteValues() {
+    fun formatPlayerTimeHandlesHoursFlooringNegativeAndNonFiniteValues() {
         assertEquals("00:00", formatPlayerTime(0.0))
         assertEquals("00:00", formatPlayerTime(-45.0))
         assertEquals("00:00", formatPlayerTime(Double.NaN))
         assertEquals("00:00", formatPlayerTime(Double.POSITIVE_INFINITY))
         assertEquals("00:00", formatPlayerTime(Double.NEGATIVE_INFINITY))
         assertEquals("00:59", formatPlayerTime(59.4))
-        assertEquals("01:00", formatPlayerTime(59.6))
+        assertEquals("00:59", formatPlayerTime(59.6))
         assertEquals("59:59", formatPlayerTime(3599.0))
         assertEquals("1:00:00", formatPlayerTime(3600.0))
         assertEquals("2:05:09", formatPlayerTime(7509.0))

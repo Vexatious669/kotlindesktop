@@ -136,8 +136,12 @@ internal object ThumbnailTrackParser {
 
     fun parseWebVtt(body: String, baseUrl: String): List<ThumbnailCue> {
         val base = runCatching { URI(baseUrl) }.getOrNull() ?: return emptyList()
+        val cleaned = body.removePrefix("\uFEFF").trimStart()
+        if (!cleaned.lineSequence().firstOrNull().orEmpty().trim().startsWith("WEBVTT", ignoreCase = true)) {
+            return emptyList()
+        }
         val cues = mutableListOf<ThumbnailCue>()
-        val lines = body.lineSequence().map(String::trim).toList()
+        val lines = cleaned.lineSequence().map(String::trim).toList()
         var index = 0
         while (index < lines.size) {
             val line = lines[index]
@@ -151,7 +155,7 @@ internal object ThumbnailTrackParser {
                 index++
                 continue
             }
-            val end = parseVttTime(times.getOrNull(1)?.substringBefore(' ')) ?: start
+            val end = (parseVttTime(times.getOrNull(1)?.substringBefore(' ')) ?: start).coerceAtLeast(start)
             index++
             while (index < lines.size && lines[index].isBlank()) index++
             val imageLine = lines.getOrNull(index)?.takeIf { it.isNotBlank() && !it.startsWith("#") && !it.contains("-->") }
@@ -159,8 +163,10 @@ internal object ThumbnailTrackParser {
             index++
             val urlPart = imageLine.substringBefore('#').trim()
             if (urlPart.isBlank()) continue
-            val resolved = runCatching { base.resolve(urlPart).toString() }.getOrNull() ?: continue
-            val xywh = Regex("#xywh=(\\d+),(\\d+),(\\d+),(\\d+)", RegexOption.IGNORE_CASE)
+            val resolvedUri = runCatching { base.resolve(urlPart) }.getOrNull() ?: continue
+            if (resolvedUri.scheme?.lowercase() !in setOf("http", "https")) continue
+            val resolved = resolvedUri.toString()
+            val xywh = Regex("#xywh=(?:pixel:)?(\\d+),(\\d+),(\\d+),(\\d+)", RegexOption.IGNORE_CASE)
                 .find(imageLine)
                 ?.groupValues
             cues += ThumbnailCue(
