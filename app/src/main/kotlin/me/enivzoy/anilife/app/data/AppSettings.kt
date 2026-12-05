@@ -117,6 +117,7 @@ data class AppSettings(
     val appFont: String = "SansSerif",
     val appFontFile: String = "",
     val downloadDirectory: String? = null,
+    val preferredResolution: String = "auto",
     val playIntro: Boolean = true,
     val minimizeToTray: Boolean = true,
     val titleLanguage: String = "english",
@@ -336,6 +337,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             appFont = properties.getProperty("appFont", "SansSerif"),
             appFontFile = resolvePortableFontPath(properties.getProperty("appFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             downloadDirectory = properties.getProperty("downloadDirectory")?.takeIf(String::isNotBlank),
+            preferredResolution = properties.getProperty("preferredResolution", "auto").takeIf { it in resolutionChoices } ?: "auto",
             playIntro = properties.getProperty("playIntro", "true").toBooleanStrictOrNull() ?: true,
             minimizeToTray = properties.getProperty("minimizeToTray", "true").toBooleanStrictOrNull() ?: true,
             titleLanguage = properties.getProperty("titleLanguage") ?: if (properties.getProperty("preferEnglishTitles", "true").toBooleanStrictOrNull() ?: true) "english" else "romaji",
@@ -468,6 +470,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             setProperty("appFont", settings.appFont)
             setProperty("appFontFile", settings.appFontFile)
             settings.downloadDirectory?.let { setProperty("downloadDirectory", it) }
+            setProperty("preferredResolution", settings.preferredResolution)
             setProperty("playIntro", settings.playIntro.toString())
             setProperty("minimizeToTray", settings.minimizeToTray.toString())
             setProperty("titleLanguage", settings.titleLanguage)
@@ -590,6 +593,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
         captionFontFile = captionFontFile.take(2048),
         appFontFile = appFontFile.take(2048),
         downloadDirectory = downloadDirectory?.let { runCatching { Path.of(it).toAbsolutePath().normalize().toString() }.getOrNull() },
+        preferredResolution = preferredResolution.takeIf { it in resolutionChoices } ?: "auto",
         discordApplicationId = discordApplicationId.filter(Char::isDigit).take(20),
         homeSectionOrder = HomeSection.normalizeOrder(homeSectionOrder),
         hiddenHomeSections = hiddenHomeSections.intersect(HomeSection.entries.toSet()),
@@ -621,6 +625,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
         val bufferSizes = listOf("auto", "small", "medium", "large")
         val contentScales = listOf("fit", "crop", "fill")
         val screenshotResolutions = listOf("native", "4k", "8k")
+        val resolutionChoices = setOf("auto", "1080p", "720p", "480p", "360p")
         val supportedSubtitleLanguages = listOf("en", "ja", "es", "pt", "fr", "de", "it", "ru", "ar", "zh", "none")
         val fontFamilies = listOf("SansSerif", "Serif", "Monospaced", "Cursive")
         val themeModes = setOf("DEFAULT", "FROSTED_GLASS", "LIQUID_GLASS")

@@ -87,6 +87,7 @@ import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.SkipTimes
 import me.enivzoy.anilife.core.model.Window
 import me.enivzoy.anilife.core.net.AniSkipClient
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -143,6 +144,7 @@ fun PlayerScreen(
     onToggleFullscreen: () -> Unit = {},
     onSourceSelect: (AnimeVideoSource) -> Unit = {},
     onEpisodeChange: (Double) -> Unit = {},
+    onResolutionChange: (String, Double) -> Unit = { _, _ -> },
     onSmartDownload: (Double) -> Unit = {},
     onSmartDelete: (Double) -> Unit = {},
     onPresence: (Presence?) -> Unit = {},
@@ -155,6 +157,22 @@ fun PlayerScreen(
     val orderedEpisodes = remember(episodes) { episodes.filter { it.isFinite() }.distinct().sorted() }
     val previous = remember(orderedEpisodes, episode) { previousEpisodeNumber(orderedEpisodes, episode) }
     val next = remember(orderedEpisodes, episode) { nextEpisodeNumber(orderedEpisodes, episode) }
+    var isTransitioningEpisode by remember { mutableStateOf(false) }
+    val requestEpisodeChange: (Double) -> Unit = { target ->
+        if (!isTransitioningEpisode && target != episode) {
+            isTransitioningEpisode = true
+            onEpisodeChange(target)
+        }
+    }
+    LaunchedEffect(episode, url) {
+        if (isTransitioningEpisode && url != null) isTransitioningEpisode = false
+    }
+    LaunchedEffect(isTransitioningEpisode) {
+        if (isTransitioningEpisode) {
+            delay(12_000)
+            isTransitioningEpisode = false
+        }
+    }
     val fallbackDurationSeconds = remember(durationMinutes) {
         ((durationMinutes ?: 24).coerceAtLeast(1) * 60).toDouble()
     }
@@ -372,6 +390,30 @@ fun PlayerScreen(
     DisposableEffect(simulatedWasActive) {
         onDispose { if (simulatedWasActive.value) reportPresence(null) }
     }
+    var accumulatedSeekSeconds by remember { mutableStateOf(0.0) }
+    var seekJob by remember { mutableStateOf<Job?>(null) }
+    fun requestSeek(delta: Double) {
+        if (isTransitioningEpisode || !delta.isFinite() || delta == 0.0) return
+        accumulatedSeekSeconds += delta
+        seekJob?.cancel()
+        seekJob = scope.launch {
+            delay(150)
+            if (isTransitioningEpisode) return@launch
+            val amount = accumulatedSeekSeconds
+            accumulatedSeekSeconds = 0.0
+            val player = engine
+            if (player != null) player.seekRelative(amount)
+            else simulatedPosition = (simulatedPosition + amount).coerceIn(0.0, fallbackDurationSeconds)
+        }
+    }
+    LaunchedEffect(engine, episode) {
+        seekJob?.cancel()
+        seekJob = null
+        accumulatedSeekSeconds = 0.0
+    }
+    DisposableEffect(Unit) {
+        onDispose { seekJob?.cancel() }
+    }
 
     val animeCard = remember(detail, title, showTitle) {
         detail?.let { d ->
@@ -478,7 +520,7 @@ fun PlayerScreen(
 
     LaunchedEffect(engine, engine?.hasEnded, settings.autoplayNextEpisode, prankActive) {
         if (prankActive) return@LaunchedEffect
-        if (engine?.hasEnded == true && settings.autoplayNextEpisode) next?.let(onEpisodeChange)
+        if (engine?.hasEnded == true && settings.autoplayNextEpisode) next?.let(requestEpisodeChange)
     }
 
     val smartDownloader by rememberUpdatedState(onSmartDownload)
@@ -541,7 +583,7 @@ fun PlayerScreen(
             remaining -= 1
         }
         upNextCountdown = null
-        nextEpisode.value?.let(onEpisodeChange)
+        nextEpisode.value?.let(requestEpisodeChange)
     }
 
     LaunchedEffect(engine, engine?.hasEnded, animeCard?.malId, episode, isPrivatePlayback, prankActive) {
@@ -627,17 +669,7 @@ fun PlayerScreen(
                     simulatedPlaying = !simulatedPlaying
                 }
             },
-            onSeekRelative = { delta ->
-                val action = when (delta) {
-                    5.0 -> PlayerAction.SEEK_FORWARD_5
-                    -5.0 -> PlayerAction.SEEK_BACKWARD_5
-                    10.0 -> PlayerAction.SEEK_FORWARD_10
-                    -10.0 -> PlayerAction.SEEK_BACKWARD_10
-                    else -> null
-                }
-                if (engine != null && action != null) engine.runPlayerAction(action)
-                else simulatedPosition = (simulatedPosition + delta).coerceIn(0.0, fallbackDurationSeconds)
-            },
+            onSeekRelative = { delta -> requestSeek(delta) },
             onVolumeChange = { delta ->
                 val action = if (delta > 0) PlayerAction.VOLUME_UP else PlayerAction.VOLUME_DOWN
                 val next = (settings.volume + delta).coerceIn(0, 100)
@@ -835,7 +867,7 @@ fun PlayerScreen(
                 PlayerUpNextCard(
                     label = nextNumber?.let { "Episode ${formatEpisodeNumber(it)}" } ?: "Next episode",
                     countdown = upNextCountdown,
-                    onPlay = { nextNumber?.let(onEpisodeChange) },
+                    onPlay = { nextNumber?.let(requestEpisodeChange) },
                     onStay = { upNextDismissed = true },
                 )
             }
@@ -854,14 +886,11 @@ fun PlayerScreen(
             durationSeconds = durationSeconds,
             isPlaying = isPlaying,
             canControl = engine?.error == null,
-            canPrevious = previous != null,
-            canNext = next != null,
+            canPrevious = previous != null && !isTransitioningEpisode,
+            canNext = next != null && !isTransitioningEpisode,
             onBack = onBack,
-            onPrevious = { previous?.let(onEpisodeChange) },
-            onRewind = {
-                if (engine != null) engine.seekRelative(-10.0)
-                else simulatedPosition = (simulatedPosition - 10.0).coerceAtLeast(0.0)
-            },
+            onPrevious = { previous?.let(requestEpisodeChange) },
+            onRewind = { requestSeek(-10.0) },
             onPlayPause = {
                 if (engine != null) {
                     engine.togglePause()
@@ -870,11 +899,8 @@ fun PlayerScreen(
                     simulatedPlaying = !simulatedPlaying
                 }
             },
-            onForward = {
-                if (engine != null) engine.seekRelative(10.0)
-                else simulatedPosition = (simulatedPosition + 10.0).coerceAtMost(fallbackDurationSeconds)
-            },
-            onNext = { next?.let(onEpisodeChange) },
+            onForward = { requestSeek(10.0) },
+            onNext = { next?.let(requestEpisodeChange) },
             onSeek = { seconds ->
                 if (engine != null) engine.seekTo(seconds)
                 else simulatedPosition = seconds.coerceIn(0.0, fallbackDurationSeconds)
@@ -892,11 +918,7 @@ fun PlayerScreen(
                 if (settings.showSkipButton && skipTimes == null) PlayerActionPill(
                     label = "Skip ${settings.skipButtonSeconds}s",
                     icon = Icons.Rounded.FastForward,
-                    onClick = {
-                        val delta = settings.skipButtonSeconds.toDouble()
-                        if (engine != null) engine.seekRelative(delta)
-                        else simulatedPosition = (simulatedPosition + delta).coerceAtMost(fallbackDurationSeconds)
-                    },
+                    onClick = { requestSeek(settings.skipButtonSeconds.toDouble()) },
                     showLabel = showLabels,
                 )
                 if (playableAlternatives.isNotEmpty()) PlayerActionPill(
@@ -947,6 +969,11 @@ fun PlayerScreen(
             onSpeedChange = { playbackSpeed = it },
             screenSize = settings.contentScale,
             onScreenSizeChange = { onSettingsChange(settings.copy(contentScale = it)) },
+            resolution = settings.preferredResolution,
+            onResolutionChange = { value ->
+                onSettingsChange(settings.copy(preferredResolution = value))
+                onResolutionChange(value, positionSeconds)
+            },
             autoplayNext = settings.autoplayNextEpisode,
             onAutoplayNextChange = { onSettingsChange(settings.copy(autoplayNextEpisode = it)) },
             onAudioChoice = { choice ->
@@ -965,7 +992,7 @@ fun PlayerScreen(
                 }
             },
             onSourceSelect = { source -> openPanel = null; chooseSource(source) },
-            onEpisodeSelect = { selectedEpisode -> openPanel = null; onEpisodeChange(selectedEpisode) },
+            onEpisodeSelect = { selectedEpisode -> openPanel = null; requestEpisodeChange(selectedEpisode) },
             onSubtitleSelect = { track, source ->
                 if (source != null) engine?.addSubtitle(source) else engine?.selectSubtitleTrack(track)
                 openPanel = null

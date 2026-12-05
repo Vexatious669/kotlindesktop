@@ -73,6 +73,8 @@ internal fun PlayerPanelLayer(
     onSpeedChange: (Float) -> Unit,
     screenSize: String,
     onScreenSizeChange: (String) -> Unit,
+    resolution: String,
+    onResolutionChange: (String) -> Unit,
     autoplayNext: Boolean,
     onAutoplayNextChange: (Boolean) -> Unit,
     onAudioChoice: (PlayerAudioChoice) -> Unit,
@@ -104,7 +106,7 @@ internal fun PlayerPanelLayer(
                 "audio" -> AudioPanel(audioChoices, audioResolving, audioError, onAudioChoice)
                 "episodes" -> EpisodesPanel(episodes, currentEpisode, posterUrl, onEpisodeSelect)
                 "subtitles" -> SubtitlesPanel(subtitles, subtitleSources, onSubtitleSelect)
-                "settings" -> SettingsPanel(volume, onVolumeChange, speed, onSpeedChange, screenSize, onScreenSizeChange, autoplayNext, onAutoplayNextChange)
+                "settings" -> SettingsPanel(volume, onVolumeChange, speed, onSpeedChange, screenSize, onScreenSizeChange, resolution, onResolutionChange, autoplayNext, onAutoplayNextChange)
             }
         }
     }
@@ -316,6 +318,8 @@ private fun SettingsPanel(
     onSpeedChange: (Float) -> Unit,
     screenSize: String,
     onScreenSizeChange: (String) -> Unit,
+    resolution: String,
+    onResolutionChange: (String) -> Unit,
     autoplayNext: Boolean,
     onAutoplayNextChange: (Boolean) -> Unit,
 ) {
@@ -338,6 +342,17 @@ private fun SettingsPanel(
                     .clickable { onScreenSizeChange(value) }.padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+    Spacer(Modifier.height(20.dp))
+    PanelSection("RESOLUTION", resolution.replaceFirstChar { it.uppercase() })
+    Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xFF1A1A1A)).padding(4.dp)) {
+        listOf("auto" to "Auto", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p").forEach { (value, label) ->
+            Box(
+                Modifier.weight(1f).clip(CircleShape).background(if (resolution == value) Color(0xFF343434) else Color.Transparent)
+                    .clickable { onResolutionChange(value) }.padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
     Spacer(Modifier.height(20.dp))
