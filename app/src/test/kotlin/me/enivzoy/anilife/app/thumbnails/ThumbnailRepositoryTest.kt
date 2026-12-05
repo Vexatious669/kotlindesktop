@@ -148,6 +148,33 @@ class ThumbnailRepositoryTest {
     }
 
     @Test
+    fun hoverFrameUsesAShortWindowAndAppendsAPreview() {
+        val fingerprint = "d".repeat(64)
+        val media = ThumbnailMedia(
+            fingerprint, null, "https://example.test/episode.mp4", emptyMap(), 600_000,
+            null, "mp4", "provider", "server", "Sub", "Episode", 1.0, 1L,
+        )
+        val producer = FakeProducer(complete = false)
+        val repository = repository(producer)
+        try {
+            repository.prepare(media, 0)
+            await { repository.timelinesState.value[fingerprint]?.index?.windows?.isNotEmpty() == true }
+            repository.requestFrame(media, 500_000)
+            await { producer.requests.size >= 2 }
+            val frame = producer.requests.last()
+            assertEquals(497_000L, frame.startMs)
+            assertEquals(6_000L, frame.lengthMs)
+            assertEquals("hover-frame", frame.sourceLabel)
+            await {
+                repository.timelinesState.value[fingerprint]?.index?.entries
+                    ?.any { it.timestampMs == 497_000L } == true
+            }
+        } finally {
+            repository.close()
+        }
+    }
+
+    @Test
     fun remoteWindowIsBoundedAroundTheRequestedPosition() {
         val middle = remoteThumbnailWindow(1_800_000, 3_600_000)
         assertEquals(1_770_000, middle.startMs)
@@ -197,6 +224,7 @@ class ThumbnailRepositoryTest {
         private val complete: Boolean,
     ) : ThumbnailProducer {
         val calls = AtomicInteger()
+        val requests = java.util.Collections.synchronizedList(mutableListOf<ThumbnailGenerationRequest>())
         val release = CompletableDeferred<Unit>()
         val cancelled = CompletableDeferred<Unit>()
 
@@ -208,6 +236,7 @@ class ThumbnailRepositoryTest {
             onSheet: suspend (GeneratedThumbnailSheet) -> Unit,
         ): ThumbnailGenerationResult {
             calls.incrementAndGet()
+            requests += request
             try {
                 if (blockUntilRelease) release.await()
                 val id = request.sheetIdOffset

@@ -93,8 +93,12 @@ internal class ThumbnailGenerator(
         val local = media.localPath
         val keyframes = if (local != null && request.keyframesOnly) probeKeyframes(local) else null
         val averageKeyframeMs = keyframes?.takeIf { it.size >= 2 }?.let { (it.last() - it.first()) / (it.size - 1) }
-        val keyframePlan = local != null && keyframes != null && keyframes.size >= 8 &&
-            keyframes.size <= 1_800 && (averageKeyframeMs ?: Long.MAX_VALUE) <= 8_000L
+        val keyframePlan = if (local == null) {
+            request.keyframesOnly
+        } else {
+            keyframes != null && keyframes.size >= 8 &&
+                keyframes.size <= 1_800 && (averageKeyframeMs ?: Long.MAX_VALUE) <= 8_000L
+        }
         val intervalMs = if (local != null && !keyframePlan) {
             val cap = 1_200L
             val computed = if (durationMs > 0L) durationMs / cap else request.intervalMs
@@ -366,7 +370,7 @@ internal class ThumbnailGenerator(
         addAll(listOf("-hide_banner", "-loglevel", "info", "-nostdin", "-y"))
         if (media.localPath == null) {
             addAll(listOf("-protocol_whitelist", "file,http,https,tcp,tls,crypto"))
-            if (media.format.equals("hls", ignoreCase = true) || media.remoteUrl?.contains(".m3u8", ignoreCase = true) == true) {
+            if (media.format.equals("hls", ignoreCase = true) || media.inputUrl?.contains(".m3u8", ignoreCase = true) == true) {
                 addAll(listOf("-allowed_segment_extensions", "ALL", "-extension_picky", "0"))
             }
             addAll(listOf("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "6"))
@@ -378,10 +382,9 @@ internal class ThumbnailGenerator(
             if (other.isNotEmpty()) addAll(listOf("-headers", other.entries.joinToString("\r\n") { "${it.key}: ${it.value}" } + "\r\n"))
             if (startMs > 0L) addAll(listOf("-ss", formatSeconds(startMs)))
             if (lengthMs > 0L) addAll(listOf("-t", formatSeconds(lengthMs)))
-        } else if (skipNonKeyframes) {
-            addAll(listOf("-skip_frame", "nokey"))
         }
-        addAll(listOf("-i", media.localPath?.toString() ?: media.remoteUrl.orEmpty()))
+        if (skipNonKeyframes) addAll(listOf("-skip_frame", "nokey"))
+        addAll(listOf("-i", media.localPath?.toString() ?: media.inputUrl.orEmpty()))
         addAll(listOf("-map", "0:v:0"))
         addAll(listOf("-vf", filter))
         addAll(listOf("-an", "-sn", "-fps_mode", "vfr"))

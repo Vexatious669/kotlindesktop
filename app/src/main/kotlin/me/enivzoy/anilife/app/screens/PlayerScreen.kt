@@ -970,7 +970,7 @@ fun PlayerScreen(
                 thumbnailMedia?.let { ThumbnailRepositoryInstance.ensureSheet(it.fingerprint, entry) }
             },
             onThumbnailMissing = { timeMs ->
-                thumbnailMedia?.let { ThumbnailRepositoryInstance.requestWindow(it, timeMs) }
+                thumbnailMedia?.let { ThumbnailRepositoryInstance.requestFrame(it, timeMs) }
             },
             bottomLeftActions = {
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))

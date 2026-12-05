@@ -26,6 +26,25 @@ class ThumbnailCommandTest {
     }
 
     @Test
+    fun resolvedVariantIsUsedInsteadOfTheMasterPlaylist() {
+        val master = media("https://cdn.example/master.m3u8", "hls")
+        val command = generator.buildCommand(
+            executable = "ffmpeg",
+            media = master.copy(resolvedUrl = "https://cdn.example/index-f3.m3u8"),
+            filter = "fps=1/10",
+            outputPattern = "sheet-%03d.jpg",
+            startMs = 0,
+            lengthMs = 6_000,
+            maxSheets = 1,
+            skipNonKeyframes = true,
+            sheetIdOffset = 0,
+        )
+        assertTrue(command.contains("https://cdn.example/index-f3.m3u8"))
+        assertFalse(command.contains("https://cdn.example/master.m3u8"))
+        assertTrue(command.containsAll(listOf("-skip_frame", "nokey")))
+    }
+
+    @Test
     fun directRemoteCommandsDoNotPassHlsOptions() {
         val command = generator.buildCommand(
             executable = "ffmpeg",

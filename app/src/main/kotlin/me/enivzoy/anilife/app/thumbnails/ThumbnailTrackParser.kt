@@ -31,6 +31,12 @@ internal data class HlsImagePlaylist(
     val tiles: HlsTilesSpec?,
 )
 
+internal data class HlsVariant(
+    val url: String,
+    val bandwidth: Long?,
+    val height: Int?,
+)
+
 internal object ThumbnailTrackParser {
     private val tileKeys = listOf("thumbnailTrack", "thumbnail_track", "storyboard", "thumbnails", "previewTrack", "preview_track")
 
@@ -178,6 +184,31 @@ internal object ThumbnailTrackParser {
         val minutes = parts.getOrNull(parts.size - 2)?.toLongOrNull() ?: 0L
         val hours = parts.getOrNull(parts.size - 3)?.toLongOrNull() ?: 0L
         return ((hours * 3600 + minutes * 60) * 1000.0 + seconds * 1000.0).toLong().coerceAtLeast(0L)
+    }
+
+    fun parseHlsVariants(master: String, baseUrl: String): List<HlsVariant> {
+        val base = runCatching { URI(baseUrl) }.getOrNull() ?: return emptyList()
+        val variants = mutableListOf<HlsVariant>()
+        var bandwidth: Long? = null
+        var height: Int? = null
+        master.lineSequence().map(String::trim).forEach { line ->
+            when {
+                line.startsWith("#EXT-X-STREAM-INF", ignoreCase = true) -> {
+                    bandwidth = Regex("BANDWIDTH=(\\d+)", RegexOption.IGNORE_CASE)
+                        .find(line)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                    height = Regex("RESOLUTION=\\d+x(\\d+)", RegexOption.IGNORE_CASE)
+                        .find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                }
+                line.isEmpty() || line.startsWith("#") -> Unit
+                bandwidth != null || height != null -> {
+                    val resolved = runCatching { base.resolve(line).toString() }.getOrNull()
+                    if (resolved != null) variants += HlsVariant(resolved, bandwidth, height)
+                    bandwidth = null
+                    height = null
+                }
+            }
+        }
+        return variants
     }
 
     fun hlsImageStreamUri(master: String, baseUrl: String): String? {

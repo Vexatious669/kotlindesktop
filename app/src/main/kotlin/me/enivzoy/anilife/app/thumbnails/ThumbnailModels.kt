@@ -121,8 +121,10 @@ data class ThumbnailMedia(
     val title: String,
     val episode: Double,
     val seriesId: Long,
+    val resolvedUrl: String? = null,
 ) {
     val isLocal: Boolean get() = localPath != null
+    val inputUrl: String? get() = resolvedUrl ?: remoteUrl
 }
 
 data class ThumbnailTimeline(

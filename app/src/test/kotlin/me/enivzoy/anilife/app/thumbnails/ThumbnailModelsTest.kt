@@ -106,6 +106,26 @@ class ThumbnailModelsTest {
     }
 
     @Test
+    fun hlsMastersChooseTheLowestBandwidthVideoVariant() {
+        val master = """
+            #EXTM3U
+            #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aac",NAME="Japanese",DEFAULT=YES,URI="audio/ja/index.m3u8"
+            #EXT-X-STREAM-INF:BANDWIDTH=5500000,RESOLUTION=1920x1080,AUDIO="aac"
+            index-f1.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,AUDIO="aac"
+            index-f2.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,AUDIO="aac"
+            index-f3.m3u8
+        """.trimIndent()
+        val variants = ThumbnailTrackParser.parseHlsVariants(master, "https://cdn.example/show/master.m3u8")
+        assertEquals(3, variants.size)
+        val selected = variants.minByOrNull { it.bandwidth ?: Long.MAX_VALUE }
+        assertEquals("https://cdn.example/show/index-f3.m3u8", selected?.url)
+        assertEquals(800_000L, selected?.bandwidth)
+        assertEquals(360, selected?.height)
+    }
+
+    @Test
     fun fingerprintsUseStableIdentityInsteadOfSignedUrls() {
         val first = remoteThumbnailFingerprint(1, 2.0, "provider", "server", "Sub", "hls", "Title")
         val second = remoteThumbnailFingerprint(1, 2.0, "provider", "server", "Sub", "hls", "Title")

@@ -10,6 +10,7 @@ import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import org.jetbrains.skia.Image as SkiaImage
 
@@ -18,6 +19,29 @@ private val thumbnailLogger = KotlinLogging.logger("AniLife.thumbnails")
 internal class ThumbnailTrackLoader(
     private val client: HttpClient = defaultClient(),
 ) {
+    private val videoVariants = ConcurrentHashMap<String, String>()
+
+    fun forgetVideoVariant(fingerprint: String) {
+        videoVariants.remove(fingerprint)
+    }
+
+    suspend fun resolveVideoVariant(media: ThumbnailMedia): String? {
+        videoVariants[media.fingerprint]?.let { return it }
+        val source = media.remoteUrl ?: return null
+        val looksHls = media.format.equals("hls", ignoreCase = true) || source.contains(".m3u8", ignoreCase = true)
+        if (!looksHls) return null
+        val fetched = fetch(source, media.headers, 2 * 1024 * 1024) ?: return null
+        val variants = ThumbnailTrackParser.parseHlsVariants(String(fetched.bytes, Charsets.UTF_8), fetched.url)
+        val videoOnly = variants.filter { it.height != null }
+        val selected = (videoOnly.ifEmpty { variants }).minByOrNull { it.bandwidth ?: Long.MAX_VALUE } ?: return null
+        videoVariants[media.fingerprint] = selected.url
+        thumbnailLogger.info {
+            "resolved thumbnail video variant fingerprint=${media.fingerprint.take(12)} " +
+                "bandwidth=${selected.bandwidth} height=${selected.height}"
+        }
+        return selected.url
+    }
+
     suspend fun load(media: ThumbnailMedia, directory: Path): ThumbnailIndex? {
         media.providerTrack?.let { hint ->
             val loaded = runCatching { loadProviderTrack(media, hint, directory) }.getOrElse { failure ->

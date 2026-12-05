@@ -28,6 +28,7 @@ import org.jetbrains.skia.Image as SkiaImage
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.min
 
@@ -44,7 +45,12 @@ internal class ThumbnailRepository(
     private val revision = MutableStateFlow(0L)
     private val jobs = ConcurrentHashMap<String, Job>()
     private val windowStates = ConcurrentHashMap<String, WindowState>()
+    private val frameStates = ConcurrentHashMap<String, WindowState>()
     private val generationLocks = ConcurrentHashMap<String, Mutex>()
+    private val indexLocks = ConcurrentHashMap<String, Mutex>()
+    private val inputLocks = ConcurrentHashMap<String, Mutex>()
+    private val resolvedInputs = ConcurrentHashMap<String, ThumbnailMedia>()
+    private val sheetCounters = ConcurrentHashMap<String, AtomicInteger>()
     private val loaded = ConcurrentHashMap.newKeySet<String>()
     private val trackAttempted = ConcurrentHashMap.newKeySet<String>()
     private val sheetMemory = object : LinkedHashMap<SheetKey, ImageBitmap>(8, 0.75f, true) {
@@ -54,7 +60,8 @@ internal class ThumbnailRepository(
     private val sheetLock = Any()
     private val decoding = ConcurrentHashMap<SheetKey, kotlinx.coroutines.Deferred<ImageBitmap?>>()
     private val failedSheets = ConcurrentHashMap.newKeySet<SheetKey>()
-    private val globalGeneration = Semaphore(2)
+    private val globalGeneration = Semaphore(1)
+    private val frameGeneration = Semaphore(1)
 
     val timelinesState: StateFlow<Map<String, ThumbnailTimeline>> = timelines.asStateFlow()
     val revisionState: StateFlow<Long> = revision.asStateFlow()
@@ -78,7 +85,9 @@ internal class ThumbnailRepository(
                             durationMs = track.durationMs.takeIf { it > 0L } ?: media.durationMs,
                             generatedAt = clock(),
                         )
-                        saveAndPublish(media, directory, normalized)
+                        indexLock(media.fingerprint).withLock {
+                            saveAndPublish(media, directory, normalized)
+                        }
                         thumbnailLogger.info {
                             "thumbnail track ready fingerprint=${media.fingerprint.take(12)} source=${normalized.source} entries=${normalized.entries.size}"
                         }
@@ -140,11 +149,51 @@ internal class ThumbnailRepository(
         }
     }
 
+    fun requestFrame(media: ThumbnailMedia, timeMs: Long) {
+        if (media.isLocal) return
+        val timeline = timelines.value[media.fingerprint]
+        if (timeline != null && (timeline.index.complete || timeline.index.source.startsWith("provider"))) return
+        if (timeline?.index?.nearest(timeMs, FAST_FRAME_NEAR_MS) != null) return
+        synchronized(frameStates) {
+            val state = frameStates.computeIfAbsent(media.fingerprint) { WindowState() }
+            state.pendingMs = timeMs
+            if (state.job?.isActive == true) return
+            val job = scope.launch {
+                try {
+                    while (true) {
+                        delay(FAST_FRAME_DEBOUNCE_MS)
+                        val target = synchronized(frameStates) {
+                            val pending = state.pendingMs
+                            state.pendingMs = null
+                            pending
+                        } ?: break
+                        val current = timelines.value[media.fingerprint]?.index
+                        if (current != null && current.nearest(target, FAST_FRAME_NEAR_MS) != null) continue
+                        generateFastFrame(media, cache.directory(media.fingerprint) ?: break, target)
+                        if (synchronized(frameStates) { state.pendingMs } == null) break
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Throwable) {
+                    thumbnailLogger.warn(failure) { "fast thumbnail frame failed fingerprint=${media.fingerprint.take(12)}" }
+                } finally {
+                    synchronized(frameStates) { state.job = null }
+                }
+            }
+            state.job = job
+        }
+    }
+
     fun cancel(fingerprint: String) {
         jobs.remove(fingerprint)?.cancel()
         synchronized(windowStates) {
             windowStates.remove(fingerprint)?.job?.cancel()
         }
+        synchronized(frameStates) {
+            frameStates.remove(fingerprint)?.job?.cancel()
+        }
+        resolvedInputs.remove(fingerprint)
+        trackLoader.forgetVideoVariant(fingerprint)
     }
 
     fun image(fingerprint: String, entry: ThumbnailEntry): ImageBitmap? {
@@ -207,6 +256,8 @@ internal class ThumbnailRepository(
         jobs.clear()
         windowStates.values.forEach { it.job?.cancel() }
         windowStates.clear()
+        frameStates.values.forEach { it.job?.cancel() }
+        frameStates.clear()
         scope.cancel()
         generator.destroyActive()
     }
@@ -250,15 +301,17 @@ internal class ThumbnailRepository(
                     }
                 }
                 if (result.complete) {
-                    val current = timelines.value[media.fingerprint]?.index
-                    if (current != null) {
-                        saveAndPublish(
-                            media,
-                            directory,
-                            current.copy(generatedAt = clock(), complete = true, source = "local"),
-                        )
+                    indexLock(media.fingerprint).withLock {
+                        val current = timelines.value[media.fingerprint]?.index
+                        if (current != null) {
+                            saveAndPublish(
+                                media,
+                                directory,
+                                current.copy(generatedAt = clock(), complete = true, source = "local"),
+                            )
+                        }
+                        ActionBreadcrumbs.record("Thumbnail timeline complete entries=${current?.entries?.size ?: 0}")
                     }
-                    ActionBreadcrumbs.record("Thumbnail timeline complete entries=${current?.entries?.size ?: 0}")
                 } else {
                     thumbnailLogger.warn { "thumbnail generation incomplete fingerprint=${media.fingerprint.take(12)} reason=${result.failure}" }
                 }
@@ -275,7 +328,8 @@ internal class ThumbnailRepository(
         val end = window.endMs
         if (end - start < 10_000L) return
         if (current != null && current.windows.any { it.covers(timeMs) }) return
-        val offset = (current?.sheets?.maxOfOrNull(ThumbnailSheetInfo::id) ?: -1) + 1
+        val offset = reserveSheetIds(media.fingerprint, 2)
+        val input = resolveInput(media)
         val mutex = generationLocks.computeIfAbsent(media.fingerprint) { Mutex() }
         mutex.withLock {
             globalGeneration.withPermit {
@@ -283,11 +337,11 @@ internal class ThumbnailRepository(
                     "remote thumbnail window start fingerprint=${media.fingerprint.take(12)} startMs=$start lengthMs=${end - start}"
                 }
                 val request = ThumbnailGenerationRequest(
-                    media = media.copy(durationMs = end - start),
+                    media = input.copy(durationMs = end - start),
                     startMs = start,
                     lengthMs = end - start,
                     intervalMs = 10_000L,
-                    keyframesOnly = false,
+                    keyframesOnly = true,
                     maxSheets = 2,
                     sheetIdOffset = offset,
                     sourceLabel = "remote-window",
@@ -297,47 +351,116 @@ internal class ThumbnailRepository(
                         appendGeneratedSheet(media, directory, sheet)
                     }
                 }
-                val latest = timelines.value[media.fingerprint]?.index ?: return@withPermit
-                val window = ThumbnailWindow(start, end)
-                val windows = (latest.windows.filterNot { it.startMs == start && it.endMs == end } + window)
-                    .sortedBy(ThumbnailWindow::startMs)
-                saveAndPublish(
-                    media,
-                    directory,
-                    latest.copy(
-                        generatedAt = clock(),
-                        windows = windows,
-                        source = if (result.sheets.isEmpty()) latest.source else "remote-window",
+                indexLock(media.fingerprint).withLock {
+                    val latest = timelines.value[media.fingerprint]?.index ?: return@withPermit
+                    val window = ThumbnailWindow(start, end)
+                    val windows = (latest.windows.filterNot { it.startMs == start && it.endMs == end } + window)
+                        .sortedBy(ThumbnailWindow::startMs)
+                    saveAndPublish(
+                        media,
+                        directory,
+                        latest.copy(
+                            generatedAt = clock(),
+                            windows = windows,
+                            source = if (result.sheets.isEmpty()) latest.source else "remote-window",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun generateFastFrame(media: ThumbnailMedia, directory: Path, timeMs: Long) {
+        if (!generator.available()) return
+        val start = (timeMs - FAST_FRAME_LEAD_MS).coerceAtLeast(0L)
+        val length = if (media.durationMs > 0L) {
+            min(FAST_FRAME_LENGTH_MS, (media.durationMs - start).coerceAtLeast(0L))
+        } else {
+            FAST_FRAME_LENGTH_MS
+        }
+        if (length < 2_000L) return
+        val offset = reserveSheetIds(media.fingerprint, 1)
+        val input = resolveInput(media)
+        frameGeneration.withPermit {
+            thumbnailLogger.info {
+                "fast thumbnail frame start fingerprint=${media.fingerprint.take(12)} startMs=$start lengthMs=$length"
+            }
+            withTimeout(FAST_FRAME_TIMEOUT_MS) {
+                generator.generate(
+                    ThumbnailGenerationRequest(
+                        media = input.copy(durationMs = length),
+                        startMs = start,
+                        lengthMs = length,
+                        intervalMs = 2_000L,
+                        keyframesOnly = true,
+                        maxSheets = 1,
+                        sheetIdOffset = offset,
+                        sourceLabel = "hover-frame",
                     ),
-                )
+                    directory,
+                ) { sheet -> appendGeneratedSheet(media, directory, sheet) }
             }
         }
     }
 
     private suspend fun appendGeneratedSheet(media: ThumbnailMedia, directory: Path, sheet: GeneratedThumbnailSheet) {
         invalidateSheet(media.fingerprint, sheet.sheet.id)
-        val current = timelines.value[media.fingerprint]?.index ?: ThumbnailIndex(
-            fingerprint = media.fingerprint,
-            durationMs = media.durationMs,
-            generatedAt = clock(),
-            complete = false,
-            sheets = emptyList(),
-            entries = emptyList(),
-        )
-        val sheets = (current.sheets.filterNot { it.id == sheet.sheet.id } + sheet.sheet).sortedBy(ThumbnailSheetInfo::id)
-        val entries = (current.entries.filterNot { it.sheetId == sheet.sheet.id } + sheet.entries)
-            .distinctBy { Triple(it.timestampMs, it.sheetId, it.x) }
-            .sortedBy(ThumbnailEntry::timestampMs)
-        saveAndPublish(
-            media,
-            directory,
-            current.copy(
-                durationMs = current.durationMs.takeIf { it > 0L } ?: media.durationMs,
+        indexLock(media.fingerprint).withLock {
+            val current = timelines.value[media.fingerprint]?.index ?: ThumbnailIndex(
+                fingerprint = media.fingerprint,
+                durationMs = media.durationMs,
                 generatedAt = clock(),
-                sheets = sheets,
-                entries = entries,
-            ),
-        )
+                complete = false,
+                sheets = emptyList(),
+                entries = emptyList(),
+            )
+            val sheets = (current.sheets.filterNot { it.id == sheet.sheet.id } + sheet.sheet).sortedBy(ThumbnailSheetInfo::id)
+            val entries = (current.entries.filterNot { it.sheetId == sheet.sheet.id } + sheet.entries)
+                .distinctBy { it.timestampMs to it.sheetId }
+                .sortedBy(ThumbnailEntry::timestampMs)
+            saveAndPublish(
+                media,
+                directory,
+                current.copy(
+                    durationMs = current.durationMs.takeIf { it > 0L } ?: media.durationMs,
+                    generatedAt = clock(),
+                    sheets = sheets,
+                    entries = entries,
+                    source = when {
+                        current.source.startsWith("provider") -> current.source
+                        media.isLocal -> "local"
+                        else -> "remote-timeline"
+                    },
+                ),
+            )
+        }
+    }
+
+    private suspend fun resolveInput(media: ThumbnailMedia): ThumbnailMedia {
+        if (media.isLocal) return media
+        val cached = resolvedInputs[media.fingerprint]
+        if (cached != null && cached.remoteUrl == media.remoteUrl) return cached
+        val lock = inputLocks.computeIfAbsent(media.fingerprint) { Mutex() }
+        return lock.withLock {
+            val latest = resolvedInputs[media.fingerprint]
+            if (latest != null && latest.remoteUrl == media.remoteUrl) return@withLock latest
+            if (latest != null) {
+                resolvedInputs.remove(media.fingerprint)
+                trackLoader.forgetVideoVariant(media.fingerprint)
+            }
+            val variant = trackLoader.resolveVideoVariant(media)
+            val resolved = if (variant != null) media.copy(resolvedUrl = variant) else media
+            resolvedInputs[media.fingerprint] = resolved
+            resolved
+        }
+    }
+
+    private fun indexLock(fingerprint: String): Mutex = indexLocks.computeIfAbsent(fingerprint) { Mutex() }
+
+    private fun reserveSheetIds(fingerprint: String, count: Int): Int {
+        val currentMax = timelines.value[fingerprint]?.index?.sheets?.maxOfOrNull(ThumbnailSheetInfo::id) ?: -1
+        val counter = sheetCounters.computeIfAbsent(fingerprint) { AtomicInteger(currentMax + 1) }
+        return counter.getAndAdd(count)
     }
 
     private fun saveAndPublish(media: ThumbnailMedia, directory: Path, index: ThumbnailIndex) {
@@ -373,6 +496,11 @@ internal class ThumbnailRepository(
         private const val WINDOW_NEAR_MS = 10_000L
         private const val WINDOW_DEBOUNCE_MS = 350L
         private const val MAX_REMOTE_WINDOWS = 5
+        private const val FAST_FRAME_NEAR_MS = 4_000L
+        private const val FAST_FRAME_LEAD_MS = 3_000L
+        private const val FAST_FRAME_LENGTH_MS = 6_000L
+        private const val FAST_FRAME_DEBOUNCE_MS = 300L
+        private const val FAST_FRAME_TIMEOUT_MS = 45_000L
         private const val LOCAL_GENERATION_TIMEOUT_MS = 10L * 60_000L
         private const val REMOTE_GENERATION_TIMEOUT_MS = 120_000L
     }
