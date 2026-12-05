@@ -64,6 +64,40 @@ class RemoteThemeTest {
 	}
 
 	@Test
+	fun inactiveMalformedEntriesDoNotBlockTheActiveHoliday() {
+		val schedule = """{"schedule":[
+			{"start":"12-01","end":"12-30","file":"christmas.json"},
+			{"start":"12-01","end":"01-31","file":"Winter.json"}
+		]}"""
+		assertEquals("christmas.json", scheduledHolidayFile(schedule, LocalDate.of(2026, 12, 5)))
+		assertEquals("Winter.json", scheduledHolidayFile(schedule, LocalDate.of(2027, 1, 10)))
+	}
+
+	@Test
+	fun holidayFilenamesAcceptCaseAndCommonSeparators() {
+		assertTrue(isThemeFilename("Winter.json"))
+		assertTrue(isThemeFilename("new_years.json"))
+		assertTrue(isThemeFilename("new-years.json"))
+		assertTrue(!isThemeFilename("../spring.json"))
+		assertEquals(
+			"new_years.json",
+			holidayFileCandidates("new-years.json").firstOrNull { it == "new_years.json" },
+		)
+	}
+
+	@Test
+	fun directoryMatchingIgnoresInvisibleFormatCharactersAndUnderscores() {
+		assertEquals(
+			"autumn.json\u200E",
+			matchHolidayFile("autumn.json", listOf("autumn.json\u200E")),
+		)
+		assertEquals(
+			"new_years.json",
+			matchHolidayFile("new-years.json", listOf("new_years.json")),
+		)
+	}
+
+	@Test
 	fun scheduleReturnsConcreteInclusiveDatesAcrossNewYear() {
 		val text = """{"schedule":[{"start":"12-31","end":"01-07","file":"winter.json"}]}"""
 		val expected = ScheduledHoliday("winter.json", LocalDate.of(2026, 12, 31), LocalDate.of(2027, 1, 7))
