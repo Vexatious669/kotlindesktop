@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -81,6 +82,10 @@ import me.enivzoy.anilife.app.player.MpvPlaybackEngine
 import me.enivzoy.anilife.app.player.PlayerAudioChoice
 import me.enivzoy.anilife.app.player.WakeLock
 import me.enivzoy.anilife.app.player.buildAudioChoices
+import me.enivzoy.anilife.app.thumbnails.ThumbnailMedia
+import me.enivzoy.anilife.app.thumbnails.ThumbnailRepositoryInstance
+import me.enivzoy.anilife.app.thumbnails.localThumbnailFingerprint
+import me.enivzoy.anilife.app.thumbnails.remoteThumbnailFingerprint
 import me.enivzoy.anilife.app.ui.appTween
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
@@ -362,6 +367,57 @@ fun PlayerScreen(
     val positionSeconds = engine?.positionSeconds ?: simulatedPosition
     val durationSeconds = engine?.durationSeconds?.takeIf { it > 0.0 } ?: fallbackDurationSeconds
     val isPlaying = engine?.isPlaying ?: simulatedPlaying
+    val thumbnailMedia = remember(url, headers, detail?.id, episode, selectedSource, title, durationSeconds) {
+        val raw = url?.takeIf(String::isNotBlank) ?: return@remember null
+        val localPath = raw.takeIf { it.startsWith("file:", ignoreCase = true) }
+            ?.let { runCatching { java.nio.file.Path.of(java.net.URI(it)) }.getOrNull() }
+        val format = selectedSource?.format ?: when {
+            raw.contains(".m3u8", ignoreCase = true) -> "hls"
+            raw.contains(".mpd", ignoreCase = true) -> "dash"
+            else -> "mp4"
+        }
+        val provider = selectedSource?.provider.orEmpty()
+        val server = selectedSource?.server.orEmpty()
+        val audio = selectedSource?.audio ?: "Sub"
+        val episodeNumber = episode ?: 0.0
+        val fingerprint = if (localPath != null) {
+            localThumbnailFingerprint(localPath)
+        } else {
+            remoteThumbnailFingerprint(
+                seriesId = detail?.id ?: 0L,
+                episode = episodeNumber,
+                provider = provider,
+                server = server,
+                audio = audio,
+                format = format,
+                title = detail?.title ?: title,
+            )
+        }
+        ThumbnailMedia(
+            fingerprint = fingerprint,
+            localPath = localPath,
+            remoteUrl = raw.takeIf { localPath == null },
+            headers = selectedSource?.headers ?: headers,
+            durationMs = (durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+            providerTrack = selectedSource?.thumbnailTrack,
+            format = format,
+            provider = provider,
+            server = server,
+            audio = audio,
+            title = detail?.title ?: title,
+            episode = episodeNumber,
+            seriesId = detail?.id ?: 0L,
+        )
+    }
+    val thumbnailTimelines by ThumbnailRepositoryInstance.timelinesState.collectAsState()
+    val thumbnailRevision by ThumbnailRepositoryInstance.revisionState.collectAsState()
+    LaunchedEffect(thumbnailMedia?.fingerprint, thumbnailMedia?.durationMs) {
+        thumbnailMedia?.let { ThumbnailRepositoryInstance.prepare(it, (positionSeconds * 1000.0).toLong()) }
+    }
+    DisposableEffect(thumbnailMedia?.fingerprint) {
+        val fingerprint = thumbnailMedia?.fingerprint
+        onDispose { if (fingerprint != null) ThumbnailRepositoryInstance.cancel(fingerprint) }
+    }
     LaunchedEffect(isPlaying) {
         if (isPlaying) WakeLock.acquire() else WakeLock.release()
     }
@@ -904,6 +960,17 @@ fun PlayerScreen(
             onSeek = { seconds ->
                 if (engine != null) engine.seekTo(seconds)
                 else simulatedPosition = seconds.coerceIn(0.0, fallbackDurationSeconds)
+            },
+            thumbnailTimeline = thumbnailMedia?.let { thumbnailTimelines[it.fingerprint] },
+            thumbnailRevision = thumbnailRevision,
+            thumbnailImage = { entry ->
+                thumbnailMedia?.let { ThumbnailRepositoryInstance.image(it.fingerprint, entry) }
+            },
+            onThumbnailRequested = { entry ->
+                thumbnailMedia?.let { ThumbnailRepositoryInstance.ensureSheet(it.fingerprint, entry) }
+            },
+            onThumbnailMissing = { timeMs ->
+                thumbnailMedia?.let { ThumbnailRepositoryInstance.requestWindow(it, timeMs) }
             },
             bottomLeftActions = {
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))

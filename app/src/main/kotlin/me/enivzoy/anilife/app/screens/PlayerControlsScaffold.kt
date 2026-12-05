@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import me.enivzoy.anilife.app.thumbnails.ThumbnailEntry
+import me.enivzoy.anilife.app.thumbnails.ThumbnailTimeline
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -88,6 +91,11 @@ internal fun PlayerControlsScaffold(
     onForward: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Double) -> Unit,
+    thumbnailTimeline: ThumbnailTimeline? = null,
+    thumbnailRevision: Long = 0L,
+    thumbnailImage: (ThumbnailEntry) -> ImageBitmap? = { null },
+    onThumbnailRequested: (ThumbnailEntry) -> Unit = {},
+    onThumbnailMissing: (Long) -> Unit = {},
     topRight: @Composable RowScope.() -> Unit = {},
     bottomLeftActions: @Composable RowScope.(showLabels: Boolean) -> Unit = {},
     bottomActions: @Composable RowScope.(showLabels: Boolean) -> Unit = {},
@@ -227,6 +235,11 @@ internal fun PlayerControlsScaffold(
                 touchHeight = metrics.seekTouchHeight,
                 enabled = canControl,
                 onScrubChange = { scrubPosition = it },
+                thumbnailTimeline = thumbnailTimeline,
+                thumbnailRevision = thumbnailRevision,
+                thumbnailImage = thumbnailImage,
+                onThumbnailRequested = onThumbnailRequested,
+                onThumbnailMissing = onThumbnailMissing,
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TimePill(formatPlayerTime(shownPosition), metrics.timeTextSize)
