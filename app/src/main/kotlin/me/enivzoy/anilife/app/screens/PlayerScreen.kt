@@ -164,8 +164,8 @@ fun PlayerScreen(
             onEpisodeChange(target)
         }
     }
-    LaunchedEffect(episode, url) {
-        if (isTransitioningEpisode && url != null) isTransitioningEpisode = false
+    LaunchedEffect(episode, url, audioError) {
+        if (isTransitioningEpisode && (url != null || audioError != null)) isTransitioningEpisode = false
     }
     LaunchedEffect(isTransitioningEpisode) {
         if (isTransitioningEpisode) {
