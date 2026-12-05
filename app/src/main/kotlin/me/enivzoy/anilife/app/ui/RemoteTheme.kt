@@ -3,11 +3,13 @@ package me.enivzoy.anilife.app.ui
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URLEncoder
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.MonthDay
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -18,6 +20,34 @@ import kotlinx.serialization.json.jsonPrimitive
 import me.enivzoy.anilife.app.data.AppearanceEffect
 
 private const val themeIndexRoot = "https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/themes"
+private const val holidayDirectoryApi = "https://api.github.com/repos/Enivzoy/extindex/contents/themes/holidays"
+private val themeFilename = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}\\.json")
+
+internal fun isThemeFilename(file: String): Boolean =
+    themeFilename.matches(file) && !file.contains("..")
+
+internal fun holidayFileCandidates(file: String): List<String> {
+    val candidates = linkedSetOf<String>()
+    fun add(value: String) {
+        if (isThemeFilename(value)) candidates.add(value)
+    }
+    add(file)
+    add(file.replace('-', '_'))
+    add(file.replace('_', '-'))
+    add(file.lowercase(Locale.ROOT))
+    add(file.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() })
+    return candidates.toList()
+}
+
+internal fun normalizeThemeFilename(file: String): String = file
+    .filterNot { Character.getType(it) == Character.FORMAT.toInt() }
+    .lowercase(Locale.ROOT)
+    .replace('_', '-')
+
+internal fun matchHolidayFile(file: String, names: List<String>): String? {
+    val wanted = normalizeThemeFilename(file)
+    return names.firstOrNull { normalizeThemeFilename(it) == wanted }
+}
 
 internal enum class RemoteThemeSource(val label: String, val url: String) {
     HOLIDAY("Holiday", "$themeIndexRoot/holidays/schedule.json"),
@@ -79,7 +109,7 @@ internal fun scheduledHoliday(text: String, date: LocalDate): ScheduledHoliday? 
         val entries = root.getValue("schedule").jsonArray
         require(entries.isNotEmpty() && entries.size <= 100) { "Invalid schedule size" }
         val today = MonthDay.from(date)
-        val candidates = entries.mapNotNull { item ->
+        for (item in entries) {
             val entry = item.jsonObject
             fun stringField(key: String): String {
                 val value = entry.getValue(key).jsonPrimitive
@@ -93,22 +123,21 @@ internal fun scheduledHoliday(text: String, date: LocalDate): ScheduledHoliday? 
             }
             val start = monthDay("start")
             val end = monthDay("end")
-            val file = stringField("file")
-            require(Regex("[a-z0-9]+(?:-[a-z0-9]+)*\\.json").matches(file) && file.length <= 80) { "Invalid theme filename" }
             val year = entry["year"]?.jsonPrimitive?.let {
                 require(!it.isString && Regex("[0-9]{4}").matches(it.content)) { "Invalid year" }
                 it.content.toInt().also { value -> require(value in 1..9999) { "Invalid year" } }
             }
             require(year == null || start <= end) { "Year-specific ranges cannot cross New Year" }
             val inRange = if (start <= end) today >= start && today <= end else today >= start || today <= end
-            if (inRange && (year == null || date.year == year)) {
-                require(file != "chinese-new-year.json" || year != null) { "Chinese New Year requires a year-specific schedule" }
-                val startYear = if (start > end && today <= end) date.year - 1 else date.year
-                val endYear = if (start > end && today >= start) date.year + 1 else date.year
-                ScheduledHoliday(file, start.atYear(startYear), end.atYear(endYear))
-            } else null
+            if (!inRange || (year != null && date.year != year)) continue
+            val file = stringField("file")
+            require(isThemeFilename(file)) { "Invalid theme filename" }
+            require(file != "chinese-new-year.json" || year != null) { "Chinese New Year requires a year-specific schedule" }
+            val startYear = if (start > end && today <= end) date.year - 1 else date.year
+            val endYear = if (start > end && today >= start) date.year + 1 else date.year
+            return ScheduledHoliday(file, start.atYear(startYear), end.atYear(endYear))
         }
-        return candidates.firstOrNull()
+        return null
     } catch (failure: SerializationException) {
         throw IllegalArgumentException("Invalid schedule JSON", failure)
     } catch (failure: NoSuchElementException) {
@@ -120,10 +149,44 @@ internal fun scheduledHoliday(text: String, date: LocalDate): ScheduledHoliday? 
 
 /** Null means no holiday is scheduled today; malformed data still throws. */
 internal suspend fun fetchRemoteTheme(source: RemoteThemeSource): RemoteTheme? = withContext(Dispatchers.IO) {
-    val holiday = if (source == RemoteThemeSource.HOLIDAY) scheduledHoliday(fetchThemeText(source.url), LocalDate.now()) else null
-    if (source == RemoteThemeSource.HOLIDAY && holiday == null) return@withContext null
-    val url = if (holiday != null) "$themeIndexRoot/holidays/${holiday.file}" else source.url
-    parseRemoteTheme(fetchThemeText(url)).copy(holiday = holiday)
+    if (source != RemoteThemeSource.HOLIDAY) return@withContext parseRemoteTheme(fetchThemeText(source.url))
+    val holiday = scheduledHoliday(fetchThemeText(source.url), LocalDate.now()) ?: return@withContext null
+    fetchHolidayTheme(holiday)
+}
+
+private fun fetchHolidayTheme(holiday: ScheduledHoliday): RemoteTheme {
+    var lastNotFound: IOException? = null
+    for (file in holidayFileCandidates(holiday.file)) {
+        try {
+            return parseRemoteTheme(fetchThemeText(themeFileUrl(file))).copy(holiday = holiday)
+        } catch (failure: IOException) {
+            if (!isNotFound(failure)) throw failure
+            lastNotFound = failure
+        }
+    }
+    // The index has used both "new-years.json"/"new_years.json" and filenames with an
+    // invisible U+200E suffix. If direct candidates fail, match the directory's normalized names.
+    val resolved = runCatching {
+        matchHolidayFile(holiday.file, fetchHolidayDirectory())
+    }.getOrNull()
+    if (resolved != null) {
+        return parseRemoteTheme(fetchThemeText(themeFileUrl(resolved))).copy(holiday = holiday)
+    }
+    throw lastNotFound ?: IOException("Holiday theme file not found")
+}
+
+private fun themeFileUrl(file: String): String =
+    "$themeIndexRoot/holidays/${URLEncoder.encode(file, StandardCharsets.UTF_8).replace("+", "%20")}"
+
+private fun isNotFound(failure: IOException): Boolean =
+    failure.message?.contains("HTTP 404") == true
+
+private fun fetchHolidayDirectory(): List<String> {
+    val text = fetchThemeText(holidayDirectoryApi)
+    return Json.parseToJsonElement(text).jsonArray.mapNotNull { element ->
+        val name = element.jsonObject["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+        name.takeIf { it.endsWith(".json", ignoreCase = true) }
+    }
 }
 
 private fun fetchThemeText(url: String): String {
