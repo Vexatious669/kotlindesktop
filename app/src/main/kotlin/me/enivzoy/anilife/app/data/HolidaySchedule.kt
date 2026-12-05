@@ -29,7 +29,8 @@ internal object HolidaySchedule {
     private val downloadLock = Mutex()
     private val dateFormat = DateTimeFormatter.ofPattern(datePattern)
 
-    @Volatile private var christmas: Boolean? = null
+    @Volatile private var range: Pair<String, String>? = null
+    @Volatile private var attempted = false
 
     @Volatile var prankActive: Boolean = false
         private set
@@ -38,25 +39,27 @@ internal object HolidaySchedule {
         prankActive = active
     }
 
-    fun seasonNow(): Boolean = christmas == true
+    fun seasonNow(): Boolean =
+        range?.let { (start, end) -> isChristmasDate(LocalDate.now(), start, end) } == true
 
     suspend fun season(): Boolean {
-        christmas?.let { return it }
-        return seasonLock.withLock {
-            christmas?.let { return@withLock it }
-            val value = withContext(Dispatchers.IO) {
-                val range = try {
-                    fetchChristmasRange()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+        if (!attempted) {
+            seasonLock.withLock {
+                if (!attempted) {
+                    range = withContext(Dispatchers.IO) {
+                        try {
+                            fetchChristmasRange()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                    attempted = true
                 }
-                range?.let { (start, end) -> isChristmasDate(LocalDate.now(), start, end) } ?: false
             }
-            christmas = value
-            value
         }
+        return seasonNow()
     }
 
     fun introPrankFile(): File? = prankFile(10)
