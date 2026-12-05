@@ -78,9 +78,9 @@ class RecapFinderTest {
     }
 
     @Test
-    fun searchQueryKeepsMultiwordTitleWithoutEmbeddedQuotes() {
-        assertEquals("Excuse My Younger Brothers anime full season recap", RecapFinder.searchQuery("Excuse My Younger Brothers"))
-        assertEquals("A  B anime full season recap", RecapFinder.searchQuery("A \"B\""))
+    fun searchQueryQuotesTheTitleForAnExactMatch() {
+        assertEquals("\"Excuse My Younger Brothers\" anime full season recap", RecapFinder.searchQuery("Excuse My Younger Brothers"))
+        assertEquals("\"A  B\" anime full season recap", RecapFinder.searchQuery("A \"B\""))
     }
 
     @Test
@@ -93,8 +93,9 @@ class RecapFinderTest {
 
     @Test
     fun optionalRealSearchReturnsOnlyFullSeasonCandidates() = runBlocking {
-        assumeTrue(System.getenv("ANILIFE_TEST_RECAP_SEARCH") == "1", "Opt-in YouTube search test")
-        val videos = RecapFinder.find("Excuse My Younger Brothers")
+        val executable = System.getenv("ANILIFE_TEST_RECAP_YTDLP")
+        assumeTrue(System.getenv("ANILIFE_TEST_RECAP_SEARCH") == "1" && !executable.isNullOrBlank(), "Opt-in YouTube search test")
+        val videos = RecapFinder.find("Excuse My Younger Brothers", java.io.File(executable!!))
         assertTrue(videos.isNotEmpty())
         assertTrue(videos.all { it.durationSeconds in 1_200..14_400 })
         assertTrue(videos.all { it.id.isNotBlank() && it.thumbnailUrl.startsWith("https://") })

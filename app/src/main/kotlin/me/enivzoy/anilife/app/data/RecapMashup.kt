@@ -11,15 +11,18 @@ import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.Comparator
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
+internal const val RECAP_SPEED = 3.5
+internal const val RECAP_MUSIC_RESOURCE = "/ambience/real-chill-beat.mp3"
+
 internal object RecapMashup {
     private const val TRIM = 90.0
     private const val MOMENT = 10.0
-    private const val SPEED = 3.5
 
     internal fun preflight() {
         tools()
@@ -35,20 +38,18 @@ internal object RecapMashup {
         return ffmpeg to ffprobe
     }
 
-    suspend fun render(episodes: List<Path>, onProgress: (String) -> Unit): Path = withContext(Dispatchers.IO) {
+    suspend fun render(episodes: List<Path>, destination: Path, onProgress: (String) -> Unit): Path = withContext(Dispatchers.IO) {
         require(episodes.isNotEmpty()) { "Select at least one episode" }
         val (ffmpeg, ffprobe) = tools()
-        val outputDir = dependencyDirectory().toPath().parent.resolve("recap")
+        val target = destination.toAbsolutePath().normalize()
+        val outputDir = requireNotNull(target.parent) { "Recap destination has no parent: $target" }
         Files.createDirectories(outputDir)
         val work = Files.createTempDirectory(outputDir, ".mashup-")
-        val id = UUID.randomUUID()
-        val destination = outputDir.resolve("recap-$id.mp4")
-        val staged = outputDir.resolve(".mashup-$id.mp4")
-        var completed = false
+        val staged = outputDir.resolve(".${target.fileName}.${UUID.randomUUID()}.part")
         try {
             onProgress("Preparing recap")
             val music = work.resolve("music.mp3")
-            val resource = RecapMashup::class.java.getResourceAsStream("/ambience/real-chill-beat.mp3")
+            val resource = RecapMashup::class.java.getResourceAsStream(RECAP_MUSIC_RESOURCE)
                 ?: error("Packaged recap music is missing")
             resource.use { Files.copy(it, music) }
             val parts = mutableListOf<Path>()
@@ -88,13 +89,13 @@ internal object RecapMashup {
                 var musicOffset = 0.0
                 segments.forEachIndexed { i, (start, end, normal) ->
                     val a = number(start); val b = number(end)
-                    val divisor = if (normal) "1" else SPEED.toString()
+                    val divisor = if (normal) "1" else RECAP_SPEED.toString()
                     filters.add("[0:v:0]trim=start=$a:end=$b,setpts=(PTS-STARTPTS)/$divisor[v$i]")
                     if (normal) {
                         val source = if (hasAudio) "0:a:0" else "2:a:0"
                         filters.add("[$source]atrim=start=$a:end=$b,asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=10,atrim=duration=10[a$i]")
                     } else {
-                        val segmentSeconds = (end - start) / SPEED
+                        val segmentSeconds = (end - start) / RECAP_SPEED
                         val segmentDuration = number(segmentSeconds)
                         val offset = number(musicOffset)
                         musicOffset += segmentSeconds
@@ -124,11 +125,9 @@ internal object RecapMashup {
             deleteTree(work)
             onProgress("Finalizing recap")
             currentCoroutineContext().ensureActive()
-            Files.move(staged, destination, StandardCopyOption.ATOMIC_MOVE)
-            completed = true
-            destination
+            Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            target
         } finally {
-            if (!completed) Files.deleteIfExists(destination)
             Files.deleteIfExists(staged)
             deleteTree(work)
         }

@@ -96,8 +96,11 @@ import me.enivzoy.anilife.app.data.UpdateHttpException
 import me.enivzoy.anilife.app.data.SizeMismatchException
 import me.enivzoy.anilife.app.data.ChecksumException
 import me.enivzoy.anilife.app.data.redactForLog
+import me.enivzoy.anilife.app.data.MenuAmbience
 import me.enivzoy.anilife.app.data.MpvBootstrap
 import me.enivzoy.anilife.app.data.NoticeStoreInstance
+import me.enivzoy.anilife.app.data.extractAmbienceTrack
+import me.enivzoy.anilife.app.data.menuAmbienceTracks
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
 import me.enivzoy.anilife.app.data.ReleaseNotifier
 import me.enivzoy.anilife.core.model.Update
@@ -486,10 +489,7 @@ private fun AniLifeAppContent(
     val mpvLibrary = remember { runCatching { Mpv.defaultLibraryPath() }.getOrNull() }
     var showIntro by remember { mutableStateOf(settings.playIntro) }
     val menuAmbience = remember {
-        me.enivzoy.anilife.app.data.MenuAmbience(
-            me.enivzoy.anilife.app.data.menuAmbienceTracks,
-            { name -> me.enivzoy.anilife.app.data.extractAmbienceTrack(name) },
-        )
+        MenuAmbience(tracks = menuAmbienceTracks, openTrack = { name -> extractAmbienceTrack(name) })
     }
 
     LaunchedEffect(screen is Screen.Player) {
@@ -898,7 +898,6 @@ private fun AniLifeAppContent(
                 sillyMode = isSillyMode,
                 showDisco = settings.showDiscoButton,
                 onSillyMode = {
-                    if (!isSillyMode && settings.caveMusic) menuAmbience.update(settings.expMenuAmbience, video = false, otherAudio = true)
                     if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
                         me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
                         discordPresence.clear()

@@ -220,24 +220,35 @@ data class AppSettings(
         get() = experimentalFeaturesEnabled
 }
 
-private fun readHolidaySnapshot(properties: Properties): HolidayThemeSnapshot? {
-    val end = properties.getProperty("holidayEndDate") ?: return null
+private sealed interface HolidaySnapshotRead {
+    data class Present(val snapshot: HolidayThemeSnapshot) : HolidaySnapshotRead
+    data object Absent : HolidaySnapshotRead
+    data class Invalid(val previousCss: String?, val previousLanguage: UiLanguage) : HolidaySnapshotRead
+}
+
+private fun readHolidaySnapshot(properties: Properties): HolidaySnapshotRead {
+    val end = properties.getProperty("holidayEndDate") ?: return HolidaySnapshotRead.Absent
+    val previousCss = properties.getProperty("holidayPreviousCss")?.take(20_000)
+    val previousLanguage = properties.getProperty("holidayPreviousLanguage")
+        ?.let { name -> UiLanguage.entries.firstOrNull { it.name == name } }
+        ?: UiLanguage.ENGLISH
     try {
-        val previousCss = requireNotNull(properties.getProperty("holidayPreviousCss"))
         val appliedCss = requireNotNull(properties.getProperty("holidayAppliedCss"))
-        require(previousCss.length <= 20_000 && appliedCss.length <= 20_000)
-        val previousLanguage = UiLanguage.entries.first { it.name == properties.getProperty("holidayPreviousLanguage") }
+        require(appliedCss.length <= 20_000)
+        requireNotNull(previousCss)
         val restoreCss = requireNotNull(properties.getProperty("holidayRestoreCss")?.toBooleanStrictOrNull())
         val restoreLanguage = requireNotNull(properties.getProperty("holidayRestoreLanguage")?.toBooleanStrictOrNull())
-        return HolidayThemeSnapshot(LocalDate.parse(end), previousCss, previousLanguage, appliedCss, restoreCss, restoreLanguage)
+        return HolidaySnapshotRead.Present(
+            HolidayThemeSnapshot(LocalDate.parse(end), previousCss, previousLanguage, appliedCss, restoreCss, restoreLanguage),
+        )
     } catch (failure: IllegalArgumentException) {
-        settingsLogger.warn(failure) { "Invalid holiday snapshot; leaving current theme and language unchanged." }
+        settingsLogger.warn(failure) { "Invalid holiday snapshot; restoring the pre-holiday theme and English." }
     } catch (failure: DateTimeException) {
-        settingsLogger.warn(failure) { "Invalid holiday snapshot date; leaving current theme and language unchanged." }
+        settingsLogger.warn(failure) { "Invalid holiday snapshot date; restoring the pre-holiday theme and English." }
     } catch (failure: NoSuchElementException) {
-        settingsLogger.warn(failure) { "Invalid holiday snapshot language; leaving current theme and language unchanged." }
+        settingsLogger.warn(failure) { "Invalid holiday snapshot language; restoring the pre-holiday theme and English." }
     }
-    return null
+    return HolidaySnapshotRead.Invalid(previousCss, previousLanguage)
 }
 
 class AppSettingsStore(private val file: File = settingsFile(), private val today: () -> LocalDate = LocalDate::now) {
@@ -270,6 +281,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             }
             return AppSettings()
         }
+        val holiday = readHolidaySnapshot(properties)
         return AppSettings(
             audio = properties.getProperty("audio", "sub"),
             preferredAudioLanguage = properties.getProperty("preferredAudioLanguage")
@@ -368,7 +380,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
             uiLanguage = UiLanguage.parse(properties.getProperty("uiLanguage")),
-            holidayTheme = readHolidaySnapshot(properties),
+            holidayTheme = null,
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -377,7 +389,21 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             autoDetectDirectories = parseDirectories(properties.getProperty("autoDetectDirectories")),
             autoDetectSettleSeconds = properties.getProperty("autoDetectSettleSeconds", "45")
                 .toIntOrNull()?.coerceIn(10, 600) ?: 45,
-        ).validated()
+        ).validated().let { settings ->
+            when (holiday) {
+                is HolidaySnapshotRead.Present -> settings.copy(holidayTheme = holiday.snapshot)
+                is HolidaySnapshotRead.Invalid -> settings.copy(
+                    themeCss = holiday.previousCss.orEmpty(),
+                    uiLanguage = holiday.previousLanguage,
+                    holidayTheme = null,
+                ).also { fallback ->
+                    runCatching { writeSettings(fallback) }.onFailure { failure ->
+                        settingsLogger.warn(failure) { "Could not persist the holiday fallback settings." }
+                    }
+                }
+                HolidaySnapshotRead.Absent -> settings
+            }
+        }
     }
 
     private fun writeSettings(settings: AppSettings) {

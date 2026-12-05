@@ -12,6 +12,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.cos
@@ -20,6 +21,8 @@ import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class RecapMashupTest {
@@ -28,7 +31,6 @@ class RecapMashupTest {
     private val runtime = dependencyDirectory().toPath().resolve("ffmpeg")
     private val ffmpeg get() = runtime.resolve("ffmpeg$suffix").toString()
     private val ffprobe get() = runtime.resolve("ffprobe$suffix").toString()
-    private val outputDir get() = dependencyDirectory().toPath().parent.resolve("recap")
 
     @Test
     fun preflightUsesOverrideAndRejectsMissingTools() {
@@ -50,12 +52,13 @@ class RecapMashupTest {
         val blue = sample("blue.mp4", "blue", true, 260)
         val red = sample("red.mp4", "red", false, 260)
         val updates = mutableListOf<String>()
-        val output = withTimeout(240_000) { RecapMashup.render(listOf(blue, red), updates::add) }
+        val destination = root.resolve("recap.mp4")
+        val output = withTimeout(240_000) { RecapMashup.render(listOf(blue, red), destination, updates::add) }
         try {
             assertTrue(Files.isRegularFile(output))
-            assertEquals(outputDir, output.parent)
+            assertEquals(root, output.parent)
             val duration = capture(listOf(ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", output.toString())).trim().toDouble()
-            val one = 40.0 + 40.0 / 3.5
+            val one = 40.0 + 40.0 / RECAP_SPEED
             assertTrue(kotlin.math.abs(duration - 2 * one) < 1.0, "duration=$duration")
             val streams = capture(listOf(ffprobe, "-v", "error", "-show_entries", "stream=codec_type,width,height,sample_rate,channels", "-of", "default=nw=1", output.toString()))
             assertTrue("width=1280" in streams && "height=720" in streams && "sample_rate=48000" in streams && "channels=2" in streams, streams)
@@ -91,27 +94,44 @@ class RecapMashupTest {
     @Test
     fun rejectsInvalidAndShortEpisodesWithoutPublishing() = runBlocking {
         assumeRuntime()
-        val before = outputs()
-        assertFailsWith<IllegalArgumentException> { RecapMashup.render(emptyList()) {} }
-        assertFailsWith<IllegalArgumentException> { RecapMashup.render(listOf(root.resolve("missing"))) {} }
+        val destination = root.resolve("bad-recap.mp4")
+        assertFailsWith<IllegalArgumentException> { RecapMashup.render(emptyList(), destination) {} }
+        assertFailsWith<IllegalArgumentException> { RecapMashup.render(listOf(root.resolve("missing")), destination) {} }
         val short = sample("short.mp4", "blue", false, 219)
-        assertFailsWith<IllegalArgumentException> { RecapMashup.render(listOf(short)) {} }
+        assertFailsWith<IllegalArgumentException> { RecapMashup.render(listOf(short), destination) {} }
         val bad = Files.writeString(root.resolve("bad.mp4"), "not a video")
-        assertFailsWith<IllegalStateException> { RecapMashup.render(listOf(bad)) {} }
-        assertEquals(before, outputs())
+        assertFailsWith<IllegalStateException> { RecapMashup.render(listOf(bad), destination) {} }
+        assertFalse(Files.exists(destination))
     }
 
     @Test
     fun cancellationTerminatesRenderAndCleansArtifacts() = runBlocking {
         assumeRuntime()
         val input = sample("long.mp4", "blue", true, 260)
-        val before = outputs()
+        val destination = root.resolve("cancelled-recap.mp4")
         val rendering = CompletableDeferred<Unit>()
-        val job = launch { RecapMashup.render(listOf(input)) { if (it.startsWith("Rendering")) rendering.complete(Unit) } }
+        val job = launch { RecapMashup.render(listOf(input), destination) { if (it.startsWith("Rendering")) rendering.complete(Unit) } }
         withTimeout(30_000) { rendering.await() }
         delay(300)
         withTimeout(30_000) { job.cancelAndJoin() }
-        assertEquals(before, outputs())
+        assertFalse(Files.exists(destination))
+        val workLeftovers = Files.list(root).use { entries ->
+            entries.anyMatch { it.fileName.toString().startsWith(".mashup-") }
+        }
+        assertFalse(workLeftovers)
+    }
+
+    @Test
+    fun recapDestinationIsReadableUniqueAndSanitized() {
+        val now = LocalDateTime.of(2026, 12, 5, 14, 30, 0)
+        val first = recapDestination(root, "A/B: C?", now)
+        assertEquals("A_B_ C_", first.parent.parent.fileName.toString())
+        assertTrue(first.fileName.toString().startsWith("A_B_ C_ - Recap 2026-12-05 14.30.00"))
+        Files.createDirectories(first.parent)
+        Files.writeString(first, "x")
+        val second = recapDestination(root, "A/B: C?", now)
+        assertNotEquals(first, second)
+        assertTrue(first.parent.fileName.toString() == "Recaps")
     }
 
     @Test
@@ -119,27 +139,29 @@ class RecapMashupTest {
         assumeRuntime()
         val input = sample("source.mp4", "blue", false, 220)
         val original = Files.readAllBytes(input)
-        val first = withTimeout(120_000) { RecapMashup.render(listOf(input)) {} }
+        val firstDestination = recapDestination(root, "Source")
+        val first = withTimeout(120_000) { RecapMashup.render(listOf(input), firstDestination) {} }
         try {
-            val second = withTimeout(120_000) { RecapMashup.render(listOf(input)) {} }
+            val secondDestination = recapDestination(root, "Source")
+            val second = withTimeout(120_000) { RecapMashup.render(listOf(input), secondDestination) {} }
             try {
                 assertTrue(first != second && Files.isRegularFile(first) && Files.isRegularFile(second))
                 assertTrue(original.contentEquals(Files.readAllBytes(input)))
             } finally { Files.deleteIfExists(second) }
         } finally { Files.deleteIfExists(first) }
     }
+
     @Test
     fun callbackFailureBeforePublicationLeavesNoOutput() = runBlocking {
         assumeRuntime()
         val input = sample("finalize.mp4", "blue", false, 220)
-        val before = outputs()
+        val destination = root.resolve("callback-recap.mp4")
         assertFailsWith<IllegalStateException> {
-            withTimeout(120_000) { RecapMashup.render(listOf(input)) { if (it.startsWith("Finalizing")) error("callback failed") } }
+            withTimeout(120_000) { RecapMashup.render(listOf(input), destination) { if (it.startsWith("Finalizing")) error("callback failed") } }
         }
-        assertEquals(before, outputs())
+        assertFalse(Files.exists(destination))
     }
 
-    private fun outputs(): Set<String> = if (!Files.exists(outputDir)) emptySet() else Files.list(outputDir).use { it.map { p -> p.fileName.toString() }.toList().toSet() }
     private fun assumeRuntime() { assumeTrue(Files.isRegularFile(Path.of(ffmpeg)) && Files.isRegularFile(Path.of(ffprobe)), "Managed FFmpeg required") }
     private fun sample(name: String, color: String, audio: Boolean, duration: Int): Path {
         val path = root.resolve(name)
