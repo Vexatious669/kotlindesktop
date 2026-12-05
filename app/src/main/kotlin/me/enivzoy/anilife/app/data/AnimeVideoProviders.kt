@@ -1,6 +1,7 @@
 package me.enivzoy.anilife.app.data
 
 import io.github.oshai.kotlinlogging.KotlinLogging
+import me.enivzoy.anilife.app.thumbnails.ThumbnailTrackHint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,6 +57,7 @@ data class AnimeVideoSource(
     val language: String = "",
     val isAdult: Boolean = false,
     val audioKind: String? = null,
+    val thumbnailTrack: ThumbnailTrackHint? = null,
 ) {
     val label: String get() = listOfNotNull(provider, server, quality, format.uppercase()).joinToString(" · ")
     val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(language, audio)
@@ -81,6 +83,7 @@ internal fun mergeVideoSources(sources: List<AnimeVideoSource>): List<AnimeVideo
             best.copy(
                 language = duplicates.firstOrNull { it.language.isNotBlank() }?.language ?: best.language,
                 subtitles = duplicates.flatMap(AnimeVideoSource::subtitles).distinctBy(AnimeSubtitleSource::url),
+                thumbnailTrack = duplicates.firstNotNullOfOrNull(AnimeVideoSource::thumbnailTrack) ?: best.thumbnailTrack,
             )
         }
         .sortedByDescending { resolutionOf(it.quality) }

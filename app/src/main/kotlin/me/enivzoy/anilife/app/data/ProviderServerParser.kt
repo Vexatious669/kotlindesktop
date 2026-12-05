@@ -46,6 +46,7 @@ internal object ProviderServerParser {
                 language = language.orEmpty(),
                 isAdult = adult,
                 audioKind = normalizedAudioKind,
+                thumbnailTrack = me.enivzoy.anilife.app.thumbnails.ThumbnailTrackParser.parse(stream, server),
             )
         }
     }
