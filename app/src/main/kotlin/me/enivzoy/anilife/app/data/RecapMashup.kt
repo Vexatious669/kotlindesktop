@@ -1,4 +1,4 @@
-﻿package me.enivzoy.anilife.app.data
+package me.enivzoy.anilife.app.data
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -83,16 +83,22 @@ internal object RecapMashup {
                 }
                 if (length - cursor > 0.000001) segments.add(Triple(cursor, length, false))
                 val filters = mutableListOf<String>()
+                // Music is one continuous track per episode: each accelerated segment takes the next
+                // slice instead of restarting the track at 0:00.
+                var musicOffset = 0.0
                 segments.forEachIndexed { i, (start, end, normal) ->
                     val a = number(start); val b = number(end)
-                    val divisor = if (normal) "1" else "3.5"
+                    val divisor = if (normal) "1" else SPEED.toString()
                     filters.add("[0:v:0]trim=start=$a:end=$b,setpts=(PTS-STARTPTS)/$divisor[v$i]")
                     if (normal) {
                         val source = if (hasAudio) "0:a:0" else "2:a:0"
                         filters.add("[$source]atrim=start=$a:end=$b,asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=10,atrim=duration=10[a$i]")
                     } else {
-                        val segmentDuration = number((end - start) / SPEED)
-                        filters.add("[1:a:0]atrim=duration=$segmentDuration,asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i]")
+                        val segmentSeconds = (end - start) / SPEED
+                        val segmentDuration = number(segmentSeconds)
+                        val offset = number(musicOffset)
+                        musicOffset += segmentSeconds
+                        filters.add("[1:a:0]atrim=start=$offset:duration=$segmentDuration,asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a$i]")
                     }
                 }
                 val inputs = segments.indices.joinToString("") { "[v$it][a$it]" }
@@ -141,7 +147,8 @@ internal object RecapMashup {
             while (!process.waitFor(200, TimeUnit.MILLISECONDS)) currentCoroutineContext().ensureActive()
             currentCoroutineContext().ensureActive()
             val output = Files.readString(log)
-            check(process.exitValue() == 0) { "${Path.of(command.first()).fileName} failed (${process.exitValue()}): ${output.takeLast(8000)}" }
+            // Raw tool output can contain local paths and titles, so it is not surfaced to the UI.
+            check(process.exitValue() == 0) { "${Path.of(command.first()).fileName} failed (exit ${process.exitValue()})" }
             return output
         } finally {
             if (process.isAlive) {

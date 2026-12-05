@@ -418,11 +418,15 @@ private fun AniLifeAppContent(
     }
     var mpvBootstrapDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        val path = MpvBootstrap.ensure { status -> NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = status) }
-        if (path == null) {
-            NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = "libmpv not found. Install mpv manually.")
+        try {
+            val path = MpvBootstrap.ensure { status -> NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = status) }
+            if (path == null) {
+                NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = "libmpv not found. Install mpv manually.")
+            }
+        } finally {
+            // Always release menu ambience's wait, even if the bootstrap throws or is cancelled.
+            mpvBootstrapDone = true
         }
-        mpvBootstrapDone = true
     }
 
     // Configuration only: the player reports position/pause/episode changes directly to the worker.

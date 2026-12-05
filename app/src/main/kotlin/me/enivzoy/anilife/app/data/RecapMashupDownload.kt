@@ -7,6 +7,9 @@ import me.enivzoy.anilife.core.model.AnimeDetail
 import java.nio.file.Files
 import java.util.Comparator
 
+internal const val MAX_MASHUP_EPISODES = 50
+private const val ESTIMATED_BYTES_PER_EPISODE = 600L * 1024 * 1024
+
 internal suspend fun createEpisodeMashup(
 	detail: AnimeDetail,
 	providers: AnimeVideoProviders,
@@ -17,9 +20,17 @@ internal suspend fun createEpisodeMashup(
 ): java.nio.file.Path {
 	val count = detail.episodes?.takeIf { it > 0 }
 		?: error("The episode count is unknown. A complete season cannot be downloaded.")
+	require(count <= MAX_MASHUP_EPISODES) {
+		"Mashups are limited to $MAX_MASHUP_EPISODES episodes; this series lists $count."
+	}
 	RecapMashup.preflight()
 	val workspace = withContext(Dispatchers.IO) { Files.createTempDirectory("anilife-recap-download-") }
 	try {
+		val needed = count * ESTIMATED_BYTES_PER_EPISODE
+		val available = withContext(Dispatchers.IO) { Files.getFileStore(workspace).usableSpace }
+		check(available >= needed) {
+			"Not enough free disk space: about ${needed / (1024 * 1024 * 1024)} GiB is needed for $count episodes."
+		}
 		val paths = mutableListOf<java.nio.file.Path>()
 		val titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms
 		val target = DownloadTarget(resolution = 1080, server = "Auto")

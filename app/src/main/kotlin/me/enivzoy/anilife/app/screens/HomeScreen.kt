@@ -252,6 +252,8 @@ private fun HomeContent(
     }
 
     val listState = rememberLazyListState()
+    // Hoisted out of the lazy item so the event row keeps its scroll position when it leaves the viewport.
+    val eventListState = rememberLazyListState()
     val drag = rememberHomeDragState(listState)
     var showArrangementDialog by remember { mutableStateOf(false) }
 
@@ -265,9 +267,8 @@ private fun HomeContent(
         ) {
             if (!caveMode && eventRow != null) {
                 item(key = "automatic-event") {
-                    val state = rememberLazyListState()
-                    HomeCarousel(eventRow.event.title, eventRow.cards, { it.id }, state,
-                        infinite = true, page = 1, availablePages = 1, onPage = {}, showHandle = false) { anime ->
+                    HomeCarousel(eventRow.event.title, eventRow.cards, { it.id }, eventListState,
+                        infinite = settings.expInfiniteHome, page = 1, availablePages = 1, onPage = {}, showHandle = false) { anime ->
                         AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
                     }
                     Spacer(Modifier.height(38.dp))

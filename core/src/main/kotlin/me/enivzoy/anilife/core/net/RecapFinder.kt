@@ -16,6 +16,8 @@ private val recapLogger = KotlinLogging.logger {}
 
 object RecapFinder {
     private const val TIMEOUT_SECONDS = 30L
+    // An 80-result flat search takes noticeably longer than a single-video resolve.
+    private const val SEARCH_TIMEOUT_SECONDS = 60L
     private const val MIN_DURATION_SECONDS = 1_200L
     private const val MAX_DURATION_SECONDS = 14_400L
     private val rejectedTitleParts = listOf("part 1", "part 2", "episode 1", "vol 1", "reaction", "react")
@@ -34,7 +36,7 @@ object RecapFinder {
             "--retries", "1",
             "--print", "%(id)s|||%(title)s|||%(channel)s|||%(duration)s|||%(thumbnail)s",
         )
-        parseRecapOutput(run(command, "search"))
+        parseRecapOutput(run(command, "search", SEARCH_TIMEOUT_SECONDS))
     }
 
     internal fun searchQuery(title: String): String {
@@ -104,7 +106,7 @@ object RecapFinder {
         }
     }
 
-    private fun run(command: List<String>, operation: String): List<String> {
+    private fun run(command: List<String>, operation: String, timeoutSeconds: Long = TIMEOUT_SECONDS): List<String> {
         val process = try {
             ProcessBuilder(command).redirectErrorStream(true).start()
         } catch (failure: IOException) {
@@ -116,7 +118,7 @@ object RecapFinder {
             process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach(output::add) }
         }
         return try {
-            val finished = process.waitFor(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 process.waitFor(5, TimeUnit.SECONDS)
