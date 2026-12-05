@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Slider
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
+import me.enivzoy.anilife.app.data.HolidaySchedule
 import me.enivzoy.anilife.app.data.AnimeEpisode
 import me.enivzoy.anilife.app.data.AnimeVideoSource
 import me.enivzoy.anilife.app.data.isLikelyPlayableStream
@@ -233,41 +234,47 @@ fun PlayerScreen(
         }
     }
 
-    val hasStream = url?.takeIf(String::isNotBlank) != null
-    val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream, audioUrl) {
-        url?.takeIf(String::isNotBlank)?.let { stream ->
+    val prankVideo = remember(title, episode, url, detail) {
+        url?.takeIf { detail != null && episode != null && it.isNotBlank() }?.let { HolidaySchedule.episodePrankFile() }
+    }
+    var prankActive by remember(title, episode, url, detail) { mutableStateOf(prankVideo != null) }
+    val actualUrl = url?.takeIf(String::isNotBlank)
+    val playbackUrl = if (prankActive) prankVideo?.toURI()?.toString() else actualUrl
+    val hasStream = playbackUrl != null
+    val engine = remember(detail?.id, episode, settings.expMpvBuffering, hasStream, audioUrl, prankActive) {
+        playbackUrl?.let { stream ->
             MpvPlaybackEngine(
                 url = stream,
-                headers = headers,
-                externalAudioUrl = audioUrl,
+                headers = if (prankActive) emptyMap() else headers,
+                externalAudioUrl = if (prankActive) null else audioUrl,
                 fallbackDurationSeconds = fallbackDurationSeconds,
-                serverSubtitles = selectedSource?.subtitles.orEmpty(),
-                startPositionSeconds = resumePosition,
-                subtitlesByDefault = settings.subtitlesByDefault,
+                serverSubtitles = if (prankActive) emptyList() else selectedSource?.subtitles.orEmpty(),
+                startPositionSeconds = if (prankActive) 0.0 else resumePosition,
+                subtitlesByDefault = if (prankActive) false else settings.subtitlesByDefault,
                 subtitleLanguage = settings.subtitleLanguage,
                 subtitleAppearance = settings.subtitleAppearance,
                 playbackBufferSize = settings.playbackBufferSize,
                 gpuAcceleration = settings.gpuAcceleration,
                 experimentalBuffering = settings.expMpvBuffering,
-                preferredAudioLanguage = selectedSource?.audioLanguage,
-                preferredAudioIsDub = selectedSource?.audio.equals("Dub", true),
+                preferredAudioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
+                preferredAudioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
-                onSourceFailure = selectNextSource,
+                onSourceFailure = if (prankActive) { _, _ -> } else selectNextSource,
             )
         }
     }
-    LaunchedEffect(engine, url, headers) {
+    LaunchedEffect(engine, playbackUrl, headers) {
         val player = engine ?: return@LaunchedEffect
-        val targetUrl = url?.takeIf(String::isNotBlank) ?: return@LaunchedEffect
+        val targetUrl = playbackUrl ?: return@LaunchedEffect
         if (targetUrl == player.currentUrl) return@LaunchedEffect
         player.switchSource(
             url = targetUrl,
-            headers = headers,
-            subtitles = selectedSource?.subtitles.orEmpty(),
-            audioLanguage = selectedSource?.audioLanguage,
-            audioIsDub = selectedSource?.audio.equals("Dub", true),
-            label = selectedSource?.let { source ->
+            headers = if (prankActive) emptyMap() else headers,
+            subtitles = if (prankActive) emptyList() else selectedSource?.subtitles.orEmpty(),
+            audioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
+            audioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
+            label = if (prankActive) null else selectedSource?.let { source ->
                 listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · ")
             },
         )
@@ -278,8 +285,8 @@ fun PlayerScreen(
     LaunchedEffect(engine, settings.subtitleAppearance) {
         engine?.applySubtitleAppearance(settings.subtitleAppearance)
     }
-    LaunchedEffect(engine, settings.subtitlesByDefault, settings.subtitleLanguage) {
-        engine?.applyDefaultSubtitles()
+    LaunchedEffect(engine, settings.subtitlesByDefault, settings.subtitleLanguage, prankActive) {
+        if (!prankActive) engine?.applyDefaultSubtitles()
     }
     LaunchedEffect(engine) {
         if (engine != null) {
@@ -288,6 +295,30 @@ fun PlayerScreen(
             withFrameNanos { }
             engine.start()
         }
+    }
+    LaunchedEffect(engine, prankActive) {
+        if (!prankActive) return@LaunchedEffect
+        HolidaySchedule.setPrankActive(true)
+        val started = System.nanoTime()
+        try {
+            while (true) {
+                delay(200)
+                val player = engine ?: break
+                if (player.hasEnded || player.error != null) break
+                if (player.isLoading && player.videoFrame == null &&
+                    (System.nanoTime() - started) / 1_000_000L > 20_000L) break
+            }
+        } finally {
+            prankActive = false
+            HolidaySchedule.setPrankActive(false)
+        }
+    }
+    DisposableEffect(prankActive) {
+        HolidaySchedule.setPrankActive(prankActive)
+        onDispose { if (prankActive) HolidaySchedule.setPrankActive(false) }
+    }
+    LaunchedEffect(prankActive) {
+        if (prankActive) onClosePip()
     }
     LaunchedEffect(engine, playbackInfo) {
         engine?.setPresenceInfo(playbackInfo)
@@ -369,8 +400,8 @@ fun PlayerScreen(
     val currentPos = rememberUpdatedState(positionSeconds)
     val currentDur = rememberUpdatedState(durationSeconds)
     val currentEp = rememberUpdatedState(episode)
-    LaunchedEffect(animeCard, continueStore, isPrivatePlayback) {
-        if (animeCard == null || isPrivatePlayback) return@LaunchedEffect
+    LaunchedEffect(animeCard, continueStore, isPrivatePlayback, prankActive) {
+        if (animeCard == null || isPrivatePlayback || prankActive) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(10_000L)
             if (privacyLatch.isPrivate) return@LaunchedEffect
@@ -378,9 +409,9 @@ fun PlayerScreen(
             privacyLatch.whenAllowed { continueStore.upsert(animeCard, ep, currentPos.value, currentDur.value) }
         }
     }
-    androidx.compose.runtime.DisposableEffect(animeCard, continueStore) {
+    androidx.compose.runtime.DisposableEffect(animeCard, continueStore, prankActive) {
         onDispose {
-            if (privacyLatch.isPrivate) return@onDispose
+            if (prankActive || privacyLatch.isPrivate) return@onDispose
             val a = animeCard ?: return@onDispose
             val ep = currentEp.value ?: return@onDispose
             privacyLatch.whenAllowed { continueStore.upsert(a, ep, currentPos.value, currentDur.value) }
@@ -436,7 +467,7 @@ fun PlayerScreen(
     val autoSkipEnabled = activeSkip?.let { window ->
         if (window.kind == "outro") settings.autoSkipOutro else settings.autoSkipIntro
     } ?: false
-    val skipOverlayVisible = activeSkip != null && activeSkipKey !in handledSkipKeys &&
+    val skipOverlayVisible = !prankActive && activeSkip != null && activeSkipKey !in handledSkipKeys &&
         (settings.showSkipButton || autoSkipEnabled) &&
         (controlsVisible || (skipPopupSince != null && positionSeconds - skipPopupSince!! <= 10.0) || autoSkipCountdown != null)
     var playbackSpeed by remember(title, episode) { mutableFloatStateOf(1f) }
@@ -444,15 +475,16 @@ fun PlayerScreen(
         episodes.distinct().sorted().map { AnimeEpisode(it, episodeTitles[it], episodeThumbnails[it]) }
     }
 
-    LaunchedEffect(engine, engine?.hasEnded, settings.autoplayNextEpisode) {
+    LaunchedEffect(engine, engine?.hasEnded, settings.autoplayNextEpisode, prankActive) {
+        if (prankActive) return@LaunchedEffect
         if (engine?.hasEnded == true && settings.autoplayNextEpisode) next?.let(onEpisodeChange)
     }
 
     val smartDownloader by rememberUpdatedState(onSmartDownload)
     val smartDeleter by rememberUpdatedState(onSmartDelete)
     var smartTriggered by remember(title, episode, url) { mutableStateOf(false) }
-    LaunchedEffect(engine, settings.expSmartDownloads, episode, next) {
-        if (!settings.expSmartDownloads) return@LaunchedEffect
+    LaunchedEffect(engine, settings.expSmartDownloads, episode, next, prankActive) {
+        if (prankActive || !settings.expSmartDownloads) return@LaunchedEffect
         val nextEpisode = next ?: return@LaunchedEffect
         while (!smartTriggered) {
             delay(1_000L)
@@ -485,8 +517,8 @@ fun PlayerScreen(
     // The next episode is offered in the file's last half-minute, with a countdown that plays it
     // unless the viewer stays. Counted in played time, so a pause holds the count.
     var upNextDismissed by remember(title, episode, url) { mutableStateOf(false) }
-    val upNextDue = remember(positionSeconds, durationSeconds, skipTimes, next, settings.autoplayNextEpisode, upNextDismissed) {
-        next != null && settings.autoplayNextEpisode && !upNextDismissed &&
+    val upNextDue = remember(positionSeconds, durationSeconds, skipTimes, next, settings.autoplayNextEpisode, upNextDismissed, prankActive) {
+        !prankActive && next != null && settings.autoplayNextEpisode && !upNextDismissed &&
             nextEpisodeDue(positionSeconds, durationSeconds, skipTimes?.outro)
     }
     var upNextCountdown by remember(title, episode, url) { mutableStateOf<Int?>(null) }
@@ -511,7 +543,8 @@ fun PlayerScreen(
         nextEpisode.value?.let(onEpisodeChange)
     }
 
-    LaunchedEffect(engine, engine?.hasEnded, animeCard?.malId, episode, isPrivatePlayback) {
+    LaunchedEffect(engine, engine?.hasEnded, animeCard?.malId, episode, isPrivatePlayback, prankActive) {
+        if (prankActive) return@LaunchedEffect
         if (!isPrivatePlayback && engine?.hasEnded == true) {
             val malId = animeCard?.malId ?: return@LaunchedEffect
             val watched = episode?.toInt() ?: return@LaunchedEffect
@@ -521,8 +554,8 @@ fun PlayerScreen(
     // AniList progress is submitted once the configured share of the episode has been watched
     // (settings.aniListSubmitPercent, default 80%); a finished episode always submits as well.
     var aniListSubmitted by remember(animeCard?.id, episode) { mutableStateOf(false) }
-    LaunchedEffect(engine, settings.aniListSubmitPercent, animeCard?.id, episode, isPrivatePlayback) {
-        if (isPrivatePlayback) return@LaunchedEffect
+    LaunchedEffect(engine, settings.aniListSubmitPercent, animeCard?.id, episode, isPrivatePlayback, prankActive) {
+        if (prankActive || isPrivatePlayback) return@LaunchedEffect
         val player = engine ?: return@LaunchedEffect
         val anime = animeCard ?: return@LaunchedEffect
         val watched = episode ?: return@LaunchedEffect
@@ -542,7 +575,8 @@ fun PlayerScreen(
             }
         }
     }
-    LaunchedEffect(engine, engine?.hasEnded, animeCard?.id, episode, isPrivatePlayback) {
+    LaunchedEffect(engine, engine?.hasEnded, animeCard?.id, episode, isPrivatePlayback, prankActive) {
+        if (prankActive) return@LaunchedEffect
         if (!isPrivatePlayback && engine?.hasEnded == true && !aniListSubmitted) {
             val anime = animeCard ?: return@LaunchedEffect
             val watched = episode ?: return@LaunchedEffect
@@ -684,7 +718,7 @@ fun PlayerScreen(
         }
     }
 
-    if (isPipMode) {
+    if (isPipMode && !prankActive) {
         PipPlayerWindow(
             videoSurface = videoSurface,
             isPlaying = isPlaying,
@@ -699,9 +733,11 @@ fun PlayerScreen(
 
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .pointerHoverIcon(if (controlsVisible) PointerIcon.Default else HiddenPlayerCursor)
+            .pointerHoverIcon(if (controlsVisible && !prankActive) PointerIcon.Default else HiddenPlayerCursor)
             .onPreviewKeyEvent { event ->
-                if (handlePlayerShortcut(event, shortcutState.value, bindingsState.value, !playerSurfaceFocused)) {
+                if (prankActive) {
+                    true
+                } else if (handlePlayerShortcut(event, shortcutState.value, bindingsState.value, !playerSurfaceFocused)) {
                     controlsVisible = true
                     pointerActivity += 1
                     true
@@ -715,10 +751,13 @@ fun PlayerScreen(
             // The mouse moving anywhere over the picture brings the chrome back. Desktop reports
             // movement as a Move event, which the pointer block below would otherwise miss.
             .onPointerEvent(PointerEventType.Move) {
-                controlsVisible = true
-                pointerActivity += 1
+                if (!prankActive) {
+                    controlsVisible = true
+                    pointerActivity += 1
+                }
             }
-            .pointerInput(title, episode) {
+            .pointerInput(title, episode, prankActive) {
+            if (prankActive) return@pointerInput
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -747,7 +786,7 @@ fun PlayerScreen(
             ?: providerStatus
             ?: localPlaybackNotice
             ?: engine?.takeIf { it.isLoading && it.videoFrame == null }?.let { "Buffering…" }
-        if (notice != null) {
+        if (notice != null && !prankActive) {
             Text(
                 notice,
                 Modifier.align(Alignment.BottomCenter)
@@ -762,7 +801,7 @@ fun PlayerScreen(
             )
         }
 
-        if (settings.pauseDetails && !isPlaying && pausedLongEnough) {
+        if (!prankActive && settings.pauseDetails && !isPlaying && pausedLongEnough) {
             PlayerPauseDetails(
                 title = showTitle,
                 episodeTitle = episodeTitle,
@@ -789,7 +828,7 @@ fun PlayerScreen(
             }
         }
 
-        if (upNextDue) {
+        if (upNextDue && !prankActive) {
             val nextNumber = next
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 148.dp)) {
                 PlayerUpNextCard(
@@ -802,7 +841,7 @@ fun PlayerScreen(
         }
 
         AnimatedVisibility(
-            visible = controlsVisible && !isCapturingScreenshot,
+            visible = controlsVisible && !isCapturingScreenshot && !prankActive,
             modifier = Modifier.fillMaxSize(),
             enter = fadeIn(appTween(180)),
             exit = fadeOut(appTween(260)),

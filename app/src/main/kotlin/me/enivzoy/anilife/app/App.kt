@@ -96,6 +96,7 @@ import me.enivzoy.anilife.app.data.UpdateHttpException
 import me.enivzoy.anilife.app.data.SizeMismatchException
 import me.enivzoy.anilife.app.data.ChecksumException
 import me.enivzoy.anilife.app.data.redactForLog
+import me.enivzoy.anilife.app.data.HolidaySchedule
 import me.enivzoy.anilife.app.data.MenuAmbience
 import me.enivzoy.anilife.app.data.MpvBootstrap
 import me.enivzoy.anilife.app.data.NoticeStoreInstance
@@ -129,6 +130,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val logger = KotlinLogging.logger {}
 private val updaterLogger = KotlinLogging.logger("AniLife.updater")
@@ -488,8 +490,19 @@ private fun AniLifeAppContent(
     var pickError by remember { mutableStateOf<String?>(null) }
     val mpvLibrary = remember { runCatching { Mpv.defaultLibraryPath() }.getOrNull() }
     var showIntro by remember { mutableStateOf(settings.playIntro) }
+    var introVideo by remember { mutableStateOf<java.io.File?>(null) }
     val menuAmbience = remember {
         MenuAmbience(tracks = menuAmbienceTracks, openTrack = { name -> extractAmbienceTrack(name) })
+    }
+    LaunchedEffect(Unit) {
+        if (HolidaySchedule.season()) HolidaySchedule.ensureVideo()
+    }
+    LaunchedEffect(Unit) {
+        val christmas = withTimeoutOrNull(1_200) { HolidaySchedule.season() } ?: false
+        if (christmas) HolidaySchedule.introPrankFile()?.let {
+            introVideo = it
+            showIntro = true
+        }
     }
 
     LaunchedEffect(screen is Screen.Player) {
@@ -876,7 +889,9 @@ private fun AniLifeAppContent(
             .discoMode(effectsActive && isSillyMode && settings.caveDiscoMode)
             .appearanceOverlay(appearanceEffect)
             .onPreviewKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
+                if (HolidaySchedule.prankActive) {
+                    true
+                } else if (event.type == KeyEventType.KeyDown &&
                     (event.isCtrlPressed || event.isMetaPressed) &&
                     event.key == Key.K
                 ) {
@@ -914,7 +929,9 @@ private fun AniLifeAppContent(
                 .weight(1f)
                 .fillMaxHeight()
                 .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
+                    if (HolidaySchedule.prankActive) {
+                        true
+                    } else if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
                         (screen is Screen.Detail || screen is Screen.Watch || screen is Screen.Player)
                     ) {
                         goBack()
@@ -1288,7 +1305,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
             }
         }
     }
-        if (showIntro) IntroOverlay(homeReady = homeLoaded, onFinished = { showIntro = false })
+        if (showIntro) IntroOverlay(homeReady = homeLoaded, videoFile = introVideo, onFinished = { showIntro = false })
     }
 
     if (picking) {
