@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.thumbnails.ThumbnailEntry
 import me.enivzoy.anilife.app.thumbnails.ThumbnailTimeline
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -154,7 +155,7 @@ internal fun PlayerSeekBar(
             val previewWidth = if (maxWidth < 360.dp) 120.dp else 160.dp
             val previewHeight = previewWidth * 9f / 16f
             val imageVisible = shownImage != null && shownEntry != null
-            val popupHeight = if (imageVisible) previewHeight + 30.dp else 26.dp
+            val popupHeight = previewHeight + 30.dp
             val popupX = (maxWidth * previewFraction.toFloat() - previewWidth / 2f)
                 .coerceIn(0.dp, (maxWidth - previewWidth).coerceAtLeast(0.dp))
             Column(
@@ -171,12 +172,30 @@ internal fun PlayerSeekBar(
                     ) {
                         val entry = shownEntry ?: return@Canvas
                         val image = shownImage ?: return@Canvas
+                        val scale = min(size.width / entry.width.toFloat(), size.height / entry.height.toFloat())
+                        val destinationWidth = (entry.width * scale).roundToInt().coerceAtLeast(1)
+                        val destinationHeight = (entry.height * scale).roundToInt().coerceAtLeast(1)
                         drawImage(
                             image = image,
                             srcOffset = IntOffset(entry.x, entry.y),
                             srcSize = IntSize(entry.width, entry.height),
-                            dstOffset = IntOffset.Zero,
-                            dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                            dstOffset = IntOffset(
+                                ((size.width - destinationWidth) / 2f).roundToInt(),
+                                ((size.height - destinationHeight) / 2f).roundToInt(),
+                            ),
+                            dstSize = IntSize(destinationWidth, destinationHeight),
+                        )
+                    }
+                } else {
+                    Box(
+                        Modifier.width(previewWidth).height(previewHeight).clip(RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = 0.06f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            if (previewEntry == null) "Preview…" else "Loading…",
+                            color = Color.White.copy(alpha = 0.55f),
+                            fontSize = 10.sp,
                         )
                     }
                 }

@@ -378,7 +378,7 @@ internal class ThumbnailRepository(
         } else {
             FAST_FRAME_LENGTH_MS
         }
-        if (length < 2_000L) return
+        if (length < 1_500L) return
         val offset = reserveSheetIds(media.fingerprint, 1)
         val input = resolveInput(media)
         frameGeneration.withPermit {
@@ -391,8 +391,8 @@ internal class ThumbnailRepository(
                         media = input.copy(durationMs = length),
                         startMs = start,
                         lengthMs = length,
-                        intervalMs = 2_000L,
-                        keyframesOnly = true,
+                        intervalMs = 1_500L,
+                        keyframesOnly = false,
                         maxSheets = 1,
                         sheetIdOffset = offset,
                         sourceLabel = "hover-frame",
@@ -496,9 +496,9 @@ internal class ThumbnailRepository(
         private const val WINDOW_NEAR_MS = 10_000L
         private const val WINDOW_DEBOUNCE_MS = 350L
         private const val MAX_REMOTE_WINDOWS = 5
-        private const val FAST_FRAME_NEAR_MS = 4_000L
-        private const val FAST_FRAME_LEAD_MS = 3_000L
-        private const val FAST_FRAME_LENGTH_MS = 6_000L
+        private const val FAST_FRAME_NEAR_MS = 3_000L
+        private const val FAST_FRAME_LEAD_MS = 1_000L
+        private const val FAST_FRAME_LENGTH_MS = 3_000L
         private const val FAST_FRAME_DEBOUNCE_MS = 300L
         private const val FAST_FRAME_TIMEOUT_MS = 45_000L
         private const val LOCAL_GENERATION_TIMEOUT_MS = 10L * 60_000L

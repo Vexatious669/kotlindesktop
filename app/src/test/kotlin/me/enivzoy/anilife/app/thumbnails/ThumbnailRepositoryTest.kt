@@ -162,12 +162,12 @@ class ThumbnailRepositoryTest {
             repository.requestFrame(media, 500_000)
             await { producer.requests.size >= 2 }
             val frame = producer.requests.last()
-            assertEquals(497_000L, frame.startMs)
-            assertEquals(6_000L, frame.lengthMs)
+            assertEquals(499_000L, frame.startMs)
+            assertEquals(3_000L, frame.lengthMs)
             assertEquals("hover-frame", frame.sourceLabel)
             await {
                 repository.timelinesState.value[fingerprint]?.index?.entries
-                    ?.any { it.timestampMs == 497_000L } == true
+                    ?.any { it.timestampMs == 499_000L } == true
             }
         } finally {
             repository.close()
