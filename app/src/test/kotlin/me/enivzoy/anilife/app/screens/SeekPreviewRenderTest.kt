@@ -81,5 +81,21 @@ class SeekPreviewRenderTest {
             }
             assertTrue(magenta > 500, "expected the magenta sprite cell in the popup, found $magenta samples")
         }
+        scene.sendPointerEvent(PointerEventType.Exit, Offset(200f, 180f))
+        val hidden = scene.render(48_000_000).encodeToData() ?: error("no rendered frame")
+        hidden.use {
+            val rendered = assertNotNull(ImageIO.read(ByteArrayInputStream(it.bytes)))
+            var magenta = 0
+            for (y in 0 until rendered.height step 2) {
+                for (x in 0 until rendered.width step 2) {
+                    val rgb = rendered.getRGB(x, y)
+                    val red = (rgb shr 16) and 0xFF
+                    val green = (rgb shr 8) and 0xFF
+                    val blue = rgb and 0xFF
+                    if (red > 180 && green < 90 && blue > 180) magenta++
+                }
+            }
+            assertTrue(magenta == 0, "preview should hide after the pointer leaves, found $magenta samples")
+        }
     }
 }

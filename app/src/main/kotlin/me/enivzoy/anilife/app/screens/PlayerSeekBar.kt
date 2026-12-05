@@ -64,8 +64,9 @@ internal fun PlayerSeekBar(
     var dragging by remember { mutableStateOf<Double?>(null) }
     var hoverSeconds by remember { mutableStateOf<Double?>(null) }
     var barWidthPx by remember { mutableStateOf(0f) }
-    var lastImage by remember { mutableStateOf<ImageBitmap?>(null) }
-    var lastEntry by remember { mutableStateOf<ThumbnailEntry?>(null) }
+    val previewFingerprint = thumbnailTimeline?.index?.fingerprint
+    var lastImage by remember(previewFingerprint) { mutableStateOf<ImageBitmap?>(null) }
+    var lastEntry by remember(previewFingerprint) { mutableStateOf<ThumbnailEntry?>(null) }
     val density = LocalDensity.current
     val duration = durationSeconds.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
     val fraction = (dragging ?: positionSeconds.takeIf(Double::isFinite).orZero())
@@ -74,16 +75,10 @@ internal fun PlayerSeekBar(
     val previewFraction = previewSeconds?.let {
         if (duration > 0.0) (it / duration).coerceIn(0.0, 1.0) else 0.0
     }
-    val previewFingerprint = thumbnailTimeline?.index?.fingerprint
     val previewEntry = remember(previewFingerprint, thumbnailTimeline?.index?.generatedAt, thumbnailRevision, previewSeconds) {
         previewSeconds?.let { seconds ->
             thumbnailTimeline?.index?.nearest((seconds * 1000.0).toLong(), NEAREST_PREVIEW_MS)
         }
-    }
-    LaunchedEffect(previewFingerprint) {
-        hoverSeconds = null
-        lastImage = null
-        lastEntry = null
     }
     val previewImage = remember(previewEntry, thumbnailRevision) {
         previewEntry?.let(thumbnailImage)
