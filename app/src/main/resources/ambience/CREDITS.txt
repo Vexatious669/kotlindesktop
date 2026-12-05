@@ -1,0 +1,14 @@
+Menu Ambience music
+
+These recordings are distributed under CC0 1.0 Universal. CC0 permits copying,
+modifying, and distributing the recordings, including commercially; attribution
+is not required. The compressed MP3 previews supplied by Freesound are bundled.
+
+- mellow-chill.mp3: "mellow_chill_song23.wav" by bainmack
+  https://freesound.org/people/bainmack/sounds/632681/
+- real-chill-beat.mp3: "Real Chill Beat" by Seth_Makes_Sounds
+  https://freesound.org/people/Seth_Makes_Sounds/sounds/685302/
+- soma-terra.mp3: "Soma Terra Ambient, Relax and Meditation #009 Start Calm" by bassimat
+  https://freesound.org/people/bassimat/sounds/839015/
+
+License: https://creativecommons.org/publicdomain/zero/1.0/

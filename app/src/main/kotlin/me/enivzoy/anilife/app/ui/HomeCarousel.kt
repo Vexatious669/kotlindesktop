@@ -66,6 +66,7 @@ internal fun <T> HomeCarousel(
 	availablePages: Int,
 	onPage: (Int) -> Unit,
 	onItemVisible: (Int) -> Unit = {},
+	showHandle: Boolean = true,
 	handleModifier: Modifier = Modifier,
 	rowModifier: Modifier = Modifier,
 	dragSource: Boolean = false,
@@ -96,10 +97,12 @@ internal fun <T> HomeCarousel(
 		}
 	} else Modifier), verticalArrangement = Arrangement.spacedBy(12.dp)) {
 		Row(Modifier.fillMaxWidth().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically) {
-			Box(handleModifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand), contentAlignment = Alignment.Center) {
-				Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+			if (showHandle) {
+				Box(handleModifier.size(28.dp).pointerHoverIcon(PointerIcon.Hand), contentAlignment = Alignment.Center) {
+					Icon(Icons.Rounded.DragHandle, "Drag to reorder $title", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+				}
+				Spacer(Modifier.size(6.dp))
 			}
-			Spacer(Modifier.size(6.dp))
 			Text(title, color = AniLifeColors.Foreground, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
 			HomeArrow(Icons.Rounded.ChevronLeft, "Scroll left", state, -1) { jump(-1) }
 			HomeArrow(Icons.Rounded.ChevronRight, "Scroll right", state, 1) { jump(1) }

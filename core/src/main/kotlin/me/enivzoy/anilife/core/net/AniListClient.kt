@@ -505,6 +505,46 @@ class AniListClient(
             ?.firstOrNull { it.allowed(showAdult) }
     }
 
+    /** Fetch a bounded, non-adult country selection without the response cache. */
+    suspend fun eventCountryCards(country: String, limit: Int): List<AnimeCard> {
+        require(country.matches(Regex("[A-Z]{2}")) && limit in 1..MAX_LOOKUP_BATCH)
+        val query = """
+            query (${'$'}country: CountryCode, ${'$'}limit: Int) {
+              Page(page: 1, perPage: ${'$'}limit) {
+                media(type: ANIME, countryOfOrigin: ${'$'}country, isAdult: false, sort: POPULARITY_DESC) { $CARD_FIELDS }
+              }
+            }
+        """.trimIndent()
+        val data = execute(query, buildJsonObject { put("country", country); put("limit", limit) })
+        return eventCards(data).take(limit)
+    }
+
+    /** Event lookups deliberately bypass cached and adult results. */
+    suspend fun eventCardsByIds(ids: List<Long>): List<AnimeCard> {
+        require(ids.size <= MAX_LOOKUP_BATCH && ids.all { it in 1..Int.MAX_VALUE.toLong() })
+        if (ids.isEmpty()) return emptyList()
+        val query = """
+            query (${'$'}ids: [Int]) {
+              Page(page: 1, perPage: $MAX_LOOKUP_BATCH) {
+                media(id_in: ${'$'}ids, type: ANIME, isAdult: false) { $CARD_FIELDS }
+              }
+            }
+        """.trimIndent()
+        return eventCards(execute(query, buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) }))
+    }
+
+    private fun eventCards(data: JsonObject): List<AnimeCard> {
+        val media = (data["Page"] as? JsonObject)?.get("media").asArray()
+            ?: throw AniListException("Missing event results")
+        return media.mapNotNull { item ->
+            val card = item as? JsonObject ?: return@mapNotNull null
+            val adult = (card["isAdult"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
+            val genres = card["genres"] as? JsonArray
+            if (adult != false || genres == null || genres.any { it !is JsonPrimitive || !it.isString }) return@mapNotNull null
+            parseCard(card, titleLanguage)
+        }
+    }
+
     /** Up to [MAX_LOOKUP_BATCH] titles by AniList id, in no particular order. Unknown ids are simply absent. */
     suspend fun cardsByIds(ids: List<Long>): List<AnimeCard> = lookupCards("id_in", ids)
 

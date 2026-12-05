@@ -12,6 +12,9 @@ import java.nio.file.StandardCopyOption
 import java.util.Locale
 import java.util.Properties
 import java.util.UUID
+import java.time.LocalDate
+import java.time.DateTimeException
+import me.enivzoy.anilife.app.ui.UiLanguage
 
 private val settingsLogger = KotlinLogging.logger("AniLife.settings")
 
@@ -120,6 +123,8 @@ data class AppSettings(
     val discordPresenceEnabled: Boolean = true,
     val highRefreshRateUi: Boolean = false,
     val themeMode: String = "DEFAULT",
+    val visualEffectsEnabled: Boolean = true,
+    val appearanceEffect: AppearanceEffect = AppearanceEffect.AUTO,
     val smoothScrolling: Boolean = true,
     val scrollbarVisibility: String = "AUTOMATIC",
     val scrollAnimationDuration: String = "NORMAL",
@@ -150,6 +155,9 @@ data class AppSettings(
     val expMpvBuffering: Boolean = true,
     val diagnosticsEnabled: Boolean = false,
     val expServerSelectionAvailability: Boolean = false,
+    val expMenuAmbience: Boolean = false,
+    val uiLanguage: UiLanguage = UiLanguage.ENGLISH,
+    val holidayTheme: HolidayThemeSnapshot? = null,
     val expSmartDownloads: Boolean = false,
     val expSmartDownloadsFast4K: Boolean = false,
     val expSmartDownloadsStartAfter: Int = 2,
@@ -183,6 +191,8 @@ data class AppSettings(
             expPagination ||
             expInfiniteHome ||
             expServerSelectionAvailability ||
+            expMenuAmbience ||
+            uiLanguage != UiLanguage.ENGLISH ||
             expSmartDownloads ||
             (expSmartDownloads && expSmartDownloadsFast4K)
 
@@ -192,6 +202,8 @@ data class AppSettings(
             if (expPagination) add("infinite-pagination")
             if (expInfiniteHome) add("infinite-home")
             if (expServerSelectionAvailability) add("server-selection")
+            if (expMenuAmbience) add("menu-ambience")
+            if (uiLanguage != UiLanguage.ENGLISH) add("interface-language")
             if (expSmartDownloads) add("smart-downloads")
             if (expSmartDownloads && expSmartDownloadsFast4K) add("smart-downloads-fast-4k")
         }
@@ -208,14 +220,40 @@ data class AppSettings(
         get() = experimentalFeaturesEnabled
 }
 
-class AppSettingsStore(private val file: File = settingsFile()) {
+private fun readHolidaySnapshot(properties: Properties): HolidayThemeSnapshot? {
+    val end = properties.getProperty("holidayEndDate") ?: return null
+    try {
+        val previousCss = requireNotNull(properties.getProperty("holidayPreviousCss"))
+        val appliedCss = requireNotNull(properties.getProperty("holidayAppliedCss"))
+        require(previousCss.length <= 20_000 && appliedCss.length <= 20_000)
+        val previousLanguage = UiLanguage.entries.first { it.name == properties.getProperty("holidayPreviousLanguage") }
+        val restoreCss = requireNotNull(properties.getProperty("holidayRestoreCss")?.toBooleanStrictOrNull())
+        val restoreLanguage = requireNotNull(properties.getProperty("holidayRestoreLanguage")?.toBooleanStrictOrNull())
+        return HolidayThemeSnapshot(LocalDate.parse(end), previousCss, previousLanguage, appliedCss, restoreCss, restoreLanguage)
+    } catch (failure: IllegalArgumentException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot; leaving current theme and language unchanged." }
+    } catch (failure: DateTimeException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot date; leaving current theme and language unchanged." }
+    } catch (failure: NoSuchElementException) {
+        settingsLogger.warn(failure) { "Invalid holiday snapshot language; leaving current theme and language unchanged." }
+    }
+    return null
+}
+
+class AppSettingsStore(private val file: File = settingsFile(), private val today: () -> LocalDate = LocalDate::now) {
     private val lock = Any()
     private val mutableSettings = MutableStateFlow(readSettings())
     val settings = mutableSettings.asStateFlow()
 
+    init {
+        expireHoliday()
+    }
+
+    fun expireHoliday() = update { it.restoreExpiredHoliday(today()) }
+
     fun update(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
         val current = mutableSettings.value
-        val updated = transform(current).validated()
+        val updated = preserveHolidayOverrides(current, transform(current).validated())
         if (updated == current) return@synchronized
         writeSettings(updated)
         mutableSettings.value = updated
@@ -288,6 +326,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             discordPresenceEnabled = properties.getProperty("discordPresenceEnabled", "true").toBooleanStrictOrNull() ?: true,
             highRefreshRateUi = properties.getProperty("highRefreshRateUi", "false").toBooleanStrictOrNull() ?: false,
             themeMode = properties.getProperty("themeMode", "DEFAULT"),
+            visualEffectsEnabled = properties.getProperty("visualEffectsEnabled", "true").toBooleanStrictOrNull() ?: true,
+            appearanceEffect = AppearanceEffect.parse(properties.getProperty("appearanceEffect")),
             smoothScrolling = properties.getProperty("smoothScrolling", "true").toBooleanStrictOrNull() ?: true,
             scrollbarVisibility = properties.getProperty("scrollbarVisibility", "AUTOMATIC"),
             scrollAnimationDuration = properties.getProperty("scrollAnimationDuration", "NORMAL"),
@@ -326,6 +366,9 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             showDiscoButton = properties.getProperty("showDiscoButton", "true").toBooleanStrictOrNull() ?: true,
             strictFilter = properties.getProperty("strictFilter", "false").toBooleanStrictOrNull() ?: false,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
+            expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
+            uiLanguage = UiLanguage.parse(properties.getProperty("uiLanguage")),
+            holidayTheme = readHolidaySnapshot(properties),
             expSmartDownloads = properties.getProperty("expSmartDownloads", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsFast4K = properties.getProperty("expSmartDownloadsFast4K", "false").toBooleanStrictOrNull() ?: false,
             expSmartDownloadsStartAfter = properties.getProperty("expSmartDownloadsStartAfter", "2")
@@ -397,6 +440,8 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("discordPresenceEnabled", settings.discordPresenceEnabled.toString())
             setProperty("highRefreshRateUi", settings.highRefreshRateUi.toString())
             setProperty("themeMode", settings.themeMode)
+            setProperty("visualEffectsEnabled", settings.visualEffectsEnabled.toString())
+            setProperty("appearanceEffect", settings.appearanceEffect.name)
             setProperty("smoothScrolling", settings.smoothScrolling.toString())
             setProperty("scrollbarVisibility", settings.scrollbarVisibility)
             setProperty("scrollAnimationDuration", settings.scrollAnimationDuration)
@@ -432,6 +477,16 @@ class AppSettingsStore(private val file: File = settingsFile()) {
             setProperty("showDiscoButton", settings.showDiscoButton.toString())
             setProperty("strictFilter", settings.strictFilter.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
+            setProperty("expMenuAmbience", settings.expMenuAmbience.toString())
+            setProperty("uiLanguage", settings.uiLanguage.name)
+            settings.holidayTheme?.let { snapshot ->
+                setProperty("holidayEndDate", snapshot.endDate.toString())
+                setProperty("holidayPreviousCss", snapshot.previousCss)
+                setProperty("holidayPreviousLanguage", snapshot.previousLanguage.name)
+                setProperty("holidayAppliedCss", snapshot.appliedCss)
+                setProperty("holidayRestoreCss", snapshot.restoreCss.toString())
+                setProperty("holidayRestoreLanguage", snapshot.restoreLanguage.toString())
+            }
             setProperty("expSmartDownloads", settings.expSmartDownloads.toString())
             setProperty("expSmartDownloadsFast4K", settings.expSmartDownloadsFast4K.toString())
             setProperty("expSmartDownloadsStartAfter", settings.expSmartDownloadsStartAfter.toString())

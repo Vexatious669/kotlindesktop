@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -93,6 +94,7 @@ import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.RemoteImage
 import me.enivzoy.anilife.app.ui.RecapSelectorDialog
+import me.enivzoy.anilife.app.ui.nextRecapPage
 import me.enivzoy.anilife.app.ui.Resolution
 import me.enivzoy.anilife.app.ui.Shimmer
 import me.enivzoy.anilife.app.ui.cardMeta
@@ -107,6 +109,7 @@ import me.enivzoy.anilife.core.model.statusLabel
 import me.enivzoy.anilife.core.net.RecapFinder
 import me.enivzoy.anilife.core.net.RecapStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -149,12 +152,51 @@ internal fun DetailScreen(
     var recapVideos by remember(id) { mutableStateOf(emptyList<RecapVideo>()) }
     var showRecapSelector by remember(id) { mutableStateOf(false) }
     var recapError by remember(id) { mutableStateOf<String?>(null) }
+    var recapSearchFailed by remember(id) { mutableStateOf(false) }
+    var recapPage by remember(id) { mutableIntStateOf(0) }
+    var recapExhausted by remember(id) { mutableStateOf(false) }
+    var recapJob by remember(id) { mutableStateOf<Job?>(null) }
+    var recapGeneration by remember(id) { mutableIntStateOf(0) }
+    var mashupJob by remember(id) { mutableStateOf<Job?>(null) }
+    var mashupGeneration by remember(id) { mutableIntStateOf(0) }
+    var mashupBusy by remember(id) { mutableStateOf(false) }
+    var mashupStatus by remember(id) { mutableStateOf<String?>(null) }
+    var mashupOutput by remember(id) { mutableStateOf<java.nio.file.Path?>(null) }
+    var confirmMashup by remember(id) { mutableStateOf(false) }
+    var confirmStopMashup by remember(id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(recapError) {
-        recapError?.let {
-            snackbarHostState.showSnackbar(it)
-            recapError = null
+    fun searchRecaps(title: String) {
+        recapGeneration++
+        val generation = recapGeneration
+        recapJob?.cancel()
+        recapPage = 0
+        recapExhausted = false
+        recapVideos = emptyList()
+        recapError = null
+        recapSearchFailed = false
+        isLoadingRecap = true
+        recapJob = scope.launch {
+            try {
+                val executable = me.enivzoy.anilife.app.data.SillyMode.recapYtDlp()
+                recapVideos = RecapFinder.find(title, executable)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                recapSearchFailed = true
+                recapError = "Could not search for recaps: ${failure.message ?: "unknown error"}"
+            } finally {
+                if (generation == recapGeneration) isLoadingRecap = false
+            }
+        }
+    }
+
+    DisposableEffect(id) {
+        onDispose {
+            recapGeneration++
+            recapJob?.cancel()
+            mashupGeneration++
+            mashupJob?.cancel()
         }
     }
 
@@ -186,20 +228,8 @@ internal fun DetailScreen(
                     },
                     onRecapClick = {
                         if (!isLoadingRecap) {
-                            scope.launch {
-                                isLoadingRecap = true
-                                recapError = null
-                                try {
-                                    recapVideos = RecapFinder.find(current.value.title)
-                                    showRecapSelector = true
-                                } catch (cancelled: CancellationException) {
-                                    throw cancelled
-                                } catch (_: Exception) {
-                                    recapError = "Failed to search for recaps. Check your connection."
-                                } finally {
-                                    isLoadingRecap = false
-                                }
-                            }
+                            showRecapSelector = true
+                            searchRecaps(current.value.title)
                         }
                     },
                     recapLoading = isLoadingRecap,
@@ -310,24 +340,125 @@ internal fun DetailScreen(
     }
     if (showRecapSelector) {
         RecapSelectorDialog(
+            synopsis = loadedDetail?.description,
             videos = recapVideos,
-            onDismiss = { showRecapSelector = false },
-            onVideoSelected = { video ->
-                showRecapSelector = false
-                scope.launch {
-                    val stream = try {
-                        RecapFinder.resolveStream(video.id)
+            page = recapPage,
+            exhausted = recapExhausted,
+            loading = isLoadingRecap,
+            error = recapError,
+            searchFailed = recapSearchFailed,
+            mashupStatus = mashupStatus,
+            mashupBusy = mashupBusy,
+            mashupOutput = mashupOutput?.toString(),
+            mashupAvailable = !caveMode,
+            onCreateMashup = { confirmMashup = true },
+            onCancelMashup = { mashupStatus = "Cancelling..."; mashupJob?.cancel() },
+            onPlayMashup = {
+                mashupOutput?.let { output ->
+                    showRecapSelector = false
+                    recapGeneration++
+                    recapJob?.cancel()
+                    isLoadingRecap = false
+                    onPlayRecap("${loadedDetail?.title ?: "Series"} · Mashup", RecapStream(output.toUri().toString()))
+                }
+            },
+            onRetry = { if (recapSearchFailed) loadedDetail?.let { searchRecaps(it.title) } else recapError = null },
+            onSkip = { nextRecapPage(recapPage)?.let { recapPage = it } ?: run { recapExhausted = true } },
+            onDismiss = {
+                // Closing the panel cancels a running mashup, which can represent hours of downloading and rendering.
+                if (mashupBusy) confirmStopMashup = true
+                else { showRecapSelector = false; recapGeneration++; recapJob?.cancel(); isLoadingRecap = false }
+            },
+            onVideoSelected = select@{ video ->
+                if (mashupBusy) {
+                    recapError = "A mashup is being created. Cancel it before playing a recap."
+                    return@select
+                }
+                recapGeneration++
+                val generation = recapGeneration
+                isLoadingRecap = true
+                recapError = null
+                recapJob = scope.launch {
+                    try {
+                        val executable = me.enivzoy.anilife.app.data.SillyMode.recapYtDlp()
+                        val stream = RecapFinder.resolveStream(video.id, executable)
+                        if (stream == null) {
+                            recapError = "Couldn't play that recap. Try another video."
+                        } else {
+                            showRecapSelector = false
+                            onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
+                        }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (stream == null) {
-                        recapError = "Couldn't play that recap. Try another video."
-                    } else {
-                        onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
+                    } catch (failure: Exception) {
+                        recapError = "Couldn't play that recap: ${failure.message ?: "unknown error"}"
+                    } finally {
+                        if (generation == recapGeneration) isLoadingRecap = false
                     }
                 }
+            },
+        )
+    }
+    if (confirmStopMashup) {
+        AlertDialog(
+            onDismissRequest = { confirmStopMashup = false },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Stop creating the mashup?") },
+            text = { Text("Closing this panel cancels the mashup. Downloaded episodes and progress will be discarded.") },
+            dismissButton = { TextButton(onClick = { confirmStopMashup = false }) { Text("Keep creating") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStopMashup = false
+                    mashupJob?.cancel()
+                    showRecapSelector = false
+                    recapGeneration++
+                    recapJob?.cancel()
+                    isLoadingRecap = false
+                }) { Text("Stop and close") }
+            },
+        )
+    }
+    if (confirmMashup) {
+        AlertDialog(
+            onDismissRequest = { confirmMashup = false },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Create episode mashup?") },
+            text = { Text("This downloads every episode (${loadedDetail?.episodes?.toString() ?: "unknown count"}) using your ${settings?.audio ?: "sub"} preference, uses significant bandwidth and temporary disk space, and saves a rendered video. Only continue if you have permission to download and combine this material. Closing the panel cancels the job.") },
+            dismissButton = { TextButton(onClick = { confirmMashup = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmMashup = false
+                    loadedDetail?.let { detail ->
+                        mashupGeneration++
+                        val generation = mashupGeneration
+                        mashupBusy = true
+                        mashupOutput = null
+                        mashupStatus = "Preparing mashup"
+                        mashupJob = scope.launch {
+                            try {
+                                val output = me.enivzoy.anilife.app.data.createEpisodeMashup(
+                                    detail, providers, settings?.audio ?: "sub", settings?.preferredAudioLanguage,
+                                    currentServerPriority(),
+                                ) { progress ->
+                                    scope.launch { if (generation == mashupGeneration && mashupBusy && mashupJob?.isActive == true) mashupStatus = progress }
+                                }
+                                mashupOutput = output
+                                mashupStatus = "Mashup ready."
+                            } catch (cancelled: CancellationException) {
+                                mashupStatus = "Mashup cancelled."
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                mashupStatus = "Couldn't create mashup: ${failure.message ?: "unknown error"}"
+                            } finally {
+                                if (generation == mashupGeneration) mashupBusy = false
+                            }
+                        }
+                    }
+                }) { Text("Download and create") }
             },
         )
     }

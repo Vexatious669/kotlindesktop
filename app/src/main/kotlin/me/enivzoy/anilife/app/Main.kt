@@ -74,7 +74,8 @@ internal fun forwardedJvmProperties(properties: Properties): List<String> =
     properties.stringPropertyNames()
         .filter {
             it.startsWith("compose.") || it.startsWith("jpackage.") ||
-                it == "file.encoding" || it == "skiko.library.path" || it == "AniLife.mpv.library"
+                it == "file.encoding" || it == "skiko.library.path" || it == "AniLife.mpv.library" ||
+                it == "anilife.ui.forceEnglish"
         }
         .map { "-D$it=${properties.getProperty(it)}" }
 

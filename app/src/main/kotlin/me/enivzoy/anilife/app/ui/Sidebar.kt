@@ -33,16 +33,39 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 import me.enivzoy.anilife.app.Screen
 import me.enivzoy.anilife.app.ui.theme.GlassStyle
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.glassStyle
 
- 
-
-
+internal val caveIcon = ImageVector.Builder(
+    name = "Cave", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f,
+).apply {
+    path(fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd) {
+        moveTo(1f, 20f)
+        lineTo(9f, 5f)
+        quadTo(9.8f, 3.5f, 10.7f, 5f)
+        lineTo(13f, 9f)
+        lineTo(14.1f, 7.4f)
+        quadTo(15f, 6.2f, 15.9f, 7.6f)
+        lineTo(23f, 20f)
+        quadTo(23.5f, 21f, 22f, 21f)
+        horizontalLineTo(2f)
+        quadTo(0.5f, 21f, 1f, 20f)
+        close()
+        moveTo(8f, 21f)
+        lineTo(8f, 18f)
+        curveTo(8f, 12.5f, 16f, 12.5f, 16f, 18f)
+        lineTo(16f, 21f)
+        close()
+    }
+}.build()
 
 @Composable
 fun AppSidebar(
@@ -93,34 +116,34 @@ fun AppSidebar(
             BrandMark(size = 36.dp)
             Spacer(Modifier.height(18.dp))
 
-            NavIcon(Icons.Rounded.Search, "Search (Ctrl+K)", selected = false, size = iconSize) { onSearch() }
+            NavIcon(Icons.Rounded.Search, UiText.SEARCH, selected = false, size = iconSize) { onSearch() }
             Spacer(Modifier.height(gap))
-            NavIcon(Icons.Rounded.Home, "Home", selected = current is Screen.Home, size = iconSize) { onNavigate(Screen.Home) }
+            NavIcon(Icons.Rounded.Home, UiText.HOME, selected = current is Screen.Home, size = iconSize) { onNavigate(Screen.Home) }
             Spacer(Modifier.height(gap))
-            NavIcon(Icons.Rounded.Explore, "Browse", selected = current is Screen.Browse, size = iconSize) { onNavigate(Screen.Browse) }
+            NavIcon(Icons.Rounded.Explore, UiText.BROWSE, selected = current is Screen.Browse, size = iconSize) { onNavigate(Screen.Browse) }
             Spacer(Modifier.height(gap))
-            NavIcon(Icons.Rounded.CalendarMonth, "Schedule", selected = current is Screen.Schedule, size = iconSize) { onNavigate(Screen.Schedule) }
+            NavIcon(Icons.Rounded.CalendarMonth, UiText.SCHEDULE, selected = current is Screen.Schedule, size = iconSize) { onNavigate(Screen.Schedule) }
             Spacer(Modifier.height(gap))
-            NavIcon(Icons.Rounded.VideoLibrary, "Library", selected = current is Screen.Library, size = iconSize) { onNavigate(Screen.Library) }
+            NavIcon(Icons.Rounded.VideoLibrary, UiText.LIBRARY, selected = current is Screen.Library, size = iconSize) { onNavigate(Screen.Library) }
             Spacer(Modifier.height(gap))
             NavIcon(
                 Icons.Rounded.Download,
-                if (downloadProgress == null) "Downloads" else "Downloads in progress",
+                if (downloadProgress == null) UiText.DOWNLOADS else UiText.DOWNLOADS_IN_PROGRESS,
                 selected = current is Screen.Downloads,
                 size = iconSize,
                 progress = downloadProgress,
             ) { onNavigate(Screen.Downloads) }
             Spacer(Modifier.height(gap))
             if (!sillyMode) {
-            NavIcon(Icons.Rounded.Extension, "Providers", selected = current is Screen.Providers, size = iconSize) { onNavigate(Screen.Providers) }
+            NavIcon(Icons.Rounded.Extension, UiText.PROVIDERS, selected = current is Screen.Providers, size = iconSize) { onNavigate(Screen.Providers) }
             Spacer(Modifier.height(gap))
             }
-            NavIcon(Icons.Rounded.Casino, "Random pick", selected = false, size = iconSize) { onRandom() }
+            NavIcon(Icons.Rounded.Casino, UiText.RANDOM_PICK, selected = false, size = iconSize) { onRandom() }
 
             if (compact) Spacer(Modifier.height(6.dp)) else Spacer(Modifier.weight(1f))
 
             if (!sillyMode) {
-                NavIcon(Icons.Rounded.Notifications, "Notifications", selected = current is Screen.Notifications, size = iconSize) {
+                NavIcon(Icons.Rounded.Notifications, UiText.NOTIFICATIONS, selected = current is Screen.Notifications, size = iconSize) {
                     onNavigate(Screen.Notifications)
                 }
                 Spacer(Modifier.height(gap))
@@ -128,17 +151,17 @@ fun AppSidebar(
             if (showDisco || sillyMode) {
             NavIcon(
                 Icons.Rounded.VisibilityOff,
-                if (sillyMode) "Leave The Cave" else "Enter The Cave",
+                if (sillyMode) UiText.LEAVE_CAVE else UiText.ENTER_CAVE,
                 selected = sillyMode,
                 size = iconSize,
             ) { onSillyMode() }
             Spacer(Modifier.height(gap))
             }
             if (!sillyMode) {
-                NavIcon(Icons.Rounded.Person, "Profile", selected = current is Screen.Profile, size = iconSize) { onNavigate(Screen.Profile) }
+                NavIcon(Icons.Rounded.Person, UiText.PROFILE, selected = current is Screen.Profile, size = iconSize) { onNavigate(Screen.Profile) }
                 Spacer(Modifier.height(gap))
             }
-            NavIcon(Icons.Rounded.Settings, "Settings", selected = current is Screen.Settings, size = iconSize) { onNavigate(Screen.Settings) }
+            NavIcon(Icons.Rounded.Settings, UiText.SETTINGS, selected = current is Screen.Settings, size = iconSize) { onNavigate(Screen.Settings) }
             Spacer(Modifier.height(if (compact) 8.dp else 16.dp))
         }
     }
@@ -147,7 +170,7 @@ fun AppSidebar(
 @Composable
 private fun NavIcon(
     icon: ImageVector,
-    label: String,
+    label: UiText,
     selected: Boolean,
     size: androidx.compose.ui.unit.Dp = 40.dp,
     progress: Float? = null,
@@ -156,7 +179,7 @@ private fun NavIcon(
     GlassIconButton(
         onClick = onClick,
         icon = icon,
-        contentDescription = label,
+        contentDescription = uiText(label),
         progress = progress,
         progressColor = AniLifeColors.DownloadProgress,
         size = size,

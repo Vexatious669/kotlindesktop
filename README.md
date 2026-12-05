@@ -20,6 +20,36 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
 - **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
 
+### Recaps
+
+The recap button on a series opens a scrollable side panel with the AniList synopsis and YouTube search results. The synopsis is not an episode-by-episode recap. Select a result to play it, or skip up to three groups of five; results may be unrelated or unavailable and fewer than five may be found. Search sends the series title to YouTube. AniLife uses its machine-local yt-dlp and downloads it from its official GitHub release on first use if needed; the download is checksum-verified. Search and playback failures are shown in the panel. With diagnostics enabled, yt-dlp process failures are recorded in `anilife.log` with the operation, exit code and a coarse category; titles, URLs and raw subprocess output are not included.
+
+The panel can also create a local episode mashup after confirmation. Only use media you have permission to download and combine. It downloads episodes 1 through the known AniList episode count from enabled providers using the configured audio preference, then removes the first and last 90 seconds of each episode, plays the remainder at 3.5× with bundled CC0 music and includes four normal-speed moments per episode with original audio. Creation requires the managed FFmpeg runtime, can take considerable time, bandwidth and disk space, and fails if an episode or a known count is unavailable. Temporary downloads are removed when the task completes or is cancelled; the finished video is saved locally, and its path is shown in the panel. Closing the panel cancels creation. Mashups are unavailable in The Cave.
+
+### Recommended settings
+
+**Settings > Recommended** explains optional suggestions, links to their original pages, and lets you change them individually or apply them all. Applying them enables Smart downloads, High Refresh Rate UI, resume playback, update checks on launch, and debounced search; other preferences are left unchanged. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your existing deletion setting, and forces local diagnostic logging while enabled. It does not run in the Cave. Review logs before sharing and adjust the deletion policy under **Settings > App > Experimental**.
+
+The **Recommended presets** section can load holiday and community suggestions from the extension index or open their controls in Appearance. The current theme is replaced only after confirmation, and Apply all does not apply a preset. If a file is missing, invalid or unavailable, an error is shown; the existing theme remains unchanged. Suggested effects apply only when the appearance overlay is set to **Follow preset**. The index maintainer must publish `themes/holidays/schedule.json`, its referenced files, and `themes/community/recommended.json` before loading works.
+
+### Appearance effects
+
+Under **Settings > Appearance > Holiday preset**, Load chooses the first matching holiday or season in the index schedule using the computer's local date. The nearby **Community preset** control loads the current community recommendation. Load again to check for a new recommendation; neither changes the current theme automatically. The schedule and seasonal colors are maintained in the index. Holiday presets work with any of the three theme modes. Most presets replace the current stylesheet permanently; save custom colors as a preset first if you want to restore them later.
+
+When the selected schedule entry names `chinese-new-year.json` and specifies a year, confirming it temporarily applies the stylesheet and enables the Simplified Chinese interface preview. It also enables local diagnostic logging while that preview is active. The app saves the previous stylesheet and interface language in its normal settings file, and restores them after the inclusive end date, on startup or within about a minute while running, even offline. Repeated loads retain the original snapshot. If you manually change either the stylesheet or language during the event, that particular choice is kept instead of restored; reapplying the holiday starts a new temporary change for any manually changed setting. Your prior language is restored (normally English). Theme mode, Effects preferences, video, audio and subtitle settings are unchanged. The English recovery override still takes priority. The index maintainer must publish the existing schedule and add verified year-specific dates for future years; no new JSON fields are needed.
+
+Below the preset controls, **Effects** lets you choose one overlay: snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles or fireflies. **Follow preset** uses the preset's effect comment while present in the stylesheet; another preset or reset replaces it. Explicit selections stay active when changing presets. **None** disables the selected overlay; disco is controlled separately in The Cave. The **Effects** switch in that section and Reduced motion disable all overlays without changing your selection, colors or music. Effects are not drawn over playback.
+
+### Menu ambience
+
+**Settings > App > Experimental > Menu Ambience** is off by default. When enabled it plays bundled calming music offline, picking a different random track after each song. Music stops before video selection or playback and fades back in 15 seconds after leaving the player. Cave music takes priority when enabled. The setting follows the experimental diagnostics policy described below. Track credits and CC0 licensing are in `app/src/main/resources/ambience/CREDITS.txt`.
+
+### Interface language preview
+
+**Settings > App > Experimental > Interface language (preview)** defaults to English and can switch navigation, homepage headings and parts of browsing and settings to Simplified Chinese. This is an incomplete translation: many screens, descriptions, dialogs and messages remain English. Anime titles, provider data, video, subtitle and audio preferences are not changed. The preview enables local diagnostic logging under the experimental policy below. The Chinese New Year preset can temporarily select this preview as described above.
+
+If the interface cannot be navigated, force English for the process with JVM property `-Danilife.ui.forceEnglish=true`; the saved preference is not changed. For the installed Windows app, close AniLife fully and launch it from PowerShell with `$env:ANILIFE_UI_FORCE_ENGLISH='1'; & "$env:LOCALAPPDATA\AniLifeApp\AniLife.exe"` (adjust the path for a custom installation). Select English in settings to save it, then close AniLife and remove the environment variable with `Remove-Item Env:ANILIFE_UI_FORCE_ENGLISH`. The override also survives the managed JVM relaunch. Translatable preview text is in `app\src\main\kotlin\me\enivzoy\anilife\app\ui\UiLanguage.kt`; use explicit keys rather than translating user or server data.
+
 ### Homepage and servers
 
 - Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.
@@ -131,6 +161,23 @@ sequenceDiagram
     UI->>M: Load the chosen stream
     M-->>You: Video and audio
 ```
+
+## Automatic Home events
+
+Normal Home checks `https://raw.githubusercontent.com/Enivzoy/extindex/refs/heads/main/home/events.json` on entry and every 15 minutes. The first enabled event whose inclusive ISO dates contain the current local date appears above the other Home content; dates are checked every minute. It never appears in Cave, changes no Home or theme settings, and is removed when unavailable, expired, disabled or empty. Network and validation errors are logged without breaking Home. A failed Chinese-title lookup uses the normal title instead.
+
+The index is a JSON object with an `events` array (up to 50 entries), optionally `enabled: false` to disable the whole index. Each event has a unique lowercase kebab-case `id` (1–64 characters), a nonblank `title` (1–120 UTF-16 code units, no leading/trailing whitespace or control characters), exact `YYYY-MM-DD` dates with `start <= end`, and `mode`. Optional `enabled` and `chineseTitles` are booleans, defaulting to true and false respectively. Country mode requires an uppercase two-letter `country` and integer `limit` from 1 through 50; AniList returns non-adult anime sorted by popularity. IDs mode requires `ids`, an array of 0–50 distinct positive AniList integer IDs (maximum 2147483647), and preserves their order; an empty array shows no row. Both modes remove adult titles and respect Strict Filter. Invalid required or recognized fields cause the index to be rejected; unrecognized fields are ignored.
+
+```json
+{
+  "events": [
+    {"id":"chinese-new-year","title":"Chinese New Year","start":"2027-01-30","end":"2027-02-13","mode":"country","country":"CN","limit":21,"chineseTitles":true},
+    {"id":"chinese-new-year-2028","title":"Chinese New Year","start":"2028-01-19","end":"2028-02-02","mode":"ids","ids":[126403,114121],"chineseTitles":true}
+  ]
+}
+```
+
+Index downloads are capped at 64 KiB, translations at 4 MiB, and requests time out. Chinese titles are fetched on demand from [soruly/anilist-chinese](https://github.com/soruly/anilist-chinese) (MIT); they are transient display labels only and are not persisted or distributed with the app. No provider-matching titles are overwritten. Results are limited to one AniList page, so filtering may leave fewer cards than requested.
 
 ## Limitations
 

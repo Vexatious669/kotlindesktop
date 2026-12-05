@@ -25,6 +25,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -93,6 +95,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -108,9 +111,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.data.AppSettings
+import me.enivzoy.anilife.app.data.applyChineseNewYear
+import me.enivzoy.anilife.app.data.chooseTheme
+import me.enivzoy.anilife.app.data.chooseUiLanguage
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppBackup
 import me.enivzoy.anilife.app.data.AppSettingsStore
+import me.enivzoy.anilife.app.data.AppearanceEffect
+import me.enivzoy.anilife.app.data.RecommendedSetting
+import me.enivzoy.anilife.app.data.applyRecommendedSettings
 import me.enivzoy.anilife.app.data.UpdateChannel
 import me.enivzoy.anilife.app.data.AutoDetectCandidate
 import me.enivzoy.anilife.app.data.AutoDetectScan
@@ -131,6 +140,14 @@ import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.adaptiveGlass
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.ThemeEditor
+import me.enivzoy.anilife.app.ui.RemoteTheme
+import me.enivzoy.anilife.app.ui.RemoteThemeSource
+import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
+import me.enivzoy.anilife.app.ui.caveIcon
+import me.enivzoy.anilife.app.ui.englishOverrideEnabled
+import me.enivzoy.anilife.app.ui.fetchRemoteTheme
 import me.enivzoy.anilife.app.ui.glassSurface
 import me.enivzoy.anilife.app.ui.theme.LocalAppearance
 import me.enivzoy.anilife.app.ui.theme.ScrollAnimationDuration
@@ -167,6 +184,7 @@ internal fun SettingsScreen(
 ) {
     var page by remember { mutableStateOf(SettingsPage.Player) }
     var query by remember { mutableStateOf("") }
+    var appearancePresetTarget by remember { mutableStateOf<RemoteThemeSource?>(null) }
     var listeningForAction by remember { mutableStateOf<PlayerAction?>(null) }
     var shortcutMessage by remember { mutableStateOf<String?>(null) }
 
@@ -212,6 +230,7 @@ internal fun SettingsScreen(
                     width = settingsSidebarWidth,
                     onQueryChange = { query = it },
                     onSelect = {
+                        appearancePresetTarget = null
                         page = it
                         query = ""
                     },
@@ -219,7 +238,7 @@ internal fun SettingsScreen(
                 Box(Modifier.width(1.dp).fillMaxHeight().background(AniLifeColors.SettingsDivider))
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     SettingsHeader(
-                        title = if (query.isBlank()) page.title else "Search results",
+                        title = if (query.isBlank()) uiText(page.titleKey) else uiText(UiText.SEARCH_RESULTS),
                         subtitle = if (query.isBlank()) {
                             page.subtitle
                         } else {
@@ -227,6 +246,9 @@ internal fun SettingsScreen(
                         },
                     )
                     val settingsScrollState = rememberScrollState()
+                    LaunchedEffect(page, query.isBlank()) {
+                        if (page != SettingsPage.Appearance || appearancePresetTarget == null) settingsScrollState.scrollTo(0)
+                    }
                     val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
                         onSettingsChange { current ->
                             val rows = moveServerPriority(current.serverPriority, source, target)
@@ -248,11 +270,22 @@ internal fun SettingsScreen(
                         ) {
                             if (query.isNotBlank()) {
                                 SearchResults(results) {
+                                    appearancePresetTarget = null
                                     page = it
                                     query = ""
                                 }
                             } else {
                                 when (page) {
+                                    SettingsPage.Recommended -> RecommendedSettingsPage(
+                                        settings = settings,
+                                        caveMode = caveMode,
+                                        onSettingsChange = onSettingsChange,
+                                        onOpenPage = { page = it },
+                                        onOpenPreset = { source ->
+                                            appearancePresetTarget = source
+                                            page = SettingsPage.Appearance
+                                        },
+                                    )
                                     SettingsPage.Player -> PlayerSettings(
                                         settings = settings,
                                         onSettingsChange = onSettingsChange,
@@ -279,7 +312,7 @@ internal fun SettingsScreen(
                                     )
                                     SettingsPage.Notifications -> NotificationSettings()
                                     SettingsPage.Content -> ContentSettings(settings, onSettingsChange)
-                                    SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange)
+                                    SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange, appearancePresetTarget) { appearancePresetTarget = null }
                                     SettingsPage.Data -> DataSettings(settings, onSettingsChange, repository)
                                     SettingsPage.Diagnostics -> DiagnosticsSettings(settings, onSettingsChange)
                                     SettingsPage.App -> AppSettingsPage(
@@ -328,8 +361,9 @@ private enum class SettingsPage(
     val icon: ImageVector,
     val keywords: String,
 ) {
+    Recommended("Recommended", "Suggested settings and their trade-offs", Icons.Rounded.Star, "suggested recommendations apply all"),
     Player("Player", "Playback, skipping, and how the player looks", Icons.Rounded.PlayCircle, "audio dubbed sub resume autoplay skip volume picture gpu hardware decoding performance"),
-    Cave("The Cave", "Cave appearance and sound", Icons.Rounded.VideoLibrary, "cave disco music"),
+    Cave("The Cave", "Cave appearance and sound", caveIcon, "cave disco music"),
     Subtitles("Subtitles", "Captions, language, and text size", Icons.Rounded.Subtitles, "captions subtitles language text size"),
     Downloads("Downloads", "Where episodes are saved", Icons.Rounded.Download, "folder directory storage path"),
     Servers("Servers", "The video providers AniLife plays through", Icons.Rounded.Dns, "providers streaming wasm servers extensions"),
@@ -341,6 +375,24 @@ private enum class SettingsPage(
     Diagnostics("Diagnostics", "Local logs and troubleshooting", Icons.Rounded.Info, "logs diagnostic troubleshooting debug support report"),
     App("App", "Updates and startup", Icons.Rounded.Apps, "updates version release startup intro splash"),
     About("About", "Version, keyboard shortcuts, and the people behind it", Icons.Rounded.Info, "app version metadata player providers credits links website discord shortcuts repository"),
+    ;
+
+    val titleKey: UiText get() = when (this) {
+        Recommended -> UiText.RECOMMENDED
+        Player -> UiText.PLAYER
+        Cave -> UiText.CAVE
+        Subtitles -> UiText.SUBTITLES
+        Downloads -> UiText.DOWNLOADS
+        Servers -> UiText.SERVERS
+        Accounts -> UiText.ACCOUNTS
+        Notifications -> UiText.NOTIFICATIONS
+        Content -> UiText.CONTENT
+        Appearance -> UiText.APPEARANCE
+        Data -> UiText.DATA
+        Diagnostics -> UiText.DIAGNOSTICS
+        App -> UiText.APP
+        About -> UiText.ABOUT
+    }
 }
 
 private data class SettingSearchEntry(
@@ -350,6 +402,10 @@ private data class SettingSearchEntry(
 )
 
 private val settingSearchEntries = listOf(
+    SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all"),
+    SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download"),
+    SettingSearchEntry("Menu Ambience", SettingsPage.App, "experimental relaxing music background soundtrack"),
+    SettingSearchEntry("Interface language", SettingsPage.App, "experimental chinese english translation preview"),
     SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
     SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
     SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
@@ -383,7 +439,8 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Discord Application ID", SettingsPage.Accounts, "discord developer application id"),
     SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native"),
     SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh"),
-    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass theme mode look preview"),
+    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview"),
+    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco rain cloud lantern bird insect leaves petals stars bubbles fireflies animation overlay"),
     SettingSearchEntry("Smooth scrolling", SettingsPage.Appearance, "scroll animation programmatic jump fling"),
     SettingSearchEntry("Scrollbar visibility", SettingsPage.Appearance, "scrollbar automatic always hidden rounded thumb"),
     SettingSearchEntry("Scroll animation duration", SettingsPage.Appearance, "scroll speed short normal long"),
@@ -391,6 +448,8 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Glass customization", SettingsPage.Appearance, "blur transparency highlight edge reflections"),
     SettingSearchEntry("App font", SettingsPage.Appearance, "font typeface text sans serif mono"),
     SettingSearchEntry("Theme colors", SettingsPage.Appearance, "css theme colors palette editor custom look style"),
+    SettingSearchEntry("Holiday preset", SettingsPage.Appearance, "seasonal recommendation holiday spring summer autumn winter"),
+    SettingSearchEntry("Community preset", SettingsPage.Appearance, "community recommendation theme colors"),
     SettingSearchEntry("Playback buffer", SettingsPage.Data, "stream buffering memory"),
     SettingSearchEntry("Back up to a file", SettingsPage.Data, "backup save export library settings json"),
     SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json"),
@@ -421,7 +480,7 @@ private fun SettingsSidebar(
             .padding(top = 18.dp),
     ) {
         Text(
-            "Settings",
+            uiText(UiText.SETTINGS),
             color = AniLifeColors.Foreground,
             fontSize = 20.sp,
             fontWeight = FontWeight.SemiBold,
@@ -459,7 +518,7 @@ private fun SettingsSidebar(
                     )
                     Spacer(Modifier.width(13.dp))
                     Text(
-                        entry.title,
+                        uiText(entry.titleKey),
                         color = if (selected) AniLifeColors.SettingsSelectedForeground else AniLifeColors.MutedForeground,
                         fontSize = 14.sp,
                         fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
@@ -484,7 +543,7 @@ private fun SidebarSearch(query: String, onQueryChange: (String) -> Unit) {
     ) {
         Icon(
             Icons.Rounded.Search,
-            contentDescription = "Search settings",
+            contentDescription = uiText(UiText.SEARCH_SETTINGS),
             tint = AniLifeColors.MutedForeground,
             modifier = Modifier.size(16.dp),
         )
@@ -499,7 +558,7 @@ private fun SidebarSearch(query: String, onQueryChange: (String) -> Unit) {
             decorationBox = { inner ->
                 Box {
                     if (query.isBlank()) {
-                        Text("Search settings", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                        Text(uiText(UiText.SEARCH_SETTINGS), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                     }
                     inner()
                 }
@@ -538,7 +597,7 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(result.label, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(result.page.title, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                Text(uiText(result.page.titleKey), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
             Icon(
                 Icons.Rounded.ChevronRight,
@@ -547,6 +606,101 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
                 modifier = Modifier.size(18.dp),
             )
         }
+    }
+}
+
+private data class Recommendation(
+    val setting: RecommendedSetting,
+    val title: String,
+    val description: String,
+    val page: SettingsPage,
+    val location: String,
+)
+
+private val recommendations = listOf(
+    Recommendation(RecommendedSetting.SMART_DOWNLOADS, "Smart downloads",
+        "Prepare the next episode while you watch. Experimental: uses bandwidth and storage, may delete older smart downloads, and requires local diagnostic logging. Not active in the Cave.",
+        SettingsPage.App, "App > Experimental"),
+    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, "High Refresh Rate UI",
+        "Smoother interface motion on high-refresh displays; may use more resources. Reduced motion still takes precedence.",
+        SettingsPage.Appearance, "Appearance > Surface and motion"),
+    Recommendation(RecommendedSetting.RESUME_PLAYBACK, "Resume where you left off",
+        "Continue unfinished episodes from your saved position.", SettingsPage.Player, "Player"),
+    Recommendation(RecommendedSetting.CHECK_UPDATES, "Check for updates on launch",
+        "Find newer releases at startup; installation remains your choice.", SettingsPage.App, "App > Updates"),
+    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, "Debounced search",
+        "Wait until you pause typing before searching, reducing unnecessary requests.", SettingsPage.App, "App > Search"),
+)
+
+@Composable
+private fun RecommendedSettingsPage(
+    settings: AppSettings,
+    caveMode: Boolean,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenPage: (SettingsPage) -> Unit,
+    onOpenPreset: (RemoteThemeSource) -> Unit,
+) {
+    var pendingConfirmation by remember { mutableStateOf(false) }
+    var applyAll by remember { mutableStateOf(false) }
+    SettingsSection("Suggested settings") {
+        SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
+        if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
+        SettingsRow("Apply all", "Turn on all the recommendations below. Other settings stay as they are.") {
+            SettingsButton("Apply all", enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
+                applyAll = true
+                pendingConfirmation = true
+            }
+        }
+        recommendations.forEach { recommendation ->
+            SettingsRow(recommendation.title, "${recommendation.description} Recommended: On. ${recommendation.location}.") {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SettingsButton("Open ${recommendation.page.title}") { onOpenPage(recommendation.page) }
+                    SettingsSwitch(recommendation.setting.isEnabled(settings)) { enabled ->
+                        if (recommendation.setting == RecommendedSetting.SMART_DOWNLOADS && enabled) {
+                            applyAll = false
+                            pendingConfirmation = true
+                        } else {
+                            onSettingsChange { recommendation.setting.setEnabled(it, enabled) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    SettingsSection("Recommended presets") {
+        SettingsNote("Applying a recommendation replaces your theme colors; Apply all above does not change them.")
+        RemoteThemeSource.entries.forEach { source ->
+            RemotePresetLoader(source, onSettingsChange, onOpenAppearance = { onOpenPreset(source) })
+        }
+    }
+    if (pendingConfirmation) {
+        AlertDialog(
+            onDismissRequest = { pendingConfirmation = false },
+            modifier = Modifier.appEnter(),
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text(if (applyAll) "Apply recommended settings?" else "Enable Smart downloads?", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Text(
+                    "Smart downloads is experimental. It downloads the next episode using bandwidth and storage and may delete older smart-downloaded episodes according to your existing App > Experimental deletion setting. It also forces local diagnostic logging on while enabled; logs can contain private information. Smart downloads do not run in the Cave. " +
+                        if (applyAll) "Apply all also enables high refresh rate UI, resume playback, update checks, and debounced search." else "You can change these options later in App > Experimental.",
+                    fontSize = 14.sp,
+                    lineHeight = 21.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSettingsChange { current ->
+                        if (applyAll) applyRecommendedSettings(current) else RecommendedSetting.SMART_DOWNLOADS.setEnabled(current, true)
+                    }
+                    pendingConfirmation = false
+                }) { Text(if (applyAll) "Apply all" else "Enable", color = AniLifeColors.Primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirmation = false }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            },
+        )
     }
 }
 
@@ -1752,9 +1906,112 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
     }
 }
 
+internal fun applyConfirmedRemotePreset(
+    settings: AppSettings,
+    source: RemoteThemeSource,
+    theme: RemoteTheme,
+    today: java.time.LocalDate,
+): AppSettings {
+    val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+    if (holiday != null) {
+        require(today in holiday.startDate..holiday.endDate) { "The scheduled holiday is no longer active. Load the preset again." }
+        return settings.applyChineseNewYear(theme.stylesheet(), holiday.endDate, today)
+    }
+    return settings.chooseTheme(theme.stylesheet())
+}
+
 @Composable
-private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun RemotePresetLoader(
+    source: RemoteThemeSource,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenAppearance: (() -> Unit)? = null,
+    onApplied: () -> Unit = {},
+    loadTheme: suspend (RemoteThemeSource) -> RemoteTheme = ::fetchRemoteTheme,
+) {
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(false) }
+    var themeError by remember { mutableStateOf<String?>(null) }
+    var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
+    SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onOpenAppearance != null) SettingsButton("Open Appearance", onClick = onOpenAppearance)
+            SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
+                loading = true
+                themeError = null
+                scope.launch {
+                    try {
+                        pendingTheme = loadTheme(source)
+                    } catch (failure: java.io.IOException) {
+                        themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                    } catch (failure: IllegalArgumentException) {
+                        themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                    } finally {
+                        loading = false
+                    }
+                }
+            }
+        }
+    }
+    themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    pendingTheme?.let { theme ->
+        AlertDialog(
+            onDismissRequest = { pendingTheme = null },
+            modifier = Modifier.appEnter(),
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Apply ${theme.preset.name}?") },
+            text = {
+                val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+                val details = if (holiday != null) {
+                    "\n\nThis also enables the incomplete Simplified Chinese interface preview and local diagnostic logging. After ${holiday.endDate}, the previous stylesheet and language are restored unless you change them yourself."
+                } else ""
+                Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.$details")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
+                    val today = java.time.LocalDate.now()
+                    if (holiday != null && today !in holiday.startDate..holiday.endDate) {
+                        themeError = "The scheduled holiday is no longer active. Load the preset again."
+                    } else {
+                        onSettingsChange { settings -> applyConfirmedRemotePreset(settings, source, theme, today) }
+                        onApplied()
+                    }
+                    pendingTheme = null
+                }) { Text("Apply", color = AniLifeColors.Primary) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun AppearanceSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    presetTarget: RemoteThemeSource?,
+    onPresetTargetReached: () -> Unit,
+) {
     val themeMode = ThemeMode.fromStorage(settings.themeMode)
+    var presetReplacementVersion by remember { mutableIntStateOf(0) }
+    val holidayRequester = remember { BringIntoViewRequester() }
+    val communityRequester = remember { BringIntoViewRequester() }
+    var holidayPositioned by remember { mutableStateOf(false) }
+    var communityPositioned by remember { mutableStateOf(false) }
+    LaunchedEffect(presetTarget, holidayPositioned, communityPositioned) {
+        val ready = when (presetTarget) {
+            RemoteThemeSource.HOLIDAY -> holidayPositioned
+            RemoteThemeSource.COMMUNITY -> communityPositioned
+            null -> false
+        }
+        if (ready) {
+            (if (presetTarget == RemoteThemeSource.HOLIDAY) holidayRequester else communityRequester).bringIntoView()
+            onPresetTargetReached()
+        }
+    }
 
     SettingsSection("Theme") {
         SettingsNote("Default keeps the original AniLife look. Glass themes apply instantly and are remembered in your app settings.")
@@ -1768,9 +2025,9 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
                 )
             }
         }
-    }
+        }
 
-    SettingsSection("Surface and motion") {
+        SettingsSection("Surface and motion") {
         SettingsRow(
             "High Refresh Rate UI",
             "Drives hover, reveal, scroll and loading motion from a 120 Hz frame clock. Only used on high-refresh displays.",
@@ -1833,7 +2090,7 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
         }
     }
 
-    if (themeMode != ThemeMode.DEFAULT) {
+    if (themeMode == ThemeMode.FROSTED_GLASS || themeMode == ThemeMode.LIQUID_GLASS) {
         SettingsSection("Glass customization") {
             SettingsNote("Conservative adjustments keep legibility and performance intact. Themes with limited blur support fall back to tinted surfaces.")
             SettingsRow("Blur strength", "Strength of the backdrop blur on glass surfaces.") {
@@ -1905,8 +2162,36 @@ private fun AppearanceSettings(settings: AppSettings, onSettingsChange: ((AppSet
     SettingsSection("Theme colors") {
         ThemeEditor(
             css = settings.themeCss,
-            onChange = { css -> onSettingsChange { it.copy(themeCss = css) } },
+            onChange = { css -> onSettingsChange { it.chooseTheme(css) } },
+            replacementVersion = presetReplacementVersion,
+            onEditStarted = { onSettingsChange { it.chooseTheme(it.themeCss) } },
         )
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(holidayRequester).onGloballyPositioned { holidayPositioned = true }) {
+        SettingsSection("Holiday preset") {
+            SettingsNote("Load the index recommendation for today's local date and confirm before applying it. Chinese New Year temporarily changes colors and interface language; other presets remain until changed.")
+            RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange, onApplied = { presetReplacementVersion++ })
+        }
+    }
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(communityRequester).onGloballyPositioned { communityPositioned = true }) {
+        SettingsSection("Community preset") {
+            RemotePresetLoader(RemoteThemeSource.COMMUNITY, onSettingsChange, onApplied = { presetReplacementVersion++ })
+        }
+    }
+    SettingsSection("Effects") {
+        SettingsNote("Choose one overlay. Follow preset uses the effect included with the selected preset. Disco remains controlled separately in The Cave.")
+        SettingsRow("Effects", "Show decorative overlays such as snowfall and disco. Reduced motion also disables these effects; music is unaffected.") {
+            SettingsSwitch(settings.visualEffectsEnabled) { enabled ->
+                onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
+            }
+        }
+        SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion can pause all overlays.") {
+            SettingsDropdown(
+                choices = AppearanceEffect.entries.map { it.name to it.label },
+                selected = settings.appearanceEffect.name,
+                onSelect = { value -> onSettingsChange { it.copy(appearanceEffect = AppearanceEffect.parse(value)) } },
+            )
+        }
     }
 }
 
@@ -2260,7 +2545,7 @@ private fun AppSettingsPage(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "Experimental",
+                uiText(UiText.EXPERIMENTAL),
                 color = AniLifeColors.Destructive,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -2282,6 +2567,19 @@ private fun AppSettingsPage(
                 lineHeight = 17.sp,
             )
         }
+        SettingsRow(uiText(UiText.INTERFACE_LANGUAGE), uiText(UiText.LANGUAGE_DESCRIPTION)) {
+            SettingsDropdown(
+                choices = listOf(UiLanguage.ENGLISH.name to "English", UiLanguage.SIMPLIFIED_CHINESE.name to "简体中文"),
+                selected = settings.uiLanguage.name,
+                onSelect = { value -> onSettingsChange { it.chooseUiLanguage(UiLanguage.parse(value)) } },
+            )
+        }
+        if (englishOverrideEnabled()) SettingsNote(uiText(UiText.LANGUAGE_FORCED))
+        ExperimentalRow(
+            title = "Menu Ambience",
+            description = "Play calming music in menus. Stops for video and Cave music; resumes after leaving video. Enables local diagnostic logging while active.",
+            checked = settings.expMenuAmbience,
+        ) { enabled -> onSettingsChange { it.copy(expMenuAmbience = enabled) } }
         ExperimentalRow(
             title = "Async fetching",
             description = "Keep the previous results on screen while the next request is loading.",

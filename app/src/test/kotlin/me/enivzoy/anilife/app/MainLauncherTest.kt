@@ -12,6 +12,7 @@ class MainLauncherTest {
 			setProperty("skiko.library.path", "C:\\AniLife\\app")
 			setProperty("compose.application.resources.dir", "C:\\AniLife\\app\\resources")
 			setProperty("jpackage.app-version", "1.0.15")
+			setProperty("anilife.ui.forceEnglish", "true")
 			setProperty("unrelated.property", "ignored")
 		}
 
@@ -20,6 +21,7 @@ class MainLauncherTest {
 		assertContains(forwarded, "-Dskiko.library.path=C:\\AniLife\\app")
 		assertContains(forwarded, "-Dcompose.application.resources.dir=C:\\AniLife\\app\\resources")
 		assertContains(forwarded, "-Djpackage.app-version=1.0.15")
+		assertContains(forwarded, "-Danilife.ui.forceEnglish=true")
 		assertFalse(forwarded.any { it.startsWith("-Dunrelated.property=") })
 	}
 }

@@ -10,19 +10,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,51 +46,76 @@ import me.enivzoy.anilife.core.model.RecapVideo
 
 @Composable
 fun RecapSelectorDialog(
+    synopsis: String?,
     videos: List<RecapVideo>,
+    page: Int,
+    exhausted: Boolean,
+    loading: Boolean,
+    error: String?,
+    searchFailed: Boolean,
+    mashupStatus: String?,
+    mashupBusy: Boolean,
+    mashupOutput: String?,
+    mashupAvailable: Boolean,
+    onCreateMashup: () -> Unit,
+    onCancelMashup: () -> Unit,
+    onPlayMashup: () -> Unit,
+    onRetry: () -> Unit,
+    onSkip: () -> Unit,
     onDismiss: () -> Unit,
     onVideoSelected: (RecapVideo) -> Unit,
 ) {
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
             Column(
-                Modifier.widthIn(max = 800.dp).fillMaxWidth().heightIn(max = 600.dp)
-                    .clip(shape).background(AniLifeColors.Card).border(1.dp, AniLifeColors.Border, shape),
+                Modifier.widthIn(max = 600.dp).fillMaxWidth().fillMaxHeight()
+                    .clip(shape).background(AniLifeColors.Card).border(1.dp, AniLifeColors.Border, shape)
+                    .appEnter(),
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, top = 16.dp, bottom = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Select a Recap",
-                        color = AniLifeColors.Foreground,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, "Close recap selector", tint = AniLifeColors.MutedForeground)
-                    }
+                Row(Modifier.fillMaxWidth().padding(start = 22.dp, end = 10.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Recaps", color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Close recap selector", tint = AniLifeColors.MutedForeground) }
                 }
-                if (videos.isEmpty()) {
-                    Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
-                        Text("No full-season recaps found.", color = AniLifeColors.MutedForeground, fontSize = 14.sp)
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Series synopsis", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold)
+                    Text(synopsis?.replace(Regex("<[^>]*>"), " ")?.replace(Regex("\\s+"), " ")?.trim()?.takeIf(String::isNotBlank) ?: "No synopsis available.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                    Text("YouTube recaps", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text("Results are provided by YouTube and may not match this series. Select a video to play it.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    if (loading) {
+                        CircularProgressIndicator(color = AniLifeColors.Primary, modifier = Modifier.height(24.dp).width(24.dp))
+                    } else if (error != null) {
+                        Text(error, color = AniLifeColors.Destructive, fontSize = 13.sp)
+                        TextButton(onClick = onRetry) { Text(if (searchFailed) "Retry search" else "Back to results", color = AniLifeColors.Primary) }
+                    } else if (exhausted) {
+                        Text("Anime may not have Recaps made for it", color = AniLifeColors.MutedForeground)
+                    } else {
+                        val shown = recapPage(videos, page)
+                        if (shown.isEmpty()) Text("No more matching results found.", color = AniLifeColors.MutedForeground)
+                        shown.forEach { video -> RecapRow(video) { onVideoSelected(video) } }
+                        TextButton(onClick = onSkip) { Text(if (page < 3) "Skip results (${3 - page} remaining)" else "Skip results", color = AniLifeColors.Primary) }
                     }
-                } else {
-                    LazyColumn(
-                        Modifier.fillMaxWidth(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(videos, key = { it.id }) { video ->
-                            RecapRow(video) { onVideoSelected(video) }
-                        }
+                    Text("Episode mashup", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 12.dp))
+                    Text("Download the season and create a recap with CC0 music and four normal-speed moments per episode. Requires FFmpeg, substantial storage and time.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    if (!mashupAvailable) Text("Mashups are unavailable in The Cave.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    mashupStatus?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 13.sp) }
+                    mashupOutput?.let { Text("Saved: $it", color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
+                    if (mashupBusy) {
+                        TextButton(onClick = onCancelMashup) { Text("Cancel mashup", color = AniLifeColors.Primary) }
+                    } else {
+                        if (mashupAvailable) TextButton(onClick = onCreateMashup) { Text("Create mashup", color = AniLifeColors.Primary) }
+                        if (mashupOutput != null) TextButton(onClick = onPlayMashup) { Text("Play mashup", color = AniLifeColors.Primary) }
                     }
                 }
             }
         }
     }
 }
+
+internal fun recapPage(videos: List<RecapVideo>, page: Int): List<RecapVideo> =
+    videos.drop(page.coerceIn(0, 3) * 5).take(5)
+
+internal fun nextRecapPage(page: Int): Int? = if (page in 0..2) page + 1 else null
 
 @Composable
 private fun RecapRow(video: RecapVideo, onClick: () -> Unit) {

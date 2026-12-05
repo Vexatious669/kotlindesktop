@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -108,9 +109,14 @@ import me.enivzoy.anilife.core.diagnostics.MemoryProfiler
 import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.RemoteImages
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.effectiveUiLanguage
 import me.enivzoy.anilife.app.ui.AppSidebar
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.discoMode
+import me.enivzoy.anilife.app.ui.appearanceOverlay
+import me.enivzoy.anilife.app.ui.effectiveAppearanceEffect
+import me.enivzoy.anilife.app.ui.visualEffectsActive
 import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.rememberAppScreenTransition
 import me.enivzoy.anilife.mpv.Mpv
@@ -150,6 +156,25 @@ fun AniLifeApp(
     onPlayerFullscreen: (Boolean) -> Unit = {},
     onPlayerPip: (Boolean) -> Unit = {},
     onExitApplication: () -> Unit = {},
+) {
+    val settings by settingsStore.settings.collectAsState()
+    LaunchedEffect(settingsStore) {
+        while (true) {
+            settingsStore.expireHoliday()
+            delay(60_000)
+        }
+    }
+    CompositionLocalProvider(LocalUiLanguage provides effectiveUiLanguage(settings.uiLanguage)) {
+        AniLifeAppContent(settingsStore, onPlayerFullscreen, onPlayerPip, onExitApplication)
+    }
+}
+
+@Composable
+private fun AniLifeAppContent(
+    settingsStore: AppSettingsStore,
+    onPlayerFullscreen: (Boolean) -> Unit,
+    onPlayerPip: (Boolean) -> Unit,
+    onExitApplication: () -> Unit,
 ) {
     var isSillyMode by remember { mutableStateOf(false) }
     val normalVideoProviders = remember(settingsStore) {
@@ -391,10 +416,16 @@ fun AniLifeApp(
             checkForUpdates(showUpToDate = false)
         }
     }
+    var mpvBootstrapDone by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        val path = MpvBootstrap.ensure { status -> NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = status) }
-        if (path == null) {
-            NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = "libmpv not found. Install mpv manually.")
+        try {
+            val path = MpvBootstrap.ensure { status -> NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = status) }
+            if (path == null) {
+                NoticeStoreInstance.add(kind = "mpv", title = "mpv", body = "libmpv not found. Install mpv manually.")
+            }
+        } finally {
+            // Always release menu ambience's wait, even if the bootstrap throws or is cancelled.
+            mpvBootstrapDone = true
         }
     }
 
@@ -454,6 +485,12 @@ fun AniLifeApp(
     var pickError by remember { mutableStateOf<String?>(null) }
     val mpvLibrary = remember { runCatching { Mpv.defaultLibraryPath() }.getOrNull() }
     var showIntro by remember { mutableStateOf(settings.playIntro) }
+    val menuAmbience = remember {
+        me.enivzoy.anilife.app.data.MenuAmbience(
+            me.enivzoy.anilife.app.data.menuAmbienceTracks,
+            { name -> me.enivzoy.anilife.app.data.extractAmbienceTrack(name) },
+        )
+    }
 
     LaunchedEffect(screen is Screen.Player) {
         playerFullscreen = screen is Screen.Player && settings.fullscreenOnPlayback
@@ -464,6 +501,7 @@ fun AniLifeApp(
 
     fun navigateTo(next: Screen) {
         if (next == screen) return
+        if (next is Screen.Player || next is Screen.Watch) menuAmbience.stopForVideo()
         if (shouldPushBackStack(screen, next)) {
             backStack.add(screen)
         }
@@ -471,7 +509,9 @@ fun AniLifeApp(
     }
 
     fun goBack() {
-        screen = popBackStackScreen(backStack) ?: Screen.Home
+        val next = popBackStackScreen(backStack) ?: Screen.Home
+        if (next is Screen.Player || next is Screen.Watch) menuAmbience.stopForVideo()
+        screen = next
     }
 
     fun pickRandom() {
@@ -810,6 +850,15 @@ fun AniLifeApp(
 
     var paletteOpen by remember { mutableStateOf(false) }
 
+    LaunchedEffect(settings.expMenuAmbience, screen is Screen.Player, screen is Screen.Watch, isSillyMode, settings.caveMusic, showIntro, mpvBootstrapDone) {
+        menuAmbience.update(
+            enabled = settings.expMenuAmbience,
+            video = screen is Screen.Player || screen is Screen.Watch,
+            otherAudio = !mpvBootstrapDone || showIntro || (isSillyMode && settings.caveMusic),
+        )
+    }
+    DisposableEffect(menuAmbience) { onDispose { menuAmbience.close() } }
+
     LaunchedEffect(isSillyMode, settings.caveMusic) {
         if (isSillyMode && settings.caveMusic) SillyMode.start() else SillyMode.stop()
     }
@@ -820,9 +869,12 @@ fun AniLifeApp(
         onDispose { SillyMode.stop() }
     }
 
+    val effectsActive = visualEffectsActive(settings, screen is Screen.Player)
+    val appearanceEffect = effectiveAppearanceEffect(settings, screen is Screen.Player)
     Box(
         Modifier.fillMaxSize()
-            .discoMode(isSillyMode && settings.caveDiscoMode && screen !is Screen.Player)
+            .discoMode(effectsActive && isSillyMode && settings.caveDiscoMode)
+            .appearanceOverlay(appearanceEffect)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown &&
                     (event.isCtrlPressed || event.isMetaPressed) &&
@@ -846,6 +898,7 @@ fun AniLifeApp(
                 sillyMode = isSillyMode,
                 showDisco = settings.showDiscoButton,
                 onSillyMode = {
+                    if (!isSillyMode && settings.caveMusic) menuAmbience.update(settings.expMenuAmbience, video = false, otherAudio = true)
                     if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
                         me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
                         discordPresence.clear()

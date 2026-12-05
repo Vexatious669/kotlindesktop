@@ -80,10 +80,28 @@ import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.Shimmer
 import me.enivzoy.anilife.app.ui.loadState
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.homeSectionKey
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.model.Home
 import me.enivzoy.anilife.core.model.HomeCategory
+import me.enivzoy.anilife.app.data.EventRow
+import me.enivzoy.anilife.app.data.HomeEventService
+import me.enivzoy.anilife.app.ui.HomeCarousel
+import me.enivzoy.anilife.core.net.AniListClient
+import io.github.oshai.kotlinlogging.KotlinLogging
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+
+private val eventLogger = KotlinLogging.logger {}
 
 @Composable
 fun HomeScreen(
@@ -126,6 +144,55 @@ fun HomeScreen(
 }
 
 @Composable
+private fun rememberEventRow(caveMode: Boolean, strict: Boolean, titleLanguage: String): EventRow? {
+    var row by remember(caveMode, strict, titleLanguage) { mutableStateOf<EventRow?>(null) }
+    LaunchedEffect(caveMode, strict, titleLanguage) {
+        if (caveMode) return@LaunchedEffect
+        val client = AniListClient().apply { this.titleLanguage = titleLanguage }
+        val service = HomeEventService(countryCards = client::eventCountryCards, idCards = client::eventCardsByIds)
+        coroutineScope {
+            val refresh = Channel<Unit>(Channel.CONFLATED)
+            var events = emptyList<me.enivzoy.anilife.app.data.HomeEvent>()
+            var selected: me.enivzoy.anilife.app.data.HomeEvent? = null
+            refresh.trySend(Unit)
+            launch {
+                while (true) {
+                    delay(60_000)
+                    val active = events.firstOrNull { it.active(LocalDate.now()) }
+                    if (row?.event != active) row = null
+                    if (active != selected) {
+                        selected = active
+                        refresh.trySend(Unit)
+                    }
+                }
+            }
+            launch {
+                while (true) { delay(15 * 60_000L); refresh.trySend(Unit) }
+            }
+            for (ignored in refresh) {
+                try {
+                    val index = withContext(Dispatchers.Default) { service.index() }
+                    events = index
+                    selected = index.firstOrNull { it.active(LocalDate.now()) }
+                    val active = selected
+                    if (row?.event != active) row = null
+                    val result = if (active == null) null else withContext(Dispatchers.Default) { service.row(active, strict) }
+                    row = result?.takeIf { it.event.active(LocalDate.now()) && index.firstOrNull { event -> event.active(LocalDate.now()) } == it.event }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    eventLogger.warn(failure) { "Event home refresh failed" }
+                    events = emptyList()
+                    selected = null
+                    row = null
+                }
+            }
+        }
+    }
+    return if (caveMode) null else row
+}
+
+@Composable
 private fun HomeContent(
     home: Home,
     repository: AniListRepository,
@@ -137,6 +204,7 @@ private fun HomeContent(
     continueStore: me.enivzoy.anilife.app.data.ContinueStore,
     caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore?,
 ) {
+    val eventRow = rememberEventRow(caveMode, settings.strictFilter, settings.titleLanguage)
     val storedEntries by continueStore.entries.collectAsState()
     val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter {
         it.anime.isAdult == caveMode &&
@@ -184,6 +252,8 @@ private fun HomeContent(
     }
 
     val listState = rememberLazyListState()
+    // Hoisted out of the lazy item so the event row keeps its scroll position when it leaves the viewport.
+    val eventListState = rememberLazyListState()
     val drag = rememberHomeDragState(listState)
     var showArrangementDialog by remember { mutableStateOf(false) }
 
@@ -195,6 +265,15 @@ private fun HomeContent(
             },
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
+            if (!caveMode && eventRow != null) {
+                item(key = "automatic-event") {
+                    HomeCarousel(eventRow.event.title, eventRow.cards, { it.id }, eventListState,
+                        infinite = settings.expInfiniteHome, page = 1, availablePages = 1, onPage = {}, showHandle = false) { anime ->
+                        AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
+                    }
+                    Spacer(Modifier.height(38.dp))
+                }
+            }
             val heroItems = heroAnime?.let { listOf(it) } ?: featured.take(1)
             if (heroItems.isNotEmpty()) {
                 item(key = "featured") {
@@ -213,7 +292,7 @@ private fun HomeContent(
                 when (section) {
                     HomeSection.CONTINUE_WATCHING -> if (continueEntries.isNotEmpty()) {
                         item(key = section.name) {
-                            LocalHomeRow(section.label, continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
+                            LocalHomeRow(uiText(homeSectionKey(section)), continueEntries, { "${it.anime.id}-${it.updatedAt}" }, settings.expInfiniteHome, section, drag) { entry ->
                                 ContinueCard(
                                     entry = entry,
                                     onResume = { e -> onContinue(e) },
@@ -229,7 +308,7 @@ private fun HomeContent(
                     HomeSection.BECAUSE_YOU_WATCHED -> if (becauseSeed != null && becauseItems.isNotEmpty()) {
                         item(key = section.name) {
                             HomeCategoryRow(
-                                title = "Because you watched ${becauseSeed!!.title}", initial = becauseItems,
+                                title = uiText(UiText.BECAUSE_YOU_WATCHED_TITLE, becauseSeed!!.title), initial = becauseItems,
                                 category = HomeCategory.RECOMMENDED, repository = repository,
                                 infinite = settings.expInfiniteHome, upscaledIds = upscaledIds,
                                 onOpen = onOpen, section = section, drag = drag, seedId = becauseSeed!!.id,
@@ -247,7 +326,7 @@ private fun HomeContent(
                     HomeSection.COMING_SOON -> addHomeRow(section, HomeCategory.UPCOMING, home.upcoming, repository, settings.expInfiniteHome, onOpen, upscaledIds, drag)
                     HomeSection.MY_LIBRARY -> if (libraryEntries.isNotEmpty()) {
                         item(key = section.name) {
-                            LocalHomeRow(section.label, libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
+                            LocalHomeRow(uiText(homeSectionKey(section)), libraryEntries, { it.id }, settings.expInfiniteHome, section, drag) { anime ->
                                 AnimePosterCard(anime = anime, onClick = { onOpen(anime.id) }, upscaled = anime.id in upscaledIds)
                             }
                             Spacer(Modifier.height(38.dp))
@@ -268,7 +347,7 @@ private fun HomeContent(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Arrange Home", fontSize = 13.sp)
+                        Text(uiText(UiText.ARRANGE_HOME), fontSize = 13.sp)
                     }
                 }
             }
@@ -328,7 +407,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.addHomeRow(
     onVisible: (AnimeCard) -> Unit = {},
 ) {
     item(key = section.name) {
-        HomeCategoryRow(section.label, items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
+        HomeCategoryRow(uiText(homeSectionKey(section)), items, category, repository, infinite, upscaledIds, onOpen, section, drag, onVisible)
         Spacer(Modifier.height(38.dp))
     }
 }
@@ -365,7 +444,7 @@ private fun HomeArrangementDialog(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Arrange Home",
+                        uiText(UiText.ARRANGE_HOME),
                         Modifier.weight(1f),
                         color = AniLifeColors.Foreground,
                         fontSize = 17.sp,
@@ -374,14 +453,14 @@ private fun HomeArrangementDialog(
                     IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
                         Icon(
                             Icons.Rounded.Close,
-                            contentDescription = "Close",
+                            contentDescription = uiText(UiText.CLOSE),
                             tint = AniLifeColors.MutedForeground,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
                 Text(
-                    "Rows with nothing in them are skipped either way.",
+                    uiText(UiText.EMPTY_ROWS),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(bottom = 10.dp),
@@ -400,7 +479,7 @@ private fun HomeArrangementDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                section.label,
+                                uiText(homeSectionKey(section)),
                                 Modifier.weight(1f),
                                 color = AniLifeColors.Foreground,
                                 fontSize = 13.sp,
@@ -417,7 +496,7 @@ private fun HomeArrangementDialog(
                             ) {
                                 Icon(
                                     Icons.Rounded.ArrowUpward,
-                                    contentDescription = "Move ${section.label} up",
+                                    contentDescription = uiText(UiText.MOVE_UP, uiText(homeSectionKey(section))),
                                     tint = if (index > 0) AniLifeColors.Foreground else AniLifeColors.MutedForeground.copy(alpha = 0.4f),
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -433,7 +512,7 @@ private fun HomeArrangementDialog(
                             ) {
                                 Icon(
                                     Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Move ${section.label} down",
+                                    contentDescription = uiText(UiText.MOVE_DOWN, uiText(homeSectionKey(section))),
                                     tint = if (index < draftOrder.lastIndex) AniLifeColors.Foreground else AniLifeColors.MutedForeground.copy(alpha = 0.4f),
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -460,11 +539,11 @@ private fun HomeArrangementDialog(
                             hidden = emptySet()
                         },
                     ) {
-                        Text("Reset", color = AniLifeColors.Foreground)
+                        Text(uiText(UiText.RESET), color = AniLifeColors.Foreground)
                     }
                     Spacer(Modifier.width(8.dp))
                     Button(onClick = { onApply(draftOrder, hidden) }) {
-                        Text("Done")
+                        Text(uiText(UiText.DONE))
                     }
                 }
             }

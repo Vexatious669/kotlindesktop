@@ -26,6 +26,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -62,9 +63,13 @@ fun ThemeEditor(
     css: String,
     onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    replacementVersion: Int = 0,
+    onEditStarted: () -> Unit = {},
 ) {
     var draft by remember { mutableStateOf(css.ifBlank { ThemeCss.defaultCss() }) }
     var dirty by remember { mutableStateOf(false) }
+    var lastCommittedCss by remember { mutableStateOf(css) }
+    var lastReplacementVersion by remember { mutableIntStateOf(replacementVersion) }
     val parsed = remember(draft) { ThemeCss.parse(draft) }
 
     val shippedNames = remember { ThemeCss.colorPresets.map { it.name.lowercase() }.toSet() }
@@ -78,9 +83,19 @@ fun ThemeEditor(
         saveCustomPresets(presets.filter { it.name.lowercase() !in shippedNames })
     }
 
+    LaunchedEffect(css, replacementVersion) {
+        if (css != lastCommittedCss || replacementVersion != lastReplacementVersion) {
+            lastCommittedCss = css
+            lastReplacementVersion = replacementVersion
+            dirty = false
+            draft = css.ifBlank { ThemeCss.defaultCss() }
+        }
+    }
+
     LaunchedEffect(draft) {
         if (!dirty) return@LaunchedEffect
         delay(350)
+        lastCommittedCss = draft
         onChange(draft)
         dirty = false
     }
@@ -114,6 +129,7 @@ fun ThemeEditor(
             BasicTextField(
                 value = draft,
                 onValueChange = {
+                    onEditStarted()
                     draft = it
                     dirty = true
                 },
@@ -149,6 +165,7 @@ fun ThemeEditor(
             ) { Text("Copy") }
             OutlinedButton(
                 onClick = {
+                    onEditStarted()
                     draft = ThemeCss.defaultCss()
                     dirty = true
                 },
@@ -169,6 +186,7 @@ fun ThemeEditor(
 
         Text("Tokens", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         TokenGrid(parsed.colors) { token ->
+            onEditStarted()
             val current = draft.trimEnd()
             val line = "  --${token.name}: ${token.default};"
             draft = if (current.endsWith("}")) {
@@ -187,13 +205,14 @@ fun ThemeEditor(
             lineHeight = 17.sp,
         )
         PaletteStrip(parsed.colors, onPicked = { name, picked ->
+            onEditStarted()
             draft = setToken(draft, name, ThemeCss.toHex(picked))
             dirty = true
         })
 
         Text("Presets", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(
-            "One-click colour schemes. Applying a preset replaces the colours it names and keeps the rest.",
+            "Applying a preset replaces the current stylesheet. Christmas and Chinese New Year include an effect comment; applying another preset or resetting removes it.",
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
             lineHeight = 17.sp,
@@ -212,6 +231,7 @@ fun ThemeEditor(
                         }
                     }
                     OutlinedButton(onClick = {
+                        onEditStarted()
                         draft = ThemeCss.presetStylesheet(preset)
                         dirty = true
                     }) { Text("Apply") }

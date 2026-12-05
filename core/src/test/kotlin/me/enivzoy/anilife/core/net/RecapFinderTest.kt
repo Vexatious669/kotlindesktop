@@ -58,9 +58,9 @@ class RecapFinderTest {
     }
 
     @Test
-    fun capsResultsAtFifteen() {
-        val lines = (1..20).map { "id$it|||Recap $it|||Channel|||1800|||https://img/$it.jpg" }
-        assertEquals(15, RecapFinder.parseRecapOutput(lines).size)
+    fun capsResultsAtTwentyForFourPages() {
+        val lines = (1..30).map { "id$it|||Recap $it|||Channel|||1800|||https://img/$it.jpg" }
+        assertEquals(20, RecapFinder.parseRecapOutput(lines).size)
     }
 
     @Test
@@ -78,9 +78,23 @@ class RecapFinderTest {
     }
 
     @Test
+    fun searchQueryKeepsMultiwordTitleWithoutEmbeddedQuotes() {
+        assertEquals("Excuse My Younger Brothers anime full season recap", RecapFinder.searchQuery("Excuse My Younger Brothers"))
+        assertEquals("A  B anime full season recap", RecapFinder.searchQuery("A \"B\""))
+    }
+
+    @Test
+    fun errorClassificationDoesNotExposeRawOutput() {
+        assertEquals("invalid search argument", RecapFinder.failureCategory(listOf("ERROR: 'Private Title' is not a valid URL")))
+        assertEquals("YouTube rate limit", RecapFinder.failureCategory(listOf("ERROR: HTTP Error 429")))
+        assertEquals("YouTube sign-in or bot verification", RecapFinder.failureCategory(listOf("Sign in to confirm you're not a bot")))
+        assertEquals("unclassified error", RecapFinder.failureCategory(listOf("private URL or token")))
+    }
+
+    @Test
     fun optionalRealSearchReturnsOnlyFullSeasonCandidates() = runBlocking {
         assumeTrue(System.getenv("ANILIFE_TEST_RECAP_SEARCH") == "1", "Opt-in YouTube search test")
-        val videos = RecapFinder.find("Horimiya")
+        val videos = RecapFinder.find("Excuse My Younger Brothers")
         assertTrue(videos.isNotEmpty())
         assertTrue(videos.all { it.durationSeconds in 1_200..14_400 })
         assertTrue(videos.all { it.id.isNotBlank() && it.thumbnailUrl.startsWith("https://") })
