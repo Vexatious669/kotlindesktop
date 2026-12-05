@@ -130,7 +130,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val logger = KotlinLogging.logger {}
 private val updaterLogger = KotlinLogging.logger("AniLife.updater")
@@ -495,13 +494,12 @@ private fun AniLifeAppContent(
         MenuAmbience(tracks = menuAmbienceTracks, openTrack = { name -> extractAmbienceTrack(name) })
     }
     LaunchedEffect(Unit) {
-        if (HolidaySchedule.season()) HolidaySchedule.ensureVideo()
-    }
-    LaunchedEffect(Unit) {
-        val christmas = withTimeoutOrNull(1_200) { HolidaySchedule.season() } ?: false
-        if (christmas) HolidaySchedule.introPrankFile()?.let {
-            introVideo = it
-            showIntro = true
+        if (HolidaySchedule.season()) {
+            HolidaySchedule.introPrankFile()?.let {
+                introVideo = it
+                showIntro = true
+            }
+            HolidaySchedule.ensureVideo()
         }
     }
 
