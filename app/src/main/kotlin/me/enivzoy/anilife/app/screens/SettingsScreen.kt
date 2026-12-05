@@ -127,6 +127,8 @@ import me.enivzoy.anilife.app.data.AutoDetectService
 import me.enivzoy.anilife.app.data.BackupDocument
 import me.enivzoy.anilife.app.data.DataTransfer
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
+import me.enivzoy.anilife.app.data.RecapStoreInstance
+import me.enivzoy.anilife.app.data.YtDlp
 import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
@@ -1413,6 +1415,12 @@ private fun DownloadSettings(
     autoDetectRunning: Boolean,
     autoDetectStatus: String?,
 ) {
+    val scope = rememberCoroutineScope()
+    var recapSummary by remember { mutableStateOf(RecapStoreInstance.summary()) }
+    var recapMessage by remember { mutableStateOf<String?>(null) }
+    var clearingRecaps by remember { mutableStateOf(false) }
+    var ytDlpStatus by remember { mutableStateOf<String?>(null) }
+    var updatingYtDlp by remember { mutableStateOf(false) }
     val defaultDirectory = DirectMediaDownloader.defaultDownloadDirectory().toFile()
     val selectedDirectory = settings.downloadDirectory?.let(::File) ?: defaultDirectory
     SettingsRow(
@@ -1440,6 +1448,45 @@ private fun DownloadSettings(
         }
     }
     SettingsNote("Direct video URLs can be downloaded to this folder.")
+    SettingsRow(
+        "Generated recaps",
+        if (recapSummary.count == 0) "Recaps are saved under the download folder." else recapSummary.label(),
+    ) {
+        SettingsButton(
+            if (clearingRecaps) "Clearing…" else "Clear recaps",
+            enabled = !clearingRecaps && recapSummary.count > 0,
+        ) {
+            clearingRecaps = true
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { RecapStoreInstance.clear() }
+                recapSummary = RecapStoreInstance.summary()
+                recapMessage = if (result.count == 0) "No generated recaps were found." else
+                    "Removed ${result.count} recap${if (result.count == 1) "" else "s"} (${result.bytes / (1024.0 * 1024.0)} MB)."
+                clearingRecaps = false
+            }
+        }
+    }
+    recapMessage?.let { message -> SettingsNote(message) }
+    SettingsRow(
+        "yt-dlp",
+        ytDlpStatus ?: "Used for YouTube recaps. Update it if search or playback stops working.",
+    ) {
+        SettingsButton(if (updatingYtDlp) "Updating…" else "Update yt-dlp", enabled = !updatingYtDlp) {
+            updatingYtDlp = true
+            ytDlpStatus = "Checking for the latest release…"
+            scope.launch {
+                ytDlpStatus = try {
+                    val file = YtDlp.update()
+                    val version = YtDlp.installedVersion()
+                    "Installed ${version ?: "yt-dlp"} at ${file.absolutePath}"
+                } catch (failure: Exception) {
+                    "Update failed: ${failure.message ?: "unknown error"}"
+                } finally {
+                    updatingYtDlp = false
+                }
+            }
+        }
+    }
     Spacer(Modifier.height(6.dp))
     AutoDetectSettings(
         settings = settings,
@@ -1926,11 +1973,12 @@ internal fun RemotePresetLoader(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onOpenAppearance: (() -> Unit)? = null,
     onApplied: () -> Unit = {},
-    loadTheme: suspend (RemoteThemeSource) -> RemoteTheme = ::fetchRemoteTheme,
+    loadTheme: suspend (RemoteThemeSource) -> RemoteTheme? = ::fetchRemoteTheme,
 ) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
     var themeError by remember { mutableStateOf<String?>(null) }
+    var themeNotice by remember { mutableStateOf<String?>(null) }
     var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
     SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1938,9 +1986,16 @@ internal fun RemotePresetLoader(
             SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
                 loading = true
                 themeError = null
+                themeNotice = null
                 scope.launch {
                     try {
-                        pendingTheme = loadTheme(source)
+                        val theme = loadTheme(source)
+                        if (theme == null) {
+                            pendingTheme = null
+                            themeNotice = "No holiday preset is scheduled for today."
+                        } else {
+                            pendingTheme = theme
+                        }
                     } catch (failure: java.io.IOException) {
                         themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
                     } catch (failure: IllegalArgumentException) {
@@ -1952,6 +2007,7 @@ internal fun RemotePresetLoader(
             }
         }
     }
+    themeNotice?.let { message -> Text(message, color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
     themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
     pendingTheme?.let { theme ->
         AlertDialog(

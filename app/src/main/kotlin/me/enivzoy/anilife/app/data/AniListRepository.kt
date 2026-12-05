@@ -130,6 +130,12 @@ class AniListRepository(
 
     suspend fun random(): AnimeCard? = client.random(showAdult = onlyAdult)
 
+    suspend fun eventCountryCards(country: String, limit: Int): List<AnimeCard> =
+        client.eventCountryCards(country, limit)
+
+    suspend fun eventCardsByIds(ids: List<Long>): List<AnimeCard> =
+        client.eventCardsByIds(ids)
+
     suspend fun discoverDownloadedMedia(root: java.nio.file.Path): Int = withContext(Dispatchers.IO) {
         val discovered = LocalDownloadDiscovery.scan(root)
         downloads.addMissing(discovered)

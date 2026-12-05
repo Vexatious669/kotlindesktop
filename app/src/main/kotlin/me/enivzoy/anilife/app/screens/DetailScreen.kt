@@ -112,6 +112,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.IOException
+import java.nio.file.Path
 
  
 
@@ -161,7 +162,8 @@ internal fun DetailScreen(
     var mashupGeneration by remember(id) { mutableIntStateOf(0) }
     var mashupBusy by remember(id) { mutableStateOf(false) }
     var mashupStatus by remember(id) { mutableStateOf<String?>(null) }
-    var mashupOutput by remember(id) { mutableStateOf<java.nio.file.Path?>(null) }
+    var mashupOutput by remember(id) { mutableStateOf<Path?>(null) }
+    var mashupResolution by remember(id) { mutableStateOf(Resolution.Auto) }
     var confirmMashup by remember(id) { mutableStateOf(false) }
     var confirmStopMashup by remember(id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -427,7 +429,30 @@ internal fun DetailScreen(
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
             title = { Text("Create episode mashup?") },
-            text = { Text("This downloads every episode (${loadedDetail?.episodes?.toString() ?: "unknown count"}) using your ${settings?.audio ?: "sub"} preference, uses significant bandwidth and temporary disk space, and saves a rendered video. Only continue if you have permission to download and combine this material. Closing the panel cancels the job.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This downloads every episode (${loadedDetail?.episodes?.toString() ?: "unknown count"}) using your ${settings?.audio ?: "sub"} preference, uses significant bandwidth and temporary disk space, and saves a rendered video. Only continue if you have permission to download and combine this material. Closing the panel cancels the job.")
+                    Text("Quality", color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Resolution.entries.forEach { resolution ->
+                            TextButton(
+                                onClick = { mashupResolution = resolution },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    if (resolution == Resolution.Auto) "Best" else resolution.label,
+                                    color = if (mashupResolution == resolution) AniLifeColors.Primary else AniLifeColors.MutedForeground,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        }
+                    }
+                    val root = settings?.downloadDirectory?.takeIf(String::isNotBlank)
+                        ?.let { runCatching { Path.of(it) }.getOrNull() }
+                        ?: DirectMediaDownloader.defaultDownloadDirectory()
+                    Text("Saved under $root", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmMashup = false }) { Text("Cancel") } },
             confirmButton = {
                 TextButton(onClick = {
@@ -440,9 +465,19 @@ internal fun DetailScreen(
                         mashupStatus = "Preparing mashup"
                         mashupJob = scope.launch {
                             try {
+                                val downloadRoot = settings?.downloadDirectory?.takeIf(String::isNotBlank)
+                                    ?.let { runCatching { Path.of(it) }.getOrNull() }
+                                    ?: DirectMediaDownloader.defaultDownloadDirectory()
                                 val output = me.enivzoy.anilife.app.data.createEpisodeMashup(
                                     detail, providers, settings?.audio ?: "sub", settings?.preferredAudioLanguage,
                                     currentServerPriority(),
+                                    downloadRoot = downloadRoot,
+                                    resolution = when (mashupResolution) {
+                                        Resolution.Auto, Resolution.P1080 -> 1080
+                                        Resolution.P720 -> 720
+                                        Resolution.P480 -> 480
+                                        Resolution.P360 -> 360
+                                    },
                                 ) { progress ->
                                     scope.launch { if (generation == mashupGeneration && mashupBusy && mashupJob?.isActive == true) mashupStatus = progress }
                                 }

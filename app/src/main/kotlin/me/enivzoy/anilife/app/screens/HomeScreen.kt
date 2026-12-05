@@ -64,8 +64,13 @@ import androidx.compose.ui.window.DialogProperties
 import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.AniListListStatus
+import me.enivzoy.anilife.app.data.ContinueEntry
+import me.enivzoy.anilife.app.data.ContinueStore
 import me.enivzoy.anilife.app.data.ContinueStoreInstance
+import me.enivzoy.anilife.app.data.HomeEvent
 import me.enivzoy.anilife.app.data.HomeSection
+import me.enivzoy.anilife.app.data.LocalLibraryStore
+import me.enivzoy.anilife.app.data.TrackingAccount
 import me.enivzoy.anilife.app.data.isUpscaled
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.AnimePosterCard
@@ -90,10 +95,10 @@ import me.enivzoy.anilife.core.model.HomeCategory
 import me.enivzoy.anilife.app.data.EventRow
 import me.enivzoy.anilife.app.data.HomeEventService
 import me.enivzoy.anilife.app.ui.HomeCarousel
-import me.enivzoy.anilife.core.net.AniListClient
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -109,11 +114,11 @@ fun HomeScreen(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onOpen: (Long) -> Unit,
-    onContinue: (me.enivzoy.anilife.app.data.ContinueEntry) -> Unit = { entry -> onOpen(entry.anime.id) },
+    onContinue: (ContinueEntry) -> Unit = { entry -> onOpen(entry.anime.id) },
     onContentReady: () -> Unit = {},
     caveMode: Boolean = false,
-    continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
-    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore? = null,
+    continueStore: ContinueStore = ContinueStoreInstance,
+    caveLibrary: LocalLibraryStore? = null,
 ) {
     var attempt by remember { mutableStateOf(0) }
     var state by remember(repository) {
@@ -144,22 +149,41 @@ fun HomeScreen(
 }
 
 @Composable
-private fun rememberEventRow(caveMode: Boolean, strict: Boolean, titleLanguage: String): EventRow? {
+private fun rememberEventRow(
+    repository: AniListRepository,
+    caveMode: Boolean,
+    strict: Boolean,
+    titleLanguage: String,
+): EventRow? {
     var row by remember(caveMode, strict, titleLanguage) { mutableStateOf<EventRow?>(null) }
-    LaunchedEffect(caveMode, strict, titleLanguage) {
+    LaunchedEffect(repository, caveMode, strict, titleLanguage) {
         if (caveMode) return@LaunchedEffect
-        val client = AniListClient().apply { this.titleLanguage = titleLanguage }
-        val service = HomeEventService(countryCards = client::eventCountryCards, idCards = client::eventCardsByIds)
+        val service = HomeEventService(
+            countryCards = repository::eventCountryCards,
+            idCards = repository::eventCardsByIds,
+        )
         coroutineScope {
             val refresh = Channel<Unit>(Channel.CONFLATED)
-            var events = emptyList<me.enivzoy.anilife.app.data.HomeEvent>()
-            var selected: me.enivzoy.anilife.app.data.HomeEvent? = null
+            var events = emptyList<HomeEvent>()
+            var selected: HomeEvent? = null
+            var backoffMs = 0L
+            var retryJob: Job? = null
+            fun scheduleRetry() {
+                retryJob?.cancel()
+                backoffMs = if (backoffMs == 0L) 30_000L else (backoffMs * 2).coerceAtMost(15 * 60_000L)
+                retryJob = launch {
+                    delay(backoffMs)
+                    refresh.trySend(Unit)
+                }
+            }
+            fun activeNow() = events.firstOrNull { it.active(LocalDate.now()) }
             refresh.trySend(Unit)
             launch {
                 while (true) {
                     delay(60_000)
-                    val active = events.firstOrNull { it.active(LocalDate.now()) }
-                    if (row?.event != active) row = null
+                    val now = LocalDate.now()
+                    if (row?.event?.active(now) != true) row = null
+                    val active = activeNow()
                     if (active != selected) {
                         selected = active
                         refresh.trySend(Unit)
@@ -167,24 +191,29 @@ private fun rememberEventRow(caveMode: Boolean, strict: Boolean, titleLanguage: 
                 }
             }
             launch {
-                while (true) { delay(15 * 60_000L); refresh.trySend(Unit) }
+                while (true) {
+                    delay(15 * 60_000L)
+                    refresh.trySend(Unit)
+                }
             }
             for (ignored in refresh) {
+                retryJob?.cancel()
+                retryJob = null
                 try {
                     val index = withContext(Dispatchers.Default) { service.index() }
-                    events = index
-                    selected = index.firstOrNull { it.active(LocalDate.now()) }
-                    val active = selected
-                    if (row?.event != active) row = null
+                    val active = index.firstOrNull { it.active(LocalDate.now()) }
                     val result = if (active == null) null else withContext(Dispatchers.Default) { service.row(active, strict) }
+                    events = index
+                    selected = active
                     row = result?.takeIf { it.event.active(LocalDate.now()) && index.firstOrNull { event -> event.active(LocalDate.now()) } == it.event }
+                    backoffMs = 0
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
-                    eventLogger.warn(failure) { "Event home refresh failed" }
-                    events = emptyList()
-                    selected = null
-                    row = null
+                    eventLogger.warn(failure) { "Event home refresh failed; keeping the last good row and retrying." }
+                    val now = LocalDate.now()
+                    if (row?.event?.active(now) != true) row = null
+                    scheduleRetry()
                 }
             }
         }
@@ -199,12 +228,12 @@ private fun HomeContent(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onOpen: (Long) -> Unit,
-    onContinue: (me.enivzoy.anilife.app.data.ContinueEntry) -> Unit,
+    onContinue: (ContinueEntry) -> Unit,
     caveMode: Boolean,
-    continueStore: me.enivzoy.anilife.app.data.ContinueStore,
-    caveLibrary: me.enivzoy.anilife.app.data.LocalLibraryStore?,
+    continueStore: ContinueStore,
+    caveLibrary: LocalLibraryStore?,
 ) {
-    val eventRow = rememberEventRow(caveMode, settings.strictFilter, settings.titleLanguage)
+    val eventRow = rememberEventRow(repository, caveMode, settings.strictFilter, settings.titleLanguage)
     val storedEntries by continueStore.entries.collectAsState()
     val continueEntries = if (caveMode && settings.caveIncognito) emptyList() else storedEntries.filter {
         it.anime.isAdult == caveMode &&
@@ -219,7 +248,7 @@ private fun HomeContent(
     val upscaledIds = remember(localEpisodes, caveMode) {
         if (caveMode) emptySet() else localEpisodes.filter { it.isUpscaled() }.mapTo(mutableSetOf()) { it.anime.id }
     }
-    val aniListEntries by me.enivzoy.anilife.app.data.TrackingAccount.entries.collectAsState()
+    val aniListEntries by TrackingAccount.entries.collectAsState()
     LaunchedEffect(aniListEntries, caveMode) {
         if (!caveMode) aniListEntries.filter { it.status == AniListListStatus.CURRENT && !it.anime.isAdult }.forEach { entry ->
             continueStore.upsertFromAniList(entry.anime, entry.progress)

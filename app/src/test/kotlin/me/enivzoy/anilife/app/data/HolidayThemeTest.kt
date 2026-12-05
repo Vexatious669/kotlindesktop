@@ -126,16 +126,16 @@ class HolidayThemeTest {
 	}
 
 	@Test
-	fun invalidSnapshotLeavesCurrentSettingsUntouched() {
+	fun invalidSnapshotRestoresThePreHolidayThemeAndEnglish() {
 		val root = Files.createTempDirectory("holiday-invalid")
 		try {
 			val file = root.resolve("settings.properties").toFile()
 			file.writeText("themeCss=custom\nuiLanguage=SIMPLIFIED_CHINESE\nholidayEndDate=invalid\nholidayPreviousCss=old\nholidayAppliedCss=custom\nholidayPreviousLanguage=ENGLISH\nholidayRestoreCss=true\nholidayRestoreLanguage=true\n")
 			val restored = AppSettingsStore(file) { lastDay.plusDays(1) }.settings.value
-			assertEquals("custom", restored.themeCss)
-			assertEquals(UiLanguage.SIMPLIFIED_CHINESE, restored.uiLanguage)
+			assertEquals("old", restored.themeCss)
+			assertEquals(UiLanguage.ENGLISH, restored.uiLanguage)
 			assertNull(restored.holidayTheme)
-			assertTrue(file.readText().contains("holidayEndDate=invalid"))
+			assertFalse(file.readText().contains("holidayEndDate=invalid"))
 		} finally {
 			root.toFile().deleteRecursively()
 		}

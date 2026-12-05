@@ -22,13 +22,13 @@ object RecapFinder {
     private const val MAX_DURATION_SECONDS = 14_400L
     private val rejectedTitleParts = listOf("part 1", "part 2", "episode 1", "vol 1", "reaction", "react")
 
-    suspend fun find(animeTitle: String, executable: File = File(ytDlpPath())): List<RecapVideo> = runInterruptible(Dispatchers.IO) {
-        if (!executable.isFile) throw IOException("yt-dlp is not installed.")
+    suspend fun find(animeTitle: String, executable: File): List<RecapVideo> = runInterruptible(Dispatchers.IO) {
+        if (!executable.isFile) throw IOException("yt-dlp is not installed. Update it from Settings > Downloads.")
         val query = searchQuery(animeTitle)
         val command = listOf(
             executable.absolutePath,
             "--ignore-config",
-            "ytsearch80:$query",
+            "ytsearch25:$query",
             "--flat-playlist",
             "--no-warnings",
             "--encoding", "utf-8",
@@ -42,12 +42,12 @@ object RecapFinder {
     internal fun searchQuery(title: String): String {
         val safeTitle = title.replace('"', ' ').replace(Regex("[\\r\\n]+"), " ").trim().take(200)
         require(safeTitle.isNotBlank()) { "The series has no searchable title." }
-        return "$safeTitle anime full season recap"
+        return "\"$safeTitle\" anime full season recap"
     }
 
-    suspend fun resolveStream(videoId: String, executable: File = File(ytDlpPath())): RecapStream? = runInterruptible(Dispatchers.IO) {
+    suspend fun resolveStream(videoId: String, executable: File): RecapStream? = runInterruptible(Dispatchers.IO) {
         require(Regex("[A-Za-z0-9_-]{11}").matches(videoId)) { "Invalid YouTube video ID." }
-        if (!executable.isFile) throw IOException("yt-dlp is not installed.")
+        if (!executable.isFile) throw IOException("yt-dlp is not installed. Update it from Settings > Downloads.")
         val command = listOf(
             executable.absolutePath,
             "--ignore-config",
@@ -85,14 +85,6 @@ object RecapFinder {
         return rejectedTitleParts.none(normalized::contains)
     }
 
-    internal fun ytDlpPath(): String {
-        val appData = System.getenv("LOCALAPPDATA")?.takeIf(String::isNotBlank)
-            ?: System.getenv("APPDATA")?.takeIf(String::isNotBlank)
-        val root = if (appData != null) File(appData, "AniLife") else File(System.getProperty("user.home"), "AniLife")
-        val executable = if (System.getProperty("os.name").startsWith("Windows", true)) "yt-dlp.exe" else "yt-dlp"
-        return File(root, "bin/$executable").absolutePath
-    }
-
     internal fun failureCategory(lines: List<String>): String {
         val text = lines.joinToString("\n").lowercase()
         return when {
@@ -108,29 +100,38 @@ object RecapFinder {
 
     private fun run(command: List<String>, operation: String, timeoutSeconds: Long = TIMEOUT_SECONDS): List<String> {
         val process = try {
-            ProcessBuilder(command).redirectErrorStream(true).start()
+            ProcessBuilder(command).start()
         } catch (failure: IOException) {
             recapLogger.warn { "recap $operation: yt-dlp could not start" }
             throw IOException("Could not start yt-dlp.", failure)
         }
         val output = Collections.synchronizedList(mutableListOf<String>())
-        val reader = thread(name = "recap-yt-dlp", isDaemon = true) {
+        val errors = Collections.synchronizedList(mutableListOf<String>())
+        val reader = thread(name = "recap-yt-dlp-out", isDaemon = true) {
             process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach(output::add) }
+        }
+        val errorReader = thread(name = "recap-yt-dlp-err", isDaemon = true) {
+            process.errorStream.bufferedReader(Charsets.UTF_8).useLines { lines -> lines.forEach(errors::add) }
         }
         return try {
             val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
                 process.waitFor(5, TimeUnit.SECONDS)
+                reader.join()
+                errorReader.join()
                 recapLogger.warn { "recap $operation: yt-dlp timed out" }
                 throw IOException("Recap $operation timed out. Try again.")
             } else {
-                reader.join(1_000)
-                val lines = synchronized(output) { output.toList() }
+                // The process has exited, so both pipes reach EOF. Joining without a short timeout
+                // avoids silently dropping the tail of a slow or large output stream.
+                reader.join()
+                errorReader.join()
+                val lines = synchronized(output) { output.toList() } + synchronized(errors) { errors.toList() }
                 if (process.exitValue() != 0) {
                     val category = failureCategory(lines)
                     recapLogger.warn { "recap $operation: yt-dlp exit=${process.exitValue()} category=$category" }
-                    throw IOException("yt-dlp failed (exit ${process.exitValue()}; $category). Check your connection or update yt-dlp.")
+                    throw IOException("yt-dlp failed (exit ${process.exitValue()}; $category). Check your connection or update yt-dlp from Settings > Downloads.")
                 }
                 lines
             }
