@@ -446,7 +446,8 @@ fun PlayerScreen(
     LaunchedEffect(activeSkipKey) {
         if (activeSkipKey != null) skipPopupSince = positionSeconds
     }
-    LaunchedEffect(activeSkip, settings.autoSkipIntro, settings.autoSkipOutro, activeSkipKey) {
+    LaunchedEffect(activeSkip, settings.autoSkipIntro, settings.autoSkipOutro, activeSkipKey, prankActive) {
+        if (prankActive) return@LaunchedEffect
         val active = activeSkip ?: return@LaunchedEffect
         val autoEnabled = if (active.kind == "outro") settings.autoSkipOutro else settings.autoSkipIntro
         if (!autoEnabled || activeSkipKey in handledSkipKeys) return@LaunchedEffect
