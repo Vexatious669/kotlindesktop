@@ -61,6 +61,7 @@ class ProfileScreenRenderTest {
                         entries = entries,
                         linkedProviders = setOf(AccountService.ANI_LIST),
                         tab = tab,
+                        longestStreak = 12,
                         onTab = {},
                         onProvider = {},
                         error = null,

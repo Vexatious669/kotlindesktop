@@ -169,6 +169,10 @@ data class AppSettings(
     val caveIncognito: Boolean = false,
     val showDiscoButton: Boolean = true,
     val strictFilter: Boolean = false,
+    val dopamineEnabled: Boolean = true,
+    val currentStreak: Int = 0,
+    val lastOpenedDate: String = "",
+    val longestStreak: Int = 0,
 ) {
     val subtitleAppearance: SubtitleAppearance
         get() = SubtitleAppearance(
@@ -377,6 +381,10 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             caveIncognito = properties.getProperty("caveIncognito", "false").toBooleanStrictOrNull() ?: false,
             showDiscoButton = properties.getProperty("showDiscoButton", "true").toBooleanStrictOrNull() ?: true,
             strictFilter = properties.getProperty("strictFilter", "false").toBooleanStrictOrNull() ?: false,
+            dopamineEnabled = properties.getProperty("dopamineEnabled", "true").toBooleanStrictOrNull() ?: true,
+            currentStreak = properties.getProperty("currentStreak", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0,
+            lastOpenedDate = properties.getProperty("lastOpenedDate").orEmpty(),
+            longestStreak = properties.getProperty("longestStreak", "0").toIntOrNull()?.coerceAtLeast(0) ?: 0,
             expServerSelectionAvailability = properties.getProperty("expServerSelectionAvailability", "false").toBooleanStrictOrNull() ?: false,
             expMenuAmbience = properties.getProperty("expMenuAmbience", "false").toBooleanStrictOrNull() ?: false,
             uiLanguage = UiLanguage.parse(properties.getProperty("uiLanguage")),
@@ -502,6 +510,10 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             setProperty("caveIncognito", settings.caveIncognito.toString())
             setProperty("showDiscoButton", settings.showDiscoButton.toString())
             setProperty("strictFilter", settings.strictFilter.toString())
+            setProperty("dopamineEnabled", settings.dopamineEnabled.toString())
+            setProperty("currentStreak", settings.currentStreak.toString())
+            setProperty("lastOpenedDate", settings.lastOpenedDate)
+            setProperty("longestStreak", settings.longestStreak.toString())
             setProperty("expServerSelectionAvailability", settings.expServerSelectionAvailability.toString())
             setProperty("expMenuAmbience", settings.expMenuAmbience.toString())
             setProperty("uiLanguage", settings.uiLanguage.name)
@@ -592,6 +604,9 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
         captionPreset = captionPreset.takeIf { it in captionPresets } ?: "custom",
         keyBindings = keyBindings.withPlayerDefaults(),
         trackingProvider = trackingProvider.takeIf { it in setOf("AUTO", "ANI_LIST", "MY_ANIME_LIST") } ?: "AUTO",
+        currentStreak = currentStreak.coerceAtLeast(0),
+        longestStreak = longestStreak.coerceAtLeast(currentStreak.coerceAtLeast(0)),
+        lastOpenedDate = lastOpenedDate.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }.orEmpty(),
         expSmartDownloadsStartAfter = expSmartDownloadsStartAfter.coerceIn(0, 3),
         expSmartDownloadsFast4K = expSmartDownloadsFast4K && expSmartDownloads,
         autoDetectDirectories = autoDetectDirectories

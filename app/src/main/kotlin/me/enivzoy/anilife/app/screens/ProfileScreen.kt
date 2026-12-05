@@ -146,6 +146,7 @@ private data class ProfileMetrics(
     val activity: List<ActivityDay>,
     val activeDays: Int,
     val streak: Int,
+    val longestStreak: Int,
 )
 
 @Composable
@@ -252,6 +253,7 @@ fun ProfileScreen(
                 entries = entries,
                 linkedProviders = linked,
                 tab = tab,
+                longestStreak = settings.longestStreak,
                 onTab = { tab = it },
                 onProvider = { provider ->
                     onSettingsChange { it.copy(trackingProvider = trackingSettingFor(provider)) }
@@ -391,6 +393,7 @@ internal fun LoadedProfile(
     entries: List<TrackingEntry>,
     linkedProviders: Set<AccountService>,
     tab: Int,
+    longestStreak: Int,
     onTab: (Int) -> Unit,
     onProvider: (AccountService) -> Unit,
     error: String?,
@@ -400,7 +403,7 @@ internal fun LoadedProfile(
     onLogout: () -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val metrics = remember(entries, data) { buildMetrics(entries, data) }
+    val metrics = remember(entries, data, longestStreak) { buildMetrics(entries, data, longestStreak) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -690,6 +693,30 @@ private fun LazyListScope.activityItems(
                 ActivityRow(item, Modifier.padding(horizontal = 24.dp), onOpenAnime)
             }
         }
+    }
+    val listTotal = metrics.list.sumOf { it.count }.coerceAtLeast(metrics.formats.sumOf { it.count })
+    item(key = "activity-favorite-genres") {
+        MetricCard("Favorite Genres", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
+            MetricBars(metrics.genres.take(3), listTotal, "No genre data.")
+        }
+    }
+    item(key = "activity-all-time") {
+        MetricCard("All-Time Stats", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                AllTimeStat(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), "Days watched", Modifier.weight(1f))
+                AllTimeStat(metrics.longestStreak.toString(), "Longest streak", Modifier.weight(1f))
+                AllTimeStat(metrics.episodes.toString(), "Total episodes", Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllTimeStat(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = AniLifeColors.Foreground, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text(label, color = AniLifeColors.MutedForeground, fontSize = 10.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -999,7 +1026,7 @@ private fun ProfileButton(
     }
 }
 
-private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile): ProfileMetrics {
+private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, longestStreak: Int): ProfileMetrics {
     val status = statusCounts(data.statuses, entries)
     val list = statusOrder.map { bucket -> MetricSlice(bucket.label, status[bucket.label] ?: 0, bucket.color) }
         .filter { it.count > 0 }
@@ -1048,6 +1075,7 @@ private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile): Pr
         activity = activity,
         activeDays = activeDays,
         streak = streak(activity),
+        longestStreak = longestStreak.coerceAtLeast(streak(activity)),
     )
 }
 

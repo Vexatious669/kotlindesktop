@@ -457,6 +457,7 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json"),
     SettingSearchEntry("Export MyAnimeList XML", SettingsPage.Data, "mal export xml list"),
     SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
+    SettingSearchEntry("Dopamine", SettingsPage.App, "streak flex privileges daily"),
     SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
     SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
     SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix candidate updates"),
@@ -2564,6 +2565,16 @@ private fun AppSettingsPage(
                 enabled = !checkingForUpdates,
                 onClick = onCheckForUpdates,
             )
+        }
+    }
+    SettingsSection("Preferences") {
+        SettingsRow(
+            "Dopamine",
+            "Flex privileges",
+        ) {
+            SettingsSwitch(settings.dopamineEnabled) { enabled ->
+                onSettingsChange { it.copy(dopamineEnabled = enabled) }
+            }
         }
     }
     SettingsSection("Startup") {
