@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 import org.jetbrains.skia.Image as SkiaImage
 import java.nio.file.Files
@@ -243,8 +244,10 @@ internal class ThumbnailRepository(
                     maxSheets = 80,
                     sourceLabel = "local",
                 )
-                val result = generator.generate(request, directory) { sheet ->
-                    appendGeneratedSheet(media, directory, sheet)
+                val result = withTimeout(LOCAL_GENERATION_TIMEOUT_MS) {
+                    generator.generate(request, directory) { sheet ->
+                        appendGeneratedSheet(media, directory, sheet)
+                    }
                 }
                 if (result.complete) {
                     val current = timelines.value[media.fingerprint]?.index
@@ -289,8 +292,10 @@ internal class ThumbnailRepository(
                     sheetIdOffset = offset,
                     sourceLabel = "remote-window",
                 )
-                val result = generator.generate(request, directory) { sheet ->
-                    appendGeneratedSheet(media, directory, sheet)
+                val result = withTimeout(REMOTE_GENERATION_TIMEOUT_MS) {
+                    generator.generate(request, directory) { sheet ->
+                        appendGeneratedSheet(media, directory, sheet)
+                    }
                 }
                 val latest = timelines.value[media.fingerprint]?.index ?: return@withPermit
                 val window = ThumbnailWindow(start, end)
@@ -368,6 +373,8 @@ internal class ThumbnailRepository(
         private const val WINDOW_NEAR_MS = 10_000L
         private const val WINDOW_DEBOUNCE_MS = 350L
         private const val MAX_REMOTE_WINDOWS = 5
+        private const val LOCAL_GENERATION_TIMEOUT_MS = 10L * 60_000L
+        private const val REMOTE_GENERATION_TIMEOUT_MS = 120_000L
     }
 }
 

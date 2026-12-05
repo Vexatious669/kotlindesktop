@@ -126,14 +126,20 @@ internal class ThumbnailGenerator(
         }
         val timestamps = mutableListOf<Long>()
         val sheets = mutableListOf<GeneratedThumbnailSheet>()
+        val diagnostics = ArrayDeque<String>()
         var emittedLocal = 0
         val offsetMs = if (local == null) request.startMs else 0L
         val queue = LinkedBlockingQueue<String>()
         fun consume(line: String) {
-            val pts = parsePts(line) ?: return
-            synchronized(timestamps) {
-                timestamps += ((offsetMs + (pts * 1000.0).toLong()).coerceAtLeast(0L))
+            val pts = parsePts(line)
+            if (pts != null) {
+                synchronized(timestamps) {
+                    timestamps += ((offsetMs + (pts * 1000.0).toLong()).coerceAtLeast(0L))
+                }
+                return
             }
+            if (diagnostics.size >= 12) diagnostics.removeFirst()
+            diagnostics.addLast(sanitizeFfmpegLine(line))
         }
         suspend fun emitReady(waitForFile: Boolean) {
             while (true) {
@@ -195,7 +201,9 @@ internal class ThumbnailGenerator(
                 }
             }
             if (exit != 0) {
-                thumbnailLogger.warn { "thumbnail generation exited=$exit fingerprint=${media.fingerprint.take(12)}" }
+                thumbnailLogger.warn {
+                    "thumbnail generation exited=$exit fingerprint=${media.fingerprint.take(12)} detail=${diagnostics.joinToString(" | ")}"
+                }
                 return ThumbnailGenerationResult(sheets, false, "ffmpeg exit $exit")
             }
             thumbnailLogger.info {
@@ -343,7 +351,7 @@ internal class ThumbnailGenerator(
             "tile=${grid.columns}x${grid.rows}:padding=${grid.padding}:margin=${grid.margin}"
     }
 
-    private fun buildCommand(
+    internal fun buildCommand(
         executable: String,
         media: ThumbnailMedia,
         filter: String,
@@ -358,8 +366,10 @@ internal class ThumbnailGenerator(
         addAll(listOf("-hide_banner", "-loglevel", "info", "-nostdin", "-y"))
         if (media.localPath == null) {
             addAll(listOf("-protocol_whitelist", "file,http,https,tcp,tls,crypto"))
+            if (media.format.equals("hls", ignoreCase = true) || media.remoteUrl?.contains(".m3u8", ignoreCase = true) == true) {
+                addAll(listOf("-allowed_segment_extensions", "ALL", "-extension_picky", "0"))
+            }
             addAll(listOf("-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "6"))
-            addAll(listOf("-readrate", "4", "-threads", "2"))
             val userAgent = media.headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value
             val referer = media.headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value
             val other = media.headers.filterKeys { !it.equals("User-Agent", true) && !it.equals("Referer", true) }
@@ -389,6 +399,12 @@ internal class ThumbnailGenerator(
     private fun parsePts(line: String): Double? {
         if (!line.contains("pts_time:")) return null
         return Regex("pts_time:(-?[0-9.]+)").find(line)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+    }
+
+    private fun sanitizeFfmpegLine(line: String): String {
+        var text = line.replace(Regex("https?://\\S+"), "<url>")
+        text = text.replace(Regex("(?i)(authorization|cookie)\\s*:\\s*[^,]+"), "${'$'}1: <redacted>")
+        return text.take(240)
     }
 
     companion object {
