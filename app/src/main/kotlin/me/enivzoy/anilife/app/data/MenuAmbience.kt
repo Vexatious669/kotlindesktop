@@ -88,33 +88,50 @@ internal class MenuAmbience(
 	private var previous: String? = null
 	private var closed = false
 
-	fun update(enabled: Boolean, video: Boolean, otherAudio: Boolean) = synchronized(lock) {
-		if (closed) return@synchronized
-		if (this.video && !video) resumeAtNanos = System.nanoTime() + resumeDelayMs * 1_000_000L
-		this.enabled = enabled
-		this.video = video
-		this.otherAudio = otherAudio
-		if (!enabled || video || otherAudio) stopLocked() else if (job == null) {
-			val waitMs = ((resumeAtNanos - System.nanoTime()).coerceAtLeast(0L) + 999_999L) / 1_000_000L
-			job = scope.launch { runSession(waitMs) }
+	fun update(enabled: Boolean, video: Boolean, otherAudio: Boolean) {
+		val detached = synchronized(lock) {
+			if (closed) return@synchronized null
+			if (this.video && !video) resumeAtNanos = System.nanoTime() + resumeDelayMs * 1_000_000L
+			this.enabled = enabled
+			this.video = video
+			this.otherAudio = otherAudio
+			if (!enabled || video || otherAudio) {
+				detachLocked()
+			} else {
+				if (job == null) {
+					val waitMs = ((resumeAtNanos - System.nanoTime()).coerceAtLeast(0L) + 999_999L) / 1_000_000L
+					job = scope.launch { runSession(waitMs) }
+				}
+				null
+			}
 		}
+		pauseQuietly(detached)
 	}
 
-	fun stopForVideo() = synchronized(lock) {
-		if (closed) return@synchronized
-		video = true
-		stopLocked()
+	fun stopForVideo() {
+		val detached = synchronized(lock) {
+			if (closed) return@synchronized null
+			video = true
+			detachLocked()
+		}
+		pauseQuietly(detached)
 	}
 
-	private fun stopLocked() {
-		try {
-			player?.pause()
-		} catch (failure: Exception) {
-			ambienceLogger.warn(failure) { "Could not pause menu ambience" }
-		}
+	/** Clears session state under [lock] and returns the player to pause. Native calls must happen outside the lock. */
+	private fun detachLocked(): AmbiencePlayer? {
+		val detached = player
 		player = null
 		job?.cancel()
 		job = null
+		return detached
+	}
+
+	private fun pauseQuietly(target: AmbiencePlayer?) {
+		try {
+			target?.pause()
+		} catch (failure: Exception) {
+			ambienceLogger.warn(failure) { "Could not pause menu ambience" }
+		}
 	}
 
 	private suspend fun runSession(waitMs: Long) {
@@ -133,15 +150,23 @@ internal class MenuAmbience(
 					synchronized(lock) {
 						if (job !== thisJob || !enabled || video || otherAudio) throw CancellationException("Menu ambience stopped")
 						player = current
-						current.start(path)
-						previous = track
+					}
+					// Native mpv calls run outside the lock so a slow audio device cannot block the UI thread.
+					current.start(path)
+					val stoppedWhileStarting = synchronized(lock) {
+						if (job === thisJob) previous = track
+						job !== thisJob
+					}
+					if (stoppedWhileStarting) {
+						current.pause()
+						throw CancellationException("Menu ambience stopped")
 					}
 					repeat(10) { step ->
 						delay(fadeStepMs)
 						synchronized(lock) {
 							if (job !== thisJob) throw CancellationException("Menu ambience stopped")
-							current.volume(AMBIENCE_VOLUME * (step + 1) / 10)
 						}
+						current.volume(AMBIENCE_VOLUME * (step + 1) / 10)
 					}
 					current.awaitEnd()
 				} catch (cancelled: CancellationException) {
@@ -169,10 +194,14 @@ internal class MenuAmbience(
 		}
 	}
 
-	override fun close() = synchronized(lock) {
-		closed = true
-		stopLocked()
-		scope.cancel()
+	override fun close() {
+		val detached = synchronized(lock) {
+			closed = true
+			val detached = detachLocked()
+			scope.cancel()
+			detached
+		}
+		pauseQuietly(detached)
 	}
 }
 

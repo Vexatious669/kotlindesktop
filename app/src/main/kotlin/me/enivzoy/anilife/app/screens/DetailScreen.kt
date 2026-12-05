@@ -163,6 +163,7 @@ internal fun DetailScreen(
     var mashupStatus by remember(id) { mutableStateOf<String?>(null) }
     var mashupOutput by remember(id) { mutableStateOf<java.nio.file.Path?>(null) }
     var confirmMashup by remember(id) { mutableStateOf(false) }
+    var confirmStopMashup by remember(id) { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     fun searchRecaps(title: String) {
@@ -363,8 +364,16 @@ internal fun DetailScreen(
             },
             onRetry = { if (recapSearchFailed) loadedDetail?.let { searchRecaps(it.title) } else recapError = null },
             onSkip = { nextRecapPage(recapPage)?.let { recapPage = it } ?: run { recapExhausted = true } },
-            onDismiss = { showRecapSelector = false; recapGeneration++; recapJob?.cancel(); isLoadingRecap = false; mashupJob?.cancel() },
-            onVideoSelected = { video ->
+            onDismiss = {
+                // Closing the panel cancels a running mashup, which can represent hours of downloading and rendering.
+                if (mashupBusy) confirmStopMashup = true
+                else { showRecapSelector = false; recapGeneration++; recapJob?.cancel(); isLoadingRecap = false }
+            },
+            onVideoSelected = select@{ video ->
+                if (mashupBusy) {
+                    recapError = "A mashup is being created. Cancel it before playing a recap."
+                    return@select
+                }
                 recapGeneration++
                 val generation = recapGeneration
                 isLoadingRecap = true
@@ -377,7 +386,6 @@ internal fun DetailScreen(
                             recapError = "Couldn't play that recap. Try another video."
                         } else {
                             showRecapSelector = false
-                            mashupJob?.cancel()
                             onPlayRecap("${loadedDetail?.title ?: "Recap"} · ${video.title}", stream)
                         }
                     } catch (cancelled: CancellationException) {
@@ -388,6 +396,27 @@ internal fun DetailScreen(
                         if (generation == recapGeneration) isLoadingRecap = false
                     }
                 }
+            },
+        )
+    }
+    if (confirmStopMashup) {
+        AlertDialog(
+            onDismissRequest = { confirmStopMashup = false },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Stop creating the mashup?") },
+            text = { Text("Closing this panel cancels the mashup. Downloaded episodes and progress will be discarded.") },
+            dismissButton = { TextButton(onClick = { confirmStopMashup = false }) { Text("Keep creating") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmStopMashup = false
+                    mashupJob?.cancel()
+                    showRecapSelector = false
+                    recapGeneration++
+                    recapJob?.cancel()
+                    isLoadingRecap = false
+                }) { Text("Stop and close") }
             },
         )
     }
