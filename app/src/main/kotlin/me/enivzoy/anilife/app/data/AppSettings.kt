@@ -293,10 +293,22 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                 ?.let { AudioLanguages.parse(it)?.code }
                 ?: deviceAudioLanguage(),
             serverPriority = (1..(properties.getProperty("serverPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 3)).map { index ->
-                ServerPreference(properties.getProperty("serverPriority${index}Provider", ""), properties.getProperty("serverPriority${index}Server", ""), properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
+                ServerPreference(
+                    provider = properties.getProperty("serverPriority${index}Provider", ""),
+                    server = properties.getProperty("serverPriority${index}Server", ""),
+                    enabled = properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true,
+                    audioKinds = parseServerAudioKinds(properties.getProperty("serverPriority${index}Audio")),
+                    languages = parseServerLanguages(properties.getProperty("serverPriority${index}Languages")),
+                )
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             caveServerPriority = (1..(properties.getProperty("caveServerPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 0)).map { index ->
-                ServerPreference(properties.getProperty("caveServerPriority${index}Provider", ""), properties.getProperty("caveServerPriority${index}Server", ""), properties.getProperty("caveServerPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true)
+                ServerPreference(
+                    provider = properties.getProperty("caveServerPriority${index}Provider", ""),
+                    server = properties.getProperty("caveServerPriority${index}Server", ""),
+                    enabled = properties.getProperty("caveServerPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true,
+                    audioKinds = parseServerAudioKinds(properties.getProperty("caveServerPriority${index}Audio")),
+                    languages = parseServerLanguages(properties.getProperty("caveServerPriority${index}Languages")),
+                )
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
@@ -426,12 +438,16 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                 setProperty("serverPriority${index + 1}Provider", preference.provider)
                 setProperty("serverPriority${index + 1}Server", preference.server)
                 setProperty("serverPriority${index + 1}Enabled", preference.enabled.toString())
+                setProperty("serverPriority${index + 1}Audio", preference.audioKinds.sorted().joinToString("|"))
+                setProperty("serverPriority${index + 1}Languages", preference.languages.sorted().joinToString("|"))
             }
             setProperty("caveServerPriorityCount", settings.caveServerPriority.size.toString())
             settings.caveServerPriority.forEachIndexed { index, preference ->
                 setProperty("caveServerPriority${index + 1}Provider", preference.provider)
                 setProperty("caveServerPriority${index + 1}Server", preference.server)
                 setProperty("caveServerPriority${index + 1}Enabled", preference.enabled.toString())
+                setProperty("caveServerPriority${index + 1}Audio", preference.audioKinds.sorted().joinToString("|"))
+                setProperty("caveServerPriority${index + 1}Languages", preference.languages.sorted().joinToString("|"))
             }
             setProperty("subtitleLanguage", settings.subtitleLanguage)
             setProperty("subtitlesByDefault", settings.subtitlesByDefault.toString())
@@ -649,4 +665,11 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
         }
     }
 }
+
+private fun parseServerAudioKinds(value: String?): Set<String> =
+    value.orEmpty().split('|').map { it.trim().lowercase() }
+        .filter { it == "sub" || it == "dub" }.toSet()
+
+private fun parseServerLanguages(value: String?): Set<String> =
+    value.orEmpty().split('|').map(String::trim).filter(String::isNotBlank).toSet()
 
