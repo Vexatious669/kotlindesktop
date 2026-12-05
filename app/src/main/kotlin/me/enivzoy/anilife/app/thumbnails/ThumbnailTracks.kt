@@ -187,14 +187,17 @@ internal class ThumbnailTrackLoader(
             nextId++
         }
         if (entries.isEmpty()) return null
+        val complete = playlist.segments.size <= 12
+        val coveredEnd = (entries.maxOfOrNull(ThumbnailEntry::timestampMs) ?: 0L) +
+            (playlist.tiles?.intervalMs ?: 10_000L)
         return ThumbnailIndex(
             fingerprint = media.fingerprint,
             durationMs = media.durationMs,
             generatedAt = System.currentTimeMillis(),
-            complete = playlist.segments.size <= 12,
+            complete = complete,
             sheets = sheets,
             entries = entries.sortedBy(ThumbnailEntry::timestampMs),
-            windows = listOf(ThumbnailWindow(0L, media.durationMs.coerceAtLeast(entries.maxOf(ThumbnailEntry::timestampMs)))),
+            windows = listOf(ThumbnailWindow(0L, if (complete) media.durationMs.coerceAtLeast(coveredEnd) else coveredEnd)),
             source = "hls-image",
         )
     }

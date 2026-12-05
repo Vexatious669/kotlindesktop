@@ -125,46 +125,65 @@ internal class ThumbnailGenerator(
                 "lengthMs=$durationMs source=${request.sourceLabel}"
         }
         val timestamps = mutableListOf<Long>()
-        val emitted = mutableSetOf<Int>()
         val sheets = mutableListOf<GeneratedThumbnailSheet>()
+        var emittedLocal = 0
         val offsetMs = if (local == null) request.startMs else 0L
-        val process = startProcess(command)
-        try {
-            drain(process) { line ->
-                val pts = parsePts(line)
-                if (pts != null) {
-                    synchronized(timestamps) {
-                        timestamps += ((offsetMs + (pts * 1000.0).toLong()).coerceAtLeast(0L))
-                    }
-                }
+        val queue = LinkedBlockingQueue<String>()
+        fun consume(line: String) {
+            val pts = parsePts(line) ?: return
+            synchronized(timestamps) {
+                timestamps += ((offsetMs + (pts * 1000.0).toLong()).coerceAtLeast(0L))
             }
-            val exit = process.waitFor()
-            if (exit != 0) {
-                thumbnailLogger.warn { "thumbnail generation exited=$exit fingerprint=${media.fingerprint.take(12)}" }
-                return ThumbnailGenerationResult(emptyList(), false, "ffmpeg exit $exit")
-            }
-            val snapshot = synchronized(timestamps) { timestamps.toList() }
-            val completeSheets = snapshot.size / FRAMES_PER_SHEET
-            for (localSheet in 0 until completeSheets) {
-                val sheetId = request.sheetIdOffset + localSheet
-                if (sheetId in emitted) continue
-                val file = awaitStableSheet(outputDirectory, sheetId) ?: continue
-                val entries = entriesFor(sheetId, localSheet, snapshot)
-                if (entries.isEmpty()) continue
+        }
+        suspend fun emitReady(waitForFile: Boolean) {
+            while (true) {
+                val snapshot = synchronized(timestamps) { timestamps.toList() }
+                val completeSheets = snapshot.size / FRAMES_PER_SHEET
+                if (emittedLocal >= completeSheets) return
+                val sheetId = request.sheetIdOffset + emittedLocal
+                val file = if (waitForFile) {
+                    awaitStableSheet(outputDirectory, sheetId)
+                } else {
+                    quickStableSheet(outputDirectory, sheetId)
+                } ?: return
+                val entries = entriesFor(sheetId, emittedLocal, snapshot)
+                if (entries.isEmpty()) return
                 val sheet = GeneratedThumbnailSheet(
                     ThumbnailSheetInfo(sheetId, file.name, thumbnailGrid().sheetWidth, thumbnailGrid().sheetHeight),
                     entries,
                 )
-                emitted += sheetId
                 sheets += sheet
                 onSheet(sheet)
+                emittedLocal++
             }
-            val partial = snapshot.size % FRAMES_PER_SHEET
-            if (partial > 0 && (request.sheetIdOffset + completeSheets) !in emitted) {
-                val sheetId = request.sheetIdOffset + completeSheets
+        }
+        val process = startProcess(command)
+        val reader = Thread {
+            runCatching {
+                process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                    lines.forEach { queue.offer(it) }
+                }
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            while (process.isAlive) {
+                currentCoroutineContext().ensureActive()
+                queue.poll(100, TimeUnit.MILLISECONDS)?.let(::consume)
+                emitReady(false)
+            }
+            reader.join(3_000)
+            while (true) {
+                val line = queue.poll() ?: break
+                consume(line)
+            }
+            val exit = process.waitFor()
+            emitReady(true)
+            val snapshot = synchronized(timestamps) { timestamps.toList() }
+            if (snapshot.size % FRAMES_PER_SHEET != 0 && emittedLocal == snapshot.size / FRAMES_PER_SHEET) {
+                val sheetId = request.sheetIdOffset + emittedLocal
                 val file = awaitStableSheet(outputDirectory, sheetId)
                 if (file != null) {
-                    val entries = entriesFor(sheetId, completeSheets, snapshot)
+                    val entries = entriesFor(sheetId, emittedLocal, snapshot)
                     if (entries.isNotEmpty()) {
                         val sheet = GeneratedThumbnailSheet(
                             ThumbnailSheetInfo(sheetId, file.name, thumbnailGrid().sheetWidth, thumbnailGrid().sheetHeight),
@@ -174,6 +193,10 @@ internal class ThumbnailGenerator(
                         onSheet(sheet)
                     }
                 }
+            }
+            if (exit != 0) {
+                thumbnailLogger.warn { "thumbnail generation exited=$exit fingerprint=${media.fingerprint.take(12)}" }
+                return ThumbnailGenerationResult(sheets, false, "ffmpeg exit $exit")
             }
             thumbnailLogger.info {
                 "thumbnail generation done fingerprint=${media.fingerprint.take(12)} frames=${snapshot.size} sheets=${sheets.size}"
@@ -273,25 +296,12 @@ internal class ThumbnailGenerator(
         return process
     }
 
-    private suspend fun drain(process: Process, onLine: (String) -> Unit) {
-        val queue = LinkedBlockingQueue<String>()
-        val thread = Thread {
-            runCatching {
-                process.inputStream.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                    lines.forEach { queue.offer(it) }
-                }
-            }
-        }.apply { isDaemon = true; start() }
-        while (process.isAlive) {
-            currentCoroutineContext().ensureActive()
-            val line = queue.poll(100, TimeUnit.MILLISECONDS)
-            if (line != null) onLine(line)
-        }
-        thread.join(3_000)
-        while (true) {
-            val line = queue.poll() ?: break
-            onLine(line)
-        }
+    private suspend fun quickStableSheet(directory: Path, sheetId: Int): File? {
+        val file = directory.resolve("sheet-%03d.jpg".format(sheetId)).toFile()
+        if (!file.isFile || file.length() <= 0L) return null
+        val first = file.length()
+        delay(25)
+        return file.takeIf { it.length() == first && first > 0L }
     }
 
     private suspend fun awaitStableSheet(directory: Path, sheetId: Int): File? {
