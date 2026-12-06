@@ -4,7 +4,10 @@ import java.nio.file.Files
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -79,6 +82,124 @@ class SmartProviderSelectorTest {
             }
 
             assertEquals(listOf("safe"), called)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun checksEveryProviderOnceWhenPreferredBatchFails() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-routing")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            store.recordSuccess("1", "d", false, 50L)
+            val calls = mutableListOf<String>()
+            SmartProviderSelector(store, maxParallel = 2).select(
+                "1", listOf("a", "b", "c", "d", "e"), false, ProviderSelectionMode.PLAYBACK,
+            ) { provider -> calls += provider; emptyList() }
+            assertEquals(5, calls.size)
+            assertEquals(setOf("a", "b", "c", "d", "e"), calls.toSet())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun manualSearchLimitsProviderCountAndReportsCompletedProgress() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-more")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            val attempted = mutableListOf<String>()
+            val progress = mutableListOf<Pair<Int, Int>>()
+            SmartProviderSelector(store, maxParallel = 4).select(
+                "1", listOf("a", "b", "c", "d", "e"), false, ProviderSelectionMode.PLAYBACK,
+                maxProviders = 4,
+                onAttempt = { attempted += it },
+                onProgress = { done, total -> progress += done to total },
+            ) { emptyList() }
+            assertEquals(setOf("a", "b", "c", "d"), attempted.toSet())
+            assertEquals((1..4).map { it to 4 }, progress)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun providerErrorsAreDistinguishedFromEmptyResults() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-errors")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            var failures = 0
+            var attempts = 0
+            SmartProviderSelector(store, maxParallel = 2).select(
+                "1", listOf("error", "empty"), false, ProviderSelectionMode.PLAYBACK,
+                onFailure = { failures++ }, onAttempt = { attempts++ },
+            ) { provider -> if (provider == "error") error("lookup failed") else emptyList() }
+            assertEquals(2, attempts)
+            assertEquals(1, failures)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun disabledSourcesDoNotStopOrTriggerEarlyPlayback() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-filter")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            val emitted = mutableListOf<String>()
+            val result = SmartProviderSelector(store, maxParallel = 1).select(
+                "1", listOf("disabled", "enabled"), false, ProviderSelectionMode.PLAYBACK,
+                acceptSource = { it.provider != "disabled" },
+                onSource = { emitted += it.provider },
+            ) { provider -> listOf(source(provider)) }
+            assertEquals(listOf("enabled"), emitted)
+            assertEquals(setOf("disabled", "enabled"), result.map { it.provider }.toSet())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancellationStopsChildrenWithoutRecordingFailure() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-cancel")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            val running = AtomicInteger()
+            val started = CompletableDeferred<Unit>()
+            val job = launch {
+                SmartProviderSelector(store).select(
+                    "1", listOf("a", "b"), false, ProviderSelectionMode.PLAYBACK,
+                ) {
+                    if (running.incrementAndGet() == 2) started.complete(Unit)
+                    try { delay(10_000); emptyList() } finally { running.decrementAndGet() }
+                }
+            }
+            started.await()
+            assertEquals(2, running.get())
+            job.cancelAndJoin()
+            assertEquals(0, running.get())
+            assertTrue(store.snapshot().isEmpty())
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun overallBudgetKeepsCompletedResults() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-budget")
+        try {
+            val store = SeriesProviderPerformanceStore(root.resolve("performance.properties").toFile())
+            var timedOut = false
+            val result = SmartProviderSelector(store, maxParallel = 2).select(
+                "1", listOf("fast", "slow", "untried"), false, ProviderSelectionMode.PLAYBACK,
+                lookupTimeoutMs = 1_000L, onBudgetExhausted = { timedOut = true },
+            ) { provider ->
+                if (provider != "fast") delay(10_000)
+                listOf(source(provider))
+            }
+            assertEquals(listOf("fast"), result.map { it.provider })
+            assertTrue(timedOut)
         } finally {
             root.toFile().deleteRecursively()
         }

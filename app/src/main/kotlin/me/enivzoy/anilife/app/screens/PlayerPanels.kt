@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -59,6 +60,11 @@ internal fun PlayerPanelLayer(
     onDismiss: () -> Unit,
     sources: List<AnimeVideoSource>,
     selectedSourceUrl: String?,
+    canFindMore: Boolean,
+    searchingServers: Boolean,
+    serverSearchStatus: String?,
+    onFindMore: () -> Unit,
+    onCancelFindMore: () -> Unit,
     subtitles: List<PlayerSubtitleTrack>,
     subtitleSources: List<AnimeSubtitleSource>,
     audioChoices: List<PlayerAudioChoice>,
@@ -102,7 +108,7 @@ internal fun PlayerPanelLayer(
             }
             Spacer(Modifier.height(12.dp))
             when (panel) {
-                "sources" -> SourcesPanel(sources, selectedSourceUrl, subtitles, onSourceSelect)
+                "sources" -> SourcesPanel(sources, selectedSourceUrl, subtitles, canFindMore, searchingServers, serverSearchStatus, onFindMore, onCancelFindMore, onSourceSelect)
                 "audio" -> AudioPanel(audioChoices, audioResolving, audioError, onAudioChoice)
                 "episodes" -> EpisodesPanel(episodes, currentEpisode, posterUrl, onEpisodeSelect)
                 "subtitles" -> SubtitlesPanel(subtitles, subtitleSources, onSubtitleSelect)
@@ -117,8 +123,19 @@ private fun ColumnScope.SourcesPanel(
     sources: List<AnimeVideoSource>,
     selectedUrl: String?,
     subtitles: List<PlayerSubtitleTrack>,
+    canFindMore: Boolean,
+    searching: Boolean,
+    status: String?,
+    onFindMore: () -> Unit,
+    onCancel: () -> Unit,
     onSelect: (AnimeVideoSource) -> Unit,
 ) {
+    if (canFindMore) {
+        OutlinedButton(onClick = if (searching) onCancel else onFindMore) {
+            Text(if (searching) "Cancel search" else "Find more servers")
+        }
+        status?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)) }
+    }
     if (sources.isEmpty()) {
         EmptyPanelMessage("No servers are available for this episode.")
         return

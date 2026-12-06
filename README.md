@@ -58,10 +58,10 @@ If the interface cannot be navigated, force English for the process with JVM pro
 
 ### Homepage and servers
 
-- Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling.
-- Drag homepage or server handles near the panel edges to scroll while reordering. **Arrange Home** also lets you hide rows.
-- In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Disabled servers are excluded from playback and downloads, including manual selection.
-- Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream, and playback does not automatically retry another server after failure.
+- Homepage categories offer up to three pages of 21 titles where available. Enable **Infinite homepage rows** under **Settings > App > Experimental** for continuous scrolling. **Arrange Home** lets you reorder or hide rows.
+- In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Use the inspector to enable, disable, pin, move or assign servers; search, filters and grid density help navigate larger lists. Disabled servers are excluded from playback and downloads, including manual selection.
+- Optional automatic priority uses audio previously observed across episodes, not guaranteed availability. Pins hold their position in the full list, including disabled servers; switching back to manual restores the saved manual order.
+- Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream. Use **Find more servers** in the experimental Watch Now selector or player Sources panel to search another bounded batch without stopping playback. If playback fails, the player can retry alternatives and look for more providers; discovery does not guarantee a stream will play.
 
 ### Providers and safety
 

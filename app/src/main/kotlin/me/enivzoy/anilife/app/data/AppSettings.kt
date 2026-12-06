@@ -78,6 +78,8 @@ data class AppSettings(
     val preferredAudioLanguage: String? = deviceAudioLanguage(),
     val serverPriority: List<ServerPreference> = emptyList(),
     val caveServerPriority: List<ServerPreference> = emptyList(),
+    val serverGridDensity: String = "3x6",
+    val serverPriorityMode: ServerPriorityMode = ServerPriorityMode.MANUAL,
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
     val autoplayNextEpisode: Boolean = true,
@@ -276,7 +278,10 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
 
     fun update(transform: (AppSettings) -> AppSettings) = synchronized(lock) {
         val current = mutableSettings.value
-        val updated = preserveHolidayOverrides(current, transform(current).validated())
+        val candidate = preserveHolidayOverrides(current, transform(current).validated())
+        val updated = if (candidate.serverPriority.any { it.priorityMode != candidate.serverPriorityMode }) {
+            candidate.copy(serverPriority = candidate.serverPriority.map { it.copy(priorityMode = candidate.serverPriorityMode) })
+        } else candidate
         if (updated == current) return@synchronized
         writeSettings(updated)
         mutableSettings.value = updated
@@ -306,6 +311,8 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                     enabled = properties.getProperty("serverPriority${index}Enabled", "true").toBooleanStrictOrNull() ?: true,
                     audioKinds = parseServerAudioKinds(properties.getProperty("serverPriority${index}Audio")),
                     languages = parseServerLanguages(properties.getProperty("serverPriority${index}Languages")),
+                    pinnedPosition = properties.getProperty("serverPriority${index}PinnedPosition")?.toIntOrNull()?.takeIf { it >= 0 },
+                    priorityMode = parseServerPriorityMode(properties.getProperty("serverPriorityMode")),
                 )
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
             caveServerPriority = (1..(properties.getProperty("caveServerPriorityCount")?.toIntOrNull()?.coerceIn(0, 10000) ?: 0)).map { index ->
@@ -317,6 +324,8 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                     languages = parseServerLanguages(properties.getProperty("caveServerPriority${index}Languages")),
                 )
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
+            serverGridDensity = properties.getProperty("serverGridDensity", "3x6").takeIf { it in setOf("3x6", "4x5", "5x4") } ?: "3x6",
+            serverPriorityMode = parseServerPriorityMode(properties.getProperty("serverPriorityMode")),
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
             autoplayNextEpisode = properties.getProperty("autoplayNextEpisode", "true").toBooleanStrictOrNull() ?: true,
@@ -454,7 +463,10 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                 setProperty("serverPriority${index + 1}Enabled", preference.enabled.toString())
                 setProperty("serverPriority${index + 1}Audio", preference.audioKinds.sorted().joinToString("|"))
                 setProperty("serverPriority${index + 1}Languages", preference.languages.sorted().joinToString("|"))
+                preference.pinnedPosition?.let { setProperty("serverPriority${index + 1}PinnedPosition", it.toString()) }
             }
+            setProperty("serverPriorityMode", settings.serverPriorityMode.name)
+            setProperty("serverGridDensity", settings.serverGridDensity)
             setProperty("caveServerPriorityCount", settings.caveServerPriority.size.toString())
             settings.caveServerPriority.forEachIndexed { index, preference ->
                 setProperty("caveServerPriority${index + 1}Provider", preference.provider)

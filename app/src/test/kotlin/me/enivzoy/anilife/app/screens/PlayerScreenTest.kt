@@ -8,8 +8,33 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class PlayerScreenTest {
+    @Test
+    fun exhaustedPlaybackSearchesOneBatchAndOffersManualContinuation() = runBlocking {
+        var calls = 0
+        var applied = emptyList<String>()
+        val lookup: suspend () -> Pair<List<String>, Int> = {
+            calls++
+            listOf("source-$calls") to 8
+        }
+        val (remaining, switched) = searchOneServerBatch(lookup) { sources ->
+            applied = sources
+            false
+        }
+        assertEquals(1, calls)
+        assertEquals(listOf("source-1"), applied)
+        assertFalse(switched)
+        assertEquals(8, remaining)
+        assertEquals("No playable fallback found. Select Find more servers to search 8 remaining providers.", serverSearchFinishedStatus(switched, true, remaining))
+        searchOneServerBatch(lookup) { true }
+        assertEquals(2, calls)
+        assertEquals("No more providers to search.", serverSearchFinishedStatus(false, true, 0))
+        assertEquals("Found another server.", serverSearchFinishedStatus(true, true, 3))
+        assertEquals("Search complete: 3 providers remaining.", serverSearchFinishedStatus(false, false, 3))
+    }
+
     @Test
     fun estimatesEpisodeEndFromLocalSystemTimeAndWrapsMidnight() {
         assertEquals("3:05", estimateEpisodeEndTime(LocalTime.of(2, 39), 26))

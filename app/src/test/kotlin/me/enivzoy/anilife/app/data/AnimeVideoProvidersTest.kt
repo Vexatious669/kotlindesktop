@@ -24,6 +24,9 @@ class AnimeVideoProvidersTest {
             val providers = AnimeVideoProviders(manualOnly = true, files = WasmProviderFileStore(root))
             assertEquals(listOf(AnimeEpisode(1.0, null), AnimeEpisode(2.0, null)), providers.episodes(20, 2, 20))
             assertEquals(emptyList(), providers.sources(20, 20, listOf("Naruto"), 1.0, false))
+            var remaining = -1
+            assertEquals(emptyList(), providers.sources(20, 20, listOf("Naruto"), 1.0, false, findMore = true, onRemaining = { remaining = it }))
+            assertEquals(0, remaining)
         } finally {
             root.toFile().deleteRecursively()
         }
