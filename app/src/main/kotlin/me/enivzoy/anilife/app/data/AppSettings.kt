@@ -101,6 +101,13 @@ data class AppSettings(
     val trackingProvider: String = "AUTO",
     val checkUpdatesOnLaunch: Boolean = true,
     val updateChannel: UpdateChannel = UpdateChannel.RELEASE,
+    val episodeNotifications: Boolean = true,
+    val backgroundEpisodeChecks: Boolean = false,
+    val episodeCheckIntervalMinutes: Int = 15,
+    val downloadNotifications: Boolean = false,
+    val desktopNotifications: Boolean = false,
+    val hideDesktopNotificationDetails: Boolean = false,
+    val muteNotificationsDuringPlayback: Boolean = true,
     val captionFont: String = "sans-serif",
     val captionFontFile: String = "",
     val buttonColor: String = "#87D66A",
@@ -333,6 +340,13 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             subtitleScale = properties.getProperty("subtitleScale", "1.0").toFloatOrNull() ?: 1f,
             checkUpdatesOnLaunch = properties.getProperty("checkUpdatesOnLaunch", "true").toBooleanStrictOrNull() ?: true,
             updateChannel = UpdateChannel.parse(properties.getProperty("updateChannel")),
+            episodeNotifications = properties.getProperty("episodeNotifications", "true").toBooleanStrictOrNull() ?: true,
+            backgroundEpisodeChecks = properties.getProperty("backgroundEpisodeChecks", "false").toBooleanStrictOrNull() ?: false,
+            episodeCheckIntervalMinutes = properties.getProperty("episodeCheckIntervalMinutes")?.toIntOrNull()?.takeIf { it in setOf(15, 30, 60) } ?: 15,
+            downloadNotifications = properties.getProperty("downloadNotifications", "false").toBooleanStrictOrNull() ?: false,
+            desktopNotifications = properties.getProperty("desktopNotifications", "false").toBooleanStrictOrNull() ?: false,
+            hideDesktopNotificationDetails = properties.getProperty("hideDesktopNotificationDetails", "false").toBooleanStrictOrNull() ?: false,
+            muteNotificationsDuringPlayback = properties.getProperty("muteNotificationsDuringPlayback", "true").toBooleanStrictOrNull() ?: true,
             captionFont = properties.getProperty("captionFont", "sans-serif"),
             captionFontFile = resolvePortableFontPath(properties.getProperty("captionFontFile", ""), System.getProperty("os.name"), portableUserDataDirectory()),
             buttonColor = properties.getProperty("buttonColor", "#87D66A"),
@@ -470,6 +484,13 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             setProperty("subtitleScale", settings.subtitleScale.toString())
             setProperty("checkUpdatesOnLaunch", settings.checkUpdatesOnLaunch.toString())
             setProperty("updateChannel", settings.updateChannel.name)
+            setProperty("episodeNotifications", settings.episodeNotifications.toString())
+            setProperty("backgroundEpisodeChecks", settings.backgroundEpisodeChecks.toString())
+            setProperty("episodeCheckIntervalMinutes", settings.episodeCheckIntervalMinutes.toString())
+            setProperty("downloadNotifications", settings.downloadNotifications.toString())
+            setProperty("desktopNotifications", settings.desktopNotifications.toString())
+            setProperty("hideDesktopNotificationDetails", settings.hideDesktopNotificationDetails.toString())
+            setProperty("muteNotificationsDuringPlayback", settings.muteNotificationsDuringPlayback.toString())
             setProperty("captionFont", settings.captionFont)
             setProperty("captionFontFile", settings.captionFontFile)
             setProperty("buttonColor", settings.buttonColor)
@@ -610,6 +631,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
         appFontFile = appFontFile.take(2048),
         downloadDirectory = downloadDirectory?.let { runCatching { Path.of(it).toAbsolutePath().normalize().toString() }.getOrNull() },
         preferredResolution = preferredResolution.takeIf { it in resolutionChoices } ?: "auto",
+        episodeCheckIntervalMinutes = episodeCheckIntervalMinutes.takeIf { it in setOf(15, 30, 60) } ?: 15,
         discordApplicationId = discordApplicationId.filter(Char::isDigit).take(20),
         homeSectionOrder = HomeSection.normalizeOrder(homeSectionOrder),
         hiddenHomeSections = hiddenHomeSections.intersect(HomeSection.entries.toSet()),

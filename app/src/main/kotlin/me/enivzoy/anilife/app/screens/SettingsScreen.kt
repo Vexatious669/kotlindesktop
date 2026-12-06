@@ -184,6 +184,7 @@ internal fun SettingsScreen(
     autoDetectScan: AutoDetectScan? = null,
     autoDetectRunning: Boolean = false,
     autoDetectStatus: String? = null,
+    releaseNotifier: me.enivzoy.anilife.app.data.ReleaseNotifier? = null,
     modifier: Modifier = Modifier,
 ) {
     var page by remember { mutableStateOf(SettingsPage.Player) }
@@ -314,7 +315,7 @@ internal fun SettingsScreen(
                                         onSettingsChange = onSettingsChange,
                                         onDiscordConnect = onDiscordConnect,
                                     )
-                                    SettingsPage.Notifications -> NotificationSettings()
+                                    SettingsPage.Notifications -> NotificationSettings(settings, onSettingsChange, releaseNotifier, caveMode)
                                     SettingsPage.Content -> ContentSettings(settings, onSettingsChange)
                                     SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange, appearancePresetTarget) { appearancePresetTarget = null }
                                     SettingsPage.Data -> DataSettings(settings, onSettingsChange, repository)
@@ -441,6 +442,9 @@ SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebi
     SettingSearchEntry("Video providers", SettingsPage.Servers, "providers servers streaming wasm extensions"),
     SettingSearchEntry("Discord Rich Presence", SettingsPage.Accounts, "discord activity status watching idle connect"),
     SettingSearchEntry("Discord Application ID", SettingsPage.Accounts, "discord developer application id"),
+    SettingSearchEntry("Episode notices", SettingsPage.Notifications, "airing release notifications check interval"),
+    SettingSearchEntry("Download notices", SettingsPage.Notifications, "download alerts success failure"),
+    SettingSearchEntry("Desktop pop-ups", SettingsPage.Notifications, "notifications privacy hide playback quiet"),
     SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native"),
     SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh"),
     SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview"),
@@ -1976,11 +1980,69 @@ private fun AccountSettings(
 }
 
 @Composable
-private fun NotificationSettings() {
-    SettingsNote(
-        "New episodes for titles you follow, release reminders and AniList activity will appear in " +
-            "Notifications once accounts are connected.",
-    )
+private fun NotificationSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    notifier: me.enivzoy.anilife.app.data.ReleaseNotifier?,
+    caveMode: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    val status = notifier?.status?.collectAsState()?.value
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    SettingsNote("Episode notices use AniList airing information for titles in your library. Airing does not guarantee a playable stream.")
+    SettingsRow("Episode notices", "Add new episodes to the in-app notification feed.") {
+        SettingsSwitch(settings.episodeNotifications) { value -> onSettingsChange { it.copy(episodeNotifications = value) } }
+    }
+    SettingsRow("Check while AniLife is running", "Optional periodic checks on any page; no checks when AniLife has exited.") {
+        SettingsSwitch(settings.backgroundEpisodeChecks) { value -> onSettingsChange { it.copy(backgroundEpisodeChecks = value) } }
+    }
+    SettingsRow("Check interval", "Controls running-app checks. The feed refreshes every 15 minutes when running-app checks are off.") {
+        SettingsSegmented(listOf("15" to "15 min", "30" to "30 min", "60" to "60 min"), settings.episodeCheckIntervalMinutes.toString()) { value ->
+            onSettingsChange { it.copy(episodeCheckIntervalMinutes = value.toInt()) }
+        }
+    }
+    val lastCheck = status?.lastSuccess?.takeIf { it > 0 }?.let {
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm"))
+    }
+    SettingsRow("Episode check", when {
+        caveMode -> "Unavailable in this mode."
+        status?.checking == true -> "Checking…"
+        status?.failed == true -> "Last check failed. Check your connection and try again." + (lastCheck?.let { " Last successful check: $it." } ?: "")
+        lastCheck != null -> "Last successful check: $lastCheck; ${status?.added ?: 0} new notice(s)."
+        else -> "No successful check this session."
+    }) {
+        SettingsButton("Check now", enabled = notifier != null && settings.episodeNotifications && !caveMode && status?.checking != true) {
+            scope.launch {
+                try { notifier?.check() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { /* The notifier exposes the failure in its status. */ }
+            }
+        }
+    }
+    SettingsRow("Download notices", "Add completed and failed downloads to the in-app feed.") {
+        SettingsSwitch(settings.downloadNotifications) { value -> onSettingsChange { it.copy(downloadNotifications = value) } }
+    }
+    SettingsRow("Desktop pop-ups", "Show optional operating-system notifications when supported.") {
+        SettingsSwitch(settings.desktopNotifications) { value -> onSettingsChange { it.copy(desktopNotifications = value) } }
+    }
+    SettingsRow("Hide pop-up details", "Do not show titles in desktop notifications.") {
+        SettingsSwitch(settings.hideDesktopNotificationDetails) { value -> onSettingsChange { it.copy(hideDesktopNotificationDetails = value) } }
+    }
+    SettingsRow("Quiet during playback", "Suppress desktop pop-ups while playing video; notices remain in the feed.") {
+        SettingsSwitch(settings.muteNotificationsDuringPlayback) { value -> onSettingsChange { it.copy(muteNotificationsDuringPlayback = value) } }
+    }
+    SettingsRow("Test desktop pop-up", testStatus ?: "Send a generic test notification; system permissions may still suppress it.") {
+        SettingsButton("Test", enabled = settings.desktopNotifications && !caveMode) {
+            testStatus = when (me.enivzoy.anilife.app.data.DesktopNotifications.notify(me.enivzoy.anilife.app.data.DesktopNotificationRequest())) {
+                me.enivzoy.anilife.app.data.DesktopNotificationResult.Sent -> "Sent to the system. If it did not appear, check notification permissions."
+                me.enivzoy.anilife.app.data.DesktopNotificationResult.Unsupported -> "System tray notifications are unavailable on this device."
+                me.enivzoy.anilife.app.data.DesktopNotificationResult.Disabled -> "Desktop pop-ups are disabled."
+                me.enivzoy.anilife.app.data.DesktopNotificationResult.PrivateSuppressed -> "Notifications are suppressed in private mode."
+                me.enivzoy.anilife.app.data.DesktopNotificationResult.Failed -> "Could not send the test notification."
+            }
+        }
+    }
+    SettingsNote("Manage and clear your in-app notification history on the Notifications page. Desktop pop-ups depend on system notification settings.")
 }
 
 @Composable

@@ -52,5 +52,22 @@ class AniListScheduleTest {
         assertFailsWith<IllegalArgumentException> { client.scheduleRange(100, 100) }
         assertFailsWith<IllegalArgumentException> { client.scheduleRange(-1, 100) }
         assertFailsWith<IllegalArgumentException> { client.scheduleRange(100, Int.MAX_VALUE.toLong() + 1) }
+        Unit
+    }
+
+    @Test
+    fun malformedScheduleIsNotReportedAsAnEmptySuccess() = runBlocking {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val response = "{\"data\":{\"Page\":{\"airingSchedules\":[]}}}".toByteArray()
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val client = AniListClient(HttpClient.newHttpClient(), "http://127.0.0.1:${server.address.port}/")
+            assertFailsWith<AniListException> { client.scheduleRange(100, 200) }
+        } finally { server.stop(0) }
+        Unit
     }
 }

@@ -125,8 +125,11 @@ class AniListRepository(
         client.scheduleRange(from, until, showAdult = onlyAdult)
 
     /** What has aired in the last [hours], used to announce new episodes of library titles. */
-    suspend fun recentlyAired(hours: Int): List<me.enivzoy.anilife.core.model.AiringEntry> =
-        client.schedule(days = 1, since = System.currentTimeMillis() / 1000 - hours * 3600L)
+    suspend fun recentlyAired(hours: Int): List<me.enivzoy.anilife.core.model.AiringEntry> {
+        require(hours in 1..48) { "Airing lookback must be between 1 and 48 hours." }
+        val now = System.currentTimeMillis() / 1000
+        return client.scheduleRange(now - hours * 3600L, now + 1, maxAgeSeconds = 0)
+    }
 
     suspend fun random(): AnimeCard? = client.random(showAdult = onlyAdult)
 

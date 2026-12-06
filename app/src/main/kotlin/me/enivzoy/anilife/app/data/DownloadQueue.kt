@@ -13,6 +13,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -22,6 +23,19 @@ import java.util.UUID
 private val downloadLogger = KotlinLogging.logger {}
 
 enum class DownloadStatus { Queued, Running, Done, Failed, Cancelled }
+
+enum class DownloadEventOutcome { Success, Failure }
+
+/** A terminal download attempt; cover is included only when it is an opaque identifier, not a URL or path. */
+data class DownloadTerminalEvent(
+    val jobId: String,
+    val title: String,
+    val episode: Double,
+    val audio: String,
+    val outcome: DownloadEventOutcome,
+    val animeId: Long? = null,
+    val cover: String? = null,
+)
 
 // lets tests drive the queue without network or files
 fun interface DownloadRunner {
@@ -58,12 +72,19 @@ data class DownloadJob(
 internal fun downloadProgressFraction(downloaded: Long, total: Long?): Float =
     if (total != null && total > 0L) (downloaded.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f) else 0f
 
+/**
+ * [onTerminalEvent] runs on the download coroutine after a successful or failed attempt.
+ * It is not called for cancellation, queue observation, progress, or source-level retries.
+ * A manual retry is a new attempt and can produce another event for the same job ID.
+ * Callbacks should return promptly; exceptions are isolated from the download.
+ */
 class DownloadQueueManager(
     private val repository: AniListRepository?,
     private val scope: CoroutineScope,
     private val concurrency: Int = 3,
     private val runner: DownloadRunner? = null,
     private val performance: SeriesProviderPerformanceStore = SeriesProviderPerformanceStoreInstance,
+    private val onTerminalEvent: ((DownloadTerminalEvent) -> Unit)? = null,
 ) {
     private val _jobs = MutableStateFlow<List<DownloadJob>>(emptyList())
     val jobs: StateFlow<List<DownloadJob>> = _jobs.asStateFlow()
@@ -148,19 +169,17 @@ class DownloadQueueManager(
                         }
                     }
                     coroutineContext.ensureActive()
-                    _jobs.update { list ->
-                        list.map {
-                            if (it.id == job.id) it.copy(
-                                status = DownloadStatus.Done,
-                                localEpisode = result,
-                                downloaded = result.bytes,
-                                total = result.bytes,
-                                progressFraction = 1f,
-                            ) else it
-                        }
+                    val completed = finishJob(job.id) {
+                        it.copy(
+                            status = DownloadStatus.Done,
+                            localEpisode = result,
+                            downloaded = result.bytes,
+                            total = result.bytes,
+                            progressFraction = 1f,
+                        )
                     }
-                    val completed = _jobs.value.firstOrNull { it.id == job.id && it.status == DownloadStatus.Done }
                     if (completed != null) {
+                        notifyTerminal(completed, DownloadEventOutcome.Success)
                         try {
                             job.onDownloaded?.invoke(completed, result)
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -170,10 +189,22 @@ class DownloadQueueManager(
                         }
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    _jobs.update { list -> list.map { if (it.id == job.id) it.copy(status = DownloadStatus.Cancelled) else it } }
+                    _jobs.update { list ->
+                        list.map {
+                            if (it.id == job.id && it.status == DownloadStatus.Running) it.copy(status = DownloadStatus.Cancelled) else it
+                        }
+                    }
                     throw e
                 } catch (t: Throwable) {
                     transferDurations.remove(job.id)
+                    if (!coroutineContext.isActive) {
+                        _jobs.update { list ->
+                            list.map {
+                                if (it.id == job.id && it.status == DownloadStatus.Running) it.copy(status = DownloadStatus.Cancelled) else it
+                            }
+                        }
+                        coroutineContext.ensureActive()
+                    }
                     job.provider?.let { provider ->
                         job.anime?.let { anime ->
                             performance.recordFailure(
@@ -184,18 +215,39 @@ class DownloadQueueManager(
                             )
                         }
                     }
-                    _jobs.update { list ->
-                        list.map {
-                            if (it.id == job.id) it.copy(
-                                status = DownloadStatus.Failed,
-                                error = t.message?.takeIf(String::isNotBlank) ?: "The video download failed.",
-                            ) else it
-                        }
+                    val failed = finishJob(job.id) {
+                        it.copy(
+                            status = DownloadStatus.Failed,
+                            error = t.message?.takeIf(String::isNotBlank) ?: "The video download failed.",
+                        )
                     }
+                    if (failed != null) notifyTerminal(failed, DownloadEventOutcome.Failure)
                 }
             }
         }
         handles[job.id] = handle
+    }
+
+    private fun finishJob(id: String, terminal: (DownloadJob) -> DownloadJob): DownloadJob? {
+        while (true) {
+            val jobs = _jobs.value
+            val current = jobs.firstOrNull { it.id == id && it.status == DownloadStatus.Running } ?: return null
+            val finished = terminal(current)
+            if (_jobs.compareAndSet(jobs, jobs.map { if (it.id == id) finished else it })) return finished
+        }
+    }
+
+    private fun notifyTerminal(job: DownloadJob, outcome: DownloadEventOutcome) {
+        try {
+            val cover = job.anime?.cover?.takeIf {
+                it.isNotBlank() && it != "." && it != ".." && it.all { c ->
+                    c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '-' || c == '_' || c == '.'
+                }
+            }
+            onTerminalEvent?.invoke(DownloadTerminalEvent(job.id, job.title, job.episode, job.audio, outcome, job.anime?.id, cover))
+        } catch (_: Throwable) {
+            downloadLogger.warn { "download notification callback failed job=${job.id}" }
+        }
     }
 
     // Sources are signed and expire, so every attempt resolves again instead of reusing the queued URL.
@@ -299,7 +351,6 @@ class DownloadQueueManager(
     }
 
     fun cancel(id: String) {
-        handles[id]?.cancel()
         _jobs.update { list ->
             list.map {
                 if (it.id == id && (it.status == DownloadStatus.Queued || it.status == DownloadStatus.Running)) {
@@ -307,6 +358,7 @@ class DownloadQueueManager(
                 } else it
             }
         }
+        handles[id]?.cancel()
     }
 
     fun retry(id: String) {

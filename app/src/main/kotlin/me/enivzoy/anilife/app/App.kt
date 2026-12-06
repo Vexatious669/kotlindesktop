@@ -247,7 +247,19 @@ private fun AniLifeAppContent(
     val availableUpdate by updater.update.collectAsState()
     val scope = rememberCoroutineScope()
     val downloadScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
-    val downloadQueue = remember(repository) { DownloadQueueManager(repository, downloadScope, 2) }
+    val downloadQueue = remember(repository) {
+        DownloadQueueManager(repository, downloadScope, 2, onTerminalEvent = { event ->
+            if (settingsStore.settings.value.downloadNotifications) {
+                NoticeStoreInstance.add(
+                    kind = "download",
+                    title = event.title,
+                    body = if (event.outcome == me.enivzoy.anilife.app.data.DownloadEventOutcome.Success)
+                        "Episode ${event.episode} downloaded" else "Episode ${event.episode} download failed",
+                    animeId = event.animeId,
+                )
+            }
+        })
+    }
     val caveDownloads = remember { me.enivzoy.anilife.app.data.CaveDownloads(downloadScope) }
     val upscaleQueue = remember(repository) { UpscaleQueueManager(repository, scope) }
     val downloadJobs by downloadQueue.jobs.collectAsState()
@@ -260,6 +272,12 @@ private fun AniLifeAppContent(
     val autoDetectStatus by autoDetect.status.collectAsState()
     val settings by settingsStore.settings.collectAsState()
     val discordState by discordPresence.state.collectAsState()
+    val notices by NoticeStoreInstance.notices.collectAsState()
+    LaunchedEffect(settings.episodeNotifications, settings.backgroundEpisodeChecks, settings.episodeCheckIntervalMinutes, isSillyMode) {
+        if (settings.episodeNotifications && settings.backgroundEpisodeChecks && !isSillyMode) {
+            me.enivzoy.anilife.app.data.runEpisodeNotificationChecks(settings.episodeCheckIntervalMinutes, check = { releaseNotifier.check() })
+        }
+    }
     val smartDownloaded = remember(repository) { java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
     val smartUpscales = remember(repository) { java.util.concurrent.ConcurrentHashMap.newKeySet<String>() }
     val smartDownloadIds = remember(repository) { mutableMapOf<String, MutableSet<String>>() }
@@ -269,6 +287,36 @@ private fun AniLifeAppContent(
     }
     val backStack = remember { mutableStateListOf<Screen>() }
     var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+    LaunchedEffect(settings.desktopNotifications, settings.hideDesktopNotificationDetails, settings.muteNotificationsDuringPlayback, isSillyMode, screen is Screen.Player) {
+        val bridge = me.enivzoy.anilife.app.data.DesktopNotifications
+        bridge.setEnabled(settings.desktopNotifications)
+        if (settings.desktopNotifications && !isSillyMode && !(settings.muteNotificationsDuringPlayback && screen is Screen.Player)) {
+            var pending = 0
+            var firstTitle: String? = null
+            var delivery: kotlinx.coroutines.Job? = null
+            NoticeStoreInstance.newNoticeEvents.collect { notice ->
+                if (notice.kind == "airing" || notice.kind == "download") {
+                    pending++
+                    if (pending == 1) firstTitle = notice.title
+                    if (delivery?.isActive != true) {
+                        delivery = launch {
+                            kotlinx.coroutines.delay(2_000)
+                            val request = me.enivzoy.anilife.app.data.DesktopNotificationRequest(
+                                content = if (!settings.hideDesktopNotificationDetails && pending == 1)
+                                    me.enivzoy.anilife.app.data.DesktopNotificationContent.Title
+                                else me.enivzoy.anilife.app.data.DesktopNotificationContent.Generic,
+                                title = firstTitle,
+                                count = pending,
+                            )
+                            bridge.notify(request)
+                            pending = 0
+                            firstTitle = null
+                        }
+                    }
+                }
+            }
+        }
+    }
     val mergedAudioKeys = remember { mutableStateOf(emptySet<String>()) }
     var playerResolveJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     LaunchedEffect(screen is Screen.Player) {
@@ -995,6 +1043,7 @@ private fun AniLifeAppContent(
                 downloadProgress = downloadQueueProgress(if (isSillyMode) caveDownloadJobs else downloadJobs),
                 sillyMode = isSillyMode,
                 showDisco = settings.showDiscoButton,
+                hasUnreadNotifications = notices.any { !it.read },
                 onSillyMode = {
                     if (!isSillyMode && settingsStore.settings.value.caveIncognito) {
                         me.enivzoy.anilife.app.data.DiagnosticLogging.suppressForSession()
@@ -1102,12 +1151,15 @@ private fun AniLifeAppContent(
                         updateCheckStatus = updateCheckStatus,
                         checkingForUpdates = checkingForUpdates,
                         onCheckForUpdates = { scope.launch { checkForUpdates(showUpToDate = true) } },
+                        releaseNotifier = releaseNotifier,
                     )
                     Screen.Providers -> ProvidersScreen(catalog = mediaProviders)
                     Screen.Notifications -> NotificationsScreen(
                         store = NoticeStoreInstance,
                         notifier = releaseNotifier,
                         onOpenAnime = { navigateTo(Screen.Detail(it)) },
+                        pagePollingEnabled = !settings.backgroundEpisodeChecks && !isSillyMode,
+                        episodeChecksEnabled = settings.episodeNotifications && !isSillyMode,
                     )
                     Screen.Profile -> ProfileScreen(
                 settings = settings,

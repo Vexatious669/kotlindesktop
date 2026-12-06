@@ -47,6 +47,8 @@ import me.enivzoy.anilife.core.net.StreakConfigManager
 import me.enivzoy.anilife.core.util.SecureTime
 import me.enivzoy.anilife.core.util.StreakManager
 import me.enivzoy.anilife.app.data.DiagnosticLogging
+import me.enivzoy.anilife.app.data.DesktopNotifications
+import me.enivzoy.anilife.app.data.DesktopNotificationSink
 import me.enivzoy.anilife.app.data.DependencyManager
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.ExtensionIndexer
@@ -226,6 +228,19 @@ fun main() {
     val trayState = rememberTrayState()
     val traySupported = remember { isTraySupported }
     var isQuitting by remember { mutableStateOf(false) }
+
+    DisposableEffect(traySupported, trayState) {
+        DesktopNotifications.attach(
+            if (traySupported) {
+                DesktopNotificationSink { title, message ->
+                    trayState.sendNotification(androidx.compose.ui.window.Notification(title = title, message = message))
+                }
+            } else {
+                null
+            },
+        )
+        onDispose { DesktopNotifications.attach(null) }
+    }
 
     if (traySupported) {
         Tray(

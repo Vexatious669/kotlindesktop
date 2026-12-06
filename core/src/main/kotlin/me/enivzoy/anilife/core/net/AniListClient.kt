@@ -463,8 +463,9 @@ class AniListClient(
                 },
                 maxAgeSeconds = maxAgeSeconds,
             )
-            val pageObj = data["Page"] as? JsonObject ?: break
-            pageObj["airingSchedules"].asArray()?.forEach { element ->
+            val pageObj = data["Page"] as? JsonObject ?: throw AniListException("Missing airing schedule page")
+            val schedules = pageObj["airingSchedules"].asArray() ?: throw AniListException("Missing airing schedules")
+            schedules.forEach { element ->
                 val schedule = element as? JsonObject ?: return@forEach
                 val anime = (schedule["media"] as? JsonObject)?.let { media -> parseCard(media, titleLanguage) } ?: return@forEach
                 if (!anime.allowed(showAdult)) return@forEach
@@ -472,7 +473,8 @@ class AniListClient(
                 val episode = schedule.int("episode") ?: return@forEach
                 entries += AiringEntry(airingAt = airingAt, episode = episode, anime = anime)
             }
-            val hasNext = (pageObj["pageInfo"] as? JsonObject)?.bool("hasNextPage") ?: false
+            val hasNext = (pageObj["pageInfo"] as? JsonObject)?.bool("hasNextPage")
+                ?: throw AniListException("Missing airing schedule page information")
             if (!hasNext) break
             page++
         }

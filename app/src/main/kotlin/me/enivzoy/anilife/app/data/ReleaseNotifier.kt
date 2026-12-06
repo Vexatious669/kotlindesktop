@@ -1,62 +1,57 @@
 package me.enivzoy.anilife.app.data
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import me.enivzoy.anilife.core.model.AnimeCard
+
+data class ReleaseCheckStatus(val checking: Boolean = false, val lastSuccess: Long = 0L, val added: Int = 0, val failed: Boolean = false)
 
 class ReleaseNotifier(
     private val repository: AniListRepository,
     private val store: NoticeStore = NoticeStoreInstance,
 ) {
+    private val lock = Mutex()
     private val mutableLastCheck = MutableStateFlow(0L)
     val lastCheck: StateFlow<Long> = mutableLastCheck.asStateFlow()
+    private val mutableStatus = MutableStateFlow(ReleaseCheckStatus())
+    val status: StateFlow<ReleaseCheckStatus> = mutableStatus.asStateFlow()
 
-    suspend fun check(): Int {
-        val library = repository.library.entries.value
-
-        if (library.isEmpty()) {
-            mutableLastCheck.value = System.currentTimeMillis()
-            return 0
-        }
-
-        val airing = try {
-            repository.recentlyAired(AIRING_LOOKBACK_HOURS)
+    suspend fun check(): Int = lock.withLock {
+        mutableStatus.value = mutableStatus.value.copy(checking = true, failed = false)
+        try {
+            val added = withContext(Dispatchers.IO) {
+                val library = repository.library.entries.value.associateBy { it.id }
+                if (library.isEmpty()) return@withContext 0
+                val nowSeconds = System.currentTimeMillis() / 1000
+                val airing = repository.recentlyAired(AIRING_LOOKBACK_HOURS)
+                var count = 0
+                airing.filter { it.airingAt <= nowSeconds && it.anime.id in library }
+                    .sortedBy { it.airingAt }
+                    .forEach { entry ->
+                        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                        val anime = library.getValue(entry.anime.id)
+                        if (store.addAiringIfNew(anime.id, entry.episode, anime.title, anime.cover)) count++
+                    }
+                count
+            }
+            val now = System.currentTimeMillis()
+            mutableLastCheck.value = now
+            mutableStatus.value = ReleaseCheckStatus(lastSuccess = now, added = added)
+            added
         } catch (cancelled: CancellationException) {
+            mutableStatus.value = mutableStatus.value.copy(checking = false)
             throw cancelled
         } catch (failure: Exception) {
-            System.err.println(
-                "ReleaseNotifier: failed to fetch recently aired episodes: " +
-                    "${failure::class.simpleName}: ${failure.message}"
-            )
-            failure.printStackTrace()
-            emptyList()
+            mutableStatus.value = mutableStatus.value.copy(checking = false, failed = true)
+            throw failure
         }
-
-        val nowSeconds = System.currentTimeMillis() / 1000
-
-        val byId = airing
-            .filter { it.airingAt <= nowSeconds }
-            .associateBy { it.anime.id }
-
-        var added = 0
-
-        library.forEach { anime ->
-            val entry = byId[anime.id] ?: return@forEach
-            val episode = entry.episode
-
-            val posted = store.addAiringIfNew(
-                animeId = anime.id,
-                episode = episode,
-                title = anime.title,
-                image = anime.cover,
-            )
-            if (posted) added++
-        }
-
-        mutableLastCheck.value = System.currentTimeMillis()
-        return added
     }
 
     fun announceDownload(anime: AnimeCard, episodes: Int) {
