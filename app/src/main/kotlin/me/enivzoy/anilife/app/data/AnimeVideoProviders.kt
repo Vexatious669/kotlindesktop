@@ -3,6 +3,7 @@ package me.enivzoy.anilife.app.data
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -153,13 +154,14 @@ class AnimeVideoProviders(
     private val manualOnly: Boolean = false,
     private val files: WasmProviderFileStore = WasmProviderFileStore(),
     private val providerPriority: () -> List<String> = { emptyList() },
+    private val serverPreferences: () -> List<ServerPreference> = { emptyList() },
     private val maxSources: Int = Int.MAX_VALUE,
     private val maxLookupMillis: Long = Long.MAX_VALUE,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val titleIds = ConcurrentHashMap<Long, String>()
     private val malEpisodeTitleCache = ConcurrentHashMap<Long, Map<Int, String>>()
-    private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long)
+    private data class CachedSources(val sources: List<AnimeVideoSource>, val expiresAt: Long, val attempted: Set<String>)
     private val sourceCache = ConcurrentHashMap<String, CachedSources>()
     private val requestMutexes = ConcurrentHashMap<String, Mutex>()
     private val selector = SmartProviderSelector()
@@ -292,14 +294,22 @@ class AnimeVideoProviders(
         fallbackLanguage: String? = null,
         onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> },
         onPlayable: (AnimeVideoSource) -> Unit = {},
+        findMore: Boolean = false,
+        onRemaining: (Int) -> Unit = {},
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
         val cacheKey = "$anilistId|$episode|$dub|$adult|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         val mutex = requestMutexes.computeIfAbsent("$anilistId|$episode|$dub|$adult|${malId ?: 0}") { Mutex() }
         mutex.withLock {
             if (refresh) sourceCache.remove(cacheKey)
-            else sourceCache[cacheKey]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
-                return@withLock it.sources
-            }
+            val cached = sourceCache[cacheKey]
+            val fresh = cached?.takeIf { it.expiresAt > System.currentTimeMillis() }
+            val cachedEnabled = fresh?.sources?.any { source ->
+                serverPreferences().none { !it.enabled && it.matches(source) }
+            } == true
+            if (!refresh && !findMore && fresh != null && cachedEnabled) return@withLock fresh.sources
+            val continueSearch = findMore || (fresh != null && !cachedEnabled)
+            val attempted = if (continueSearch) cached?.attempted.orEmpty().toMutableSet() else mutableSetOf()
+            val previousSources = if (continueSearch) fresh?.sources.orEmpty() else emptyList()
             val startedAt = System.nanoTime()
             ActionBreadcrumbs.record("Resolving stream URL for episode: $episode")
             val title = WasmAnimeTitle(anilistId, malId, titles.filter(String::isNotBlank).distinct())
@@ -309,51 +319,65 @@ class AnimeVideoProviders(
                 throw cancelled
             } catch (failure: Exception) {
                 ProviderLog.warn("Could not list WebAssembly providers episode=$episode dub=$dub", failure)
-                emptyList()
+                throw IllegalStateException("Could not list video providers.", failure)
             }
+            var completed = 0
+            var failed = 0
+            var budgetExhausted = false
             val selected = try {
                 selector.select(
                     seriesId = anilistId.toString(),
-                    providers = names,
+                    providers = names.filterNot { it.lowercase() in attempted },
                     isNsfw = adult,
                     mode = mode,
                     onProgress = onProgress,
                     onSource = onPlayable,
+                    acceptSource = { source ->
+                        isLikelyPlayableStream(source) && serverPreferences().none { !it.enabled && it.matches(source) }
+                    },
+                    onAttempt = { attempted += it.lowercase(); completed++ },
+                    onFailure = { failed++ },
+                    onBudgetExhausted = { budgetExhausted = true },
+                    maxProviders = if (findMore) 4 else Int.MAX_VALUE,
+                    lookupTimeoutMs = maxLookupMillis.coerceAtMost(45_000L),
                 ) { provider ->
-                    wasmProviders.sourcesFor(
-                        providerName = provider,
-                        title = title,
-                        episode = episode,
-                        dub = dub,
-                        refresh = refresh,
-                        language = language,
-                        fallbackLanguage = fallbackLanguage,
-                    )
+                    runInterruptible(Dispatchers.IO) {
+                        wasmProviders.sourcesFor(
+                            providerName = provider,
+                            title = title,
+                            episode = episode,
+                            dub = dub,
+                            refresh = refresh,
+                            language = language,
+                            fallbackLanguage = fallbackLanguage,
+                        )
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
-                emptyList()
+                throw IllegalStateException("Could not search video providers.", failure)
             }
-            val combined = mergeVideoSources(prioritizeAudioLanguage(selected, language, fallbackLanguage))
+            if (budgetExhausted && selected.isEmpty()) {
+                throw IllegalStateException("The provider search timed out. Try again.")
+            }
+            if (completed > 0 && failed == completed && selected.isEmpty()) {
+                throw IllegalStateException("The provider search failed. Check your connection and try again.")
+            }
+            val combined = mergeVideoSources(prioritizeAudioLanguage(previousSources + selected, language, fallbackLanguage))
                 .filter(::isLikelyPlayableStream)
+            onRemaining(names.count { (adult || !isNsfwProviderName(it)) && it.lowercase() !in attempted })
             onSourcesDiscovered(combined)
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
             logger.info { "stream lookup completed episode=$episode dub=$dub servers=${combined.size} elapsedMs=$elapsedMs" }
             ProviderLog.info("Lookup completed episode=$episode dub=$dub merged=${combined.size} elapsedMs=$elapsedMs")
             ServerLog.info("Resolved episode=$episode dub=$dub streams=${combined.size} servers=${combined.map { it.provider to it.server }.distinct().size}")
             if (combined.isEmpty()) ServerLog.warn("No servers found episode=$episode dub=$dub; see providers.log for lookup errors")
-            if (combined.isNotEmpty()) {
-                if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
-                    val now = System.currentTimeMillis()
-                    sourceCache.entries.removeIf { it.value.expiresAt <= now }
-                    if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES) {
-                        sourceCache.entries.minByOrNull { it.value.expiresAt }?.let { sourceCache.remove(it.key) }
-                    }
-                }
-                sourceCache[cacheKey] = CachedSources(combined, System.currentTimeMillis() + SOURCE_CACHE_TTL_MS)
+            if (sourceCache.size >= MAX_SOURCE_CACHE_ENTRIES && !sourceCache.containsKey(cacheKey)) {
+                sourceCache.entries.minByOrNull { it.value.expiresAt }?.let { sourceCache.remove(it.key) }
             }
+            sourceCache[cacheKey] = CachedSources(combined, System.currentTimeMillis() + SOURCE_CACHE_TTL_MS, attempted)
             combined
         }
     }

@@ -112,6 +112,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.ServerPreference
+import me.enivzoy.anilife.app.data.ServerPriorityMode
+import me.enivzoy.anilife.app.data.orderedServerPreferences
 import me.enivzoy.anilife.app.data.applyChineseNewYear
 import me.enivzoy.anilife.app.data.chooseTheme
 import me.enivzoy.anilife.app.data.chooseUiLanguage
@@ -252,15 +254,7 @@ internal fun SettingsScreen(
                     LaunchedEffect(page, query.isBlank()) {
                         if (page != SettingsPage.Appearance || appearancePresetTarget == null) settingsScrollState.scrollTo(0)
                     }
-                    val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
-                        onSettingsChange { current ->
-                            val rows = moveServerPriority(current.serverPriority, source, target)
-                            if (rows === current.serverPriority) current else current.copy(serverPriority = rows)
-                        }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth().then(
-                        if (page == SettingsPage.Servers && query.isBlank()) Modifier.serverPriorityDragInput(serverDrag) else Modifier,
-                    )) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             Modifier.fillMaxSize()
                                 .padding(start = 4.dp, end = 8.dp)
@@ -306,7 +300,7 @@ internal fun SettingsScreen(
                                         autoDetectRunning = autoDetectRunning,
                                         autoDetectStatus = autoDetectStatus,
                                     )
-                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, serverDrag, onSettingsChange)
+                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, onSettingsChange)
                                     SettingsPage.Accounts -> AccountSettings(
                                         settings = settings,
                                         discordState = discordState,
@@ -1793,7 +1787,7 @@ private fun CaveSettings(
     }
 }
 
-private fun serverAudioSummary(preference: ServerPreference): String {
+internal fun serverAudioSummary(preference: ServerPreference): String {
     val audio = when {
         "sub" in preference.audioKinds && "dub" in preference.audioKinds -> "Sub + Dub"
         "dub" in preference.audioKinds -> "Dub"
@@ -1808,7 +1802,6 @@ private fun serverAudioSummary(preference: ServerPreference): String {
 private fun ServerSettings(
     settings: AppSettings,
     providers: me.enivzoy.anilife.app.data.AnimeVideoProviders,
-    dragState: ServerPriorityDragState,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1840,51 +1833,12 @@ private fun ServerSettings(
     LaunchedEffect(Unit) {
         if (settings.serverPriority.isEmpty() || settings.serverPriority.all { it.audioKinds.isEmpty() }) discover()
     }
-    SettingsSection("Server Priority") {
-        SettingsNote("Drag the handle to set the order; hold near the top or bottom to scroll. The first three active servers are primary, secondary and tertiary; other active servers follow. Click a server to enable or disable it for playback and downloads.")
-        SettingsNote("Servers depend on the episode. Discovery samples a few shows and adds other servers as you open episodes; the list cannot guarantee every server. Audio and language labels fill in from discovered streams, so run Discover servers to refresh them. Disabling a server does not stop a stream already playing.")
+    SettingsSection("Server priority") {
+        SettingsNote("The first three enabled servers are primary, secondary and tertiary. Results vary by episode; discovered audio and languages are historical observations, not availability guarantees. Disabling a server does not stop a stream already playing.")
         SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
         discoveryMessage?.let { SettingsNote(it) }
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp))
-            .background(AniLifeColors.Card).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(12.dp)).padding(8.dp)) {
-            if (settings.serverPriority.isEmpty()) SettingsNote(if (discovering) "Discovering available servers..." else "No servers discovered yet.")
-            settings.serverPriority.forEach { item ->
-                key(item.provider, item.server) {
-                    val activeIndex = settings.serverPriority.filter { it.enabled }.indexOf(item)
-                    val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
-                    val serverKey = ServerKey(item.provider, item.server)
-                    fun move(direction: Int) {
-                        onSettingsChange { current ->
-                            val rows = current.serverPriority.toMutableList()
-                            val from = rows.indexOfFirst { it.provider == item.provider && it.server == item.server }
-                            val to = from + direction
-                            if (from >= 0 && to in rows.indices) {
-                                rows.add(to, rows.removeAt(from))
-                                current.copy(serverPriority = rows)
-                            } else current
-                        }
-                    }
-                    Row(serverPriorityRowModifier(dragState, serverKey).fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("☰", color = AniLifeColors.MutedForeground, modifier = Modifier.serverPriorityHandle(dragState, serverKey).padding(8.dp))
-                        Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                            .background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Background)
-                            .border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
-                            .clickable { onSettingsChange { current -> current.copy(serverPriority = current.serverPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = !it.enabled) else it }) } }
-                            .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("${item.provider} / ${item.server}", color = if (item.enabled) AniLifeColors.Foreground else AniLifeColors.MutedForeground, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(serverAudioSummary(item), color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(rank, color = if (item.enabled) AniLifeColors.Primary else AniLifeColors.MutedForeground, fontSize = 12.sp)
-                        }
-                        SettingsButton("↑") { move(-1) }
-                        SettingsButton("↓") { move(1) }
-                    }
-                }
-            }
-        }
-        SettingsNote("Playback does not automatically retry another server if the selected stream fails to play. Providers and modules can be managed on the Providers screen.")
+        ServerBrowser(settings, onSettingsChange)
+        SettingsNote("Playback can retry available alternatives and search for more servers when needed. Manage provider modules on the Providers screen.")
     }
 }
 
@@ -3009,7 +2963,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsNote(text: String) {
+internal fun SettingsNote(text: String) {
     Text(
         text,
         color = AniLifeColors.MutedForeground,
@@ -3136,7 +3090,7 @@ private fun SettingsSliderRow(
 }
 
 @Composable
-private fun SettingsDropdown(
+internal fun SettingsDropdown(
     choices: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
@@ -3176,7 +3130,7 @@ private fun SettingsDropdown(
 }
 
 @Composable
-private fun SettingsButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(8.dp))
             .background(AniLifeColors.SettingsControl)

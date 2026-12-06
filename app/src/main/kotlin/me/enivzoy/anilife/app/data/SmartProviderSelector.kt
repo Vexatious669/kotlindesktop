@@ -1,15 +1,9 @@
 package me.enivzoy.anilife.app.data
 
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class ProviderSelectionMode { PLAYBACK, DOWNLOAD }
@@ -26,8 +20,7 @@ internal class SmartProviderSelector(
     private val maxParallel: Int = 4,
     private val probeTimeoutMs: Long = 15_000L,
 ) {
-    private val limit = maxParallel.coerceAtLeast(1)
-    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val limit = maxParallel.coerceIn(1, 4)
 
     suspend fun select(
         seriesId: String,
@@ -36,125 +29,83 @@ internal class SmartProviderSelector(
         mode: ProviderSelectionMode,
         onProgress: (attempt: Int, total: Int) -> Unit = { _, _ -> },
         onSource: (AnimeVideoSource) -> Unit = {},
+        acceptSource: (AnimeVideoSource) -> Boolean = { true },
+        onAttempt: (String) -> Unit = {},
+        onFailure: () -> Unit = {},
+        onBudgetExhausted: () -> Unit = {},
+        maxProviders: Int = Int.MAX_VALUE,
+        lookupTimeoutMs: Long = 45_000L,
         resolve: suspend (String) -> List<AnimeVideoSource>,
-    ): List<AnimeVideoSource> = coroutineScope {
-        val routed = providers
-            .distinctBy { it.lowercase() }
+    ): List<AnimeVideoSource> {
+        val routed = providers.distinctBy { it.lowercase() }
             .filter { isNsfw || !isNsfwProviderName(it) }
-        if (routed.isEmpty()) return@coroutineScope emptyList()
-
         val now = System.currentTimeMillis()
-        val healthy = routed.filterNot { performance.coolingDown(seriesId, it, now) }
-        val eligible = healthy.ifEmpty { routed }
-        val ranked = if (isNsfw) {
-            eligible.sortedWith(
-                compareByDescending<String> { isNsfwProviderName(it) }
-                    .thenBy { priorityIndex(providers, it) },
-            )
-        } else {
-            eligible
-        }
-
+        val ranked = routed.sortedWith(
+            compareBy<String> { performance.coolingDown(seriesId, it, now) }
+                .thenByDescending { isNsfw && isNsfwProviderName(it) },
+        )
         val preferred = performance.preferredProviders(
             seriesId = seriesId,
             providers = ranked,
             forDownload = mode == ProviderSelectionMode.DOWNLOAD,
         )
-        val remaining = ranked.filterNot { candidate -> preferred.any { it.equals(candidate, ignoreCase = true) } }
-        val firstBatch = if (preferred.isEmpty()) {
-            ranked.take(limit)
-        } else {
-            val challengers = if (isNsfw) {
-                remaining.filter { isNsfwProviderName(it) } + remaining.filterNot { isNsfwProviderName(it) }
-            } else {
-                remaining.shuffled()
-            }
-            (preferred + challengers).distinctBy { it.lowercase() }.take(limit)
-        }
-
+        val order = (preferred + ranked).distinctBy { it.lowercase() }.take(maxProviders.coerceAtLeast(0))
         val collected = mutableListOf<AnimeVideoSource>()
         var successes = 0
+        var completed = 0
         var emitted = false
-        var tested = firstBatch
-        var offset = 0
-        val semaphore = Semaphore(limit)
-        while (tested.isNotEmpty() && successes < 2) {
-            val outcomes = launchBatch(tested, semaphore, seriesId, isNsfw, resolve)
-            var received = 0
-            while (received < tested.size && successes < 2) {
-                val outcome = outcomes.receive()
-                received++
-                val accepted = outcome.sources.filter {
-                    isNsfw || (!isNsfwProviderName(it.provider) && !it.isAdult)
-                }
-                if (outcome.failure == null && accepted.isNotEmpty()) {
-                    successes++
-                    collected += accepted
-                    if (!emitted) {
-                        emitted = true
-                        accepted.firstOrNull()?.let(onSource)
-                    }
-                }
-                onProgress(received, tested.size)
-            }
-            if (successes >= 2) break
-            if (preferred.isNotEmpty() && successes > 0) break
-            offset += tested.size
-            tested = ranked.drop(offset).take(limit)
-        }
-        mergeVideoSources(collected)
-    }
 
-    private fun launchBatch(
-        batch: List<String>,
-        semaphore: Semaphore,
-        seriesId: String,
-        isNsfw: Boolean,
-        resolve: suspend (String) -> List<AnimeVideoSource>,
-    ): ReceiveChannel<ProviderOutcome> {
-        val channel = Channel<ProviderOutcome>(Channel.UNLIMITED)
-        batch.forEach { provider ->
-            background.launch {
-                semaphore.withPermit {
-                    val started = System.nanoTime()
-                    val outcome = try {
-                        val sources = withTimeoutOrNull(probeTimeoutMs) { resolve(provider) }.orEmpty()
-                        val elapsed = (System.nanoTime() - started) / 1_000_000L
-                        if (elapsed > probeTimeoutMs) {
-                            ProviderOutcome(provider, elapsed, emptyList(), IllegalStateException("provider exceeded probe timeout"))
-                        } else {
-                            ProviderOutcome(provider, elapsed, sources)
+        val finished = withTimeoutOrNull(lookupTimeoutMs.coerceAtLeast(1L)) {
+            for (batch in order.chunked(limit)) {
+                coroutineScope {
+                    val outcomes = Channel<ProviderOutcome>(batch.size)
+                    batch.forEach { provider ->
+                        launch {
+                            val started = System.nanoTime()
+                            val outcome = try {
+                                val sources = withTimeoutOrNull(probeTimeoutMs) { resolve(provider) }
+                                if (sources == null) ProviderLog.warn("Provider $provider exceeded the lookup timeout")
+                                ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, sources.orEmpty(),
+                                    if (sources == null) IllegalStateException("provider exceeded probe timeout") else null)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                ProviderLog.warn("Provider lookup failed for $provider", failure)
+                                ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, emptyList(), failure)
+                            }
+                            outcomes.send(outcome)
                         }
-                    } catch (cancelled: CancellationException) {
-                        ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, emptyList(), cancelled)
-                    } catch (failure: Throwable) {
-                        ProviderOutcome(provider, (System.nanoTime() - started) / 1_000_000L, emptyList(), failure)
                     }
-                    val accepted = outcome.sources.filter {
-                        isNsfw || (!isNsfwProviderName(it.provider) && !it.isAdult)
+                    repeat(batch.size) {
+                        val outcome = outcomes.receive()
+                        onAttempt(outcome.provider)
+                        if (outcome.failure != null) onFailure()
+                        val safe = outcome.sources.filter { isNsfw || (!isNsfwProviderName(it.provider) && !it.isAdult) }
+                        if (outcome.failure == null && safe.isNotEmpty()) {
+                            performance.recordSuccess(seriesId, outcome.provider, isNsfwProviderName(outcome.provider), outcome.elapsedMs)
+                        } else {
+                            performance.recordFailure(seriesId, outcome.provider, isNsfwProviderName(outcome.provider), outcome.elapsedMs)
+                        }
+                        val accepted = safe.filter(acceptSource)
+                        collected += safe
+                        if (accepted.isNotEmpty()) {
+                            successes++
+                            if (!emitted) {
+                                emitted = true
+                                onSource(accepted.first())
+                            }
+                        }
+                        onProgress(++completed, order.size)
                     }
-                    if (outcome.failure == null && accepted.isNotEmpty()) {
-                        performance.recordSuccess(
-                            seriesId = seriesId,
-                            providerId = outcome.provider,
-                            isNsfw = isNsfwProviderName(outcome.provider),
-                            resolutionMs = outcome.elapsedMs,
-                        )
-                    } else {
-                        performance.recordFailure(
-                            seriesId = seriesId,
-                            providerId = outcome.provider,
-                            isNsfw = isNsfwProviderName(outcome.provider),
-                            resolutionMs = outcome.elapsedMs,
-                        )
-                    }
-                    channel.send(outcome)
                 }
+                if (successes >= 2 || (preferred.isNotEmpty() && successes > 0)) break
             }
+            true
+        } ?: false
+        if (!finished) {
+            ProviderLog.warn("Provider lookup reached its time budget; returning completed results")
+            onBudgetExhausted()
         }
-        return channel
+        return mergeVideoSources(collected)
     }
-
-    private fun priorityIndex(order: List<String>, provider: String): Int =
-        order.indexOfFirst { it.equals(provider, ignoreCase = true) }.let { if (it < 0) Int.MAX_VALUE else it }
 }

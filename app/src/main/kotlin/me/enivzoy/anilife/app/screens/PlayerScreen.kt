@@ -130,8 +130,13 @@ fun PlayerScreen(
     alternatives: List<AnimeVideoSource> = emptyList(),
     audioResolving: Boolean = false,
     audioError: String? = null,
+    audioTrack: String = "Sub",
+    searchSession: Long = 0L,
     providerStatus: String? = null,
     playbackNotice: String? = null,
+    canFindMore: Boolean = false,
+    onFindMore: suspend ((Int, Int) -> Unit) -> Pair<List<AnimeVideoSource>, Int> = { emptyList<AnimeVideoSource>() to 0 },
+    onMoreSources: (List<AnimeVideoSource>, Set<String>?) -> Boolean = { _, _ -> false },
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
@@ -213,17 +218,77 @@ fun PlayerScreen(
     val presenceReporter = rememberUpdatedState(onPresence)
     val reportPresence = remember { { p: Presence? -> privacyLatch.whenAllowed { presenceReporter.value(p) } } }
     val currentAlternatives = rememberUpdatedState(alternatives)
+    val currentUrl = rememberUpdatedState(url)
     val currentOnSourceSelect = rememberUpdatedState(onSourceSelect)
-    var failedSourceUrls by remember(detail?.id, episode) { mutableStateOf<Set<String>>(emptySet()) }
+    var failedSourceUrls by remember(searchSession, detail?.id, episode) { mutableStateOf<Set<String>>(emptySet()) }
+    val searchKey = listOf(searchSession, detail?.id, episode, audioTrack.lowercase(), canFindMore)
+    var searchJob by remember(searchKey) { mutableStateOf<Job?>(null) }
+    var searchGeneration by remember(searchKey) { mutableStateOf(0) }
+    var searchStatus by remember(searchKey) { mutableStateOf<String?>(null) }
+    var remaining by remember(searchKey) { mutableStateOf<Int?>(null) }
+    var pendingFailure by remember(searchKey) { mutableStateOf<Set<String>?>(null) }
+    val latestFindMore = rememberUpdatedState(onFindMore)
+    val latestMoreSources = rememberUpdatedState(onMoreSources)
+    DisposableEffect(searchKey) {
+        onDispose { searchGeneration++; searchJob?.cancel(); searchJob = null }
+    }
+    fun cancelSearch() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchJob = null
+        pendingFailure = null
+        searchStatus = "Server search cancelled."
+    }
+    fun findMore(failed: Set<String>? = null) {
+        if (!canFindMore || (failed != null && remaining == 0)) return
+        if (searchJob?.isActive == true) {
+            if (failed != null) pendingFailure = failed
+            return
+        }
+        pendingFailure = failed
+        val generation = ++searchGeneration
+        searchStatus = "Searching for more servers..."
+        searchJob = scope.launch {
+            try {
+                val (left, switched) = searchOneServerBatch(
+                    lookup = {
+                        latestFindMore.value { attempt, total ->
+                            scope.launch {
+                                if (generation == searchGeneration) searchStatus = "Searching servers ($attempt of $total)..."
+                            }
+                        }
+                    },
+                    apply = { found ->
+                        if (generation != searchGeneration) throw kotlinx.coroutines.CancellationException("Search superseded")
+                        latestMoreSources.value(found, pendingFailure)
+                    },
+                )
+                if (generation != searchGeneration) return@launch
+                remaining = left
+                searchStatus = serverSearchFinishedStatus(switched, pendingFailure != null, left)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (generation == searchGeneration) searchStatus = "Couldn't search servers: ${failure.message ?: "unknown error"}"
+            } finally {
+                if (generation == searchGeneration) {
+                    searchGeneration++
+                    pendingFailure = null
+                    searchJob = null
+                }
+            }
+        }
+    }
 
     val chooseSource: (AnimeVideoSource) -> Unit = { source ->
+        if (searchJob?.isActive == true) cancelSearch()
         failedSourceUrls = failedSourceUrls - source.url
         currentOnSourceSelect.value(source)
     }
 
     val selectNextSource: (String, String) -> Unit = { failedUrl, reason ->
         scope.launch {
-            if (failedUrl in failedSourceUrls) return@launch
+            if (!failedUrl.startsWith("http", true) || failedUrl != currentUrl.value || failedUrl in failedSourceUrls) return@launch
             failedSourceUrls = failedSourceUrls + failedUrl
             val failed = currentAlternatives.value.firstOrNull { it.url == failedUrl }
             if (failed != null) {
@@ -240,17 +305,21 @@ fun PlayerScreen(
                 }
             }
             val next = me.enivzoy.anilife.app.data.nextPlayableSource(
-                currentAlternatives.value,
+                currentAlternatives.value.filter { failed == null || it.audio.equals(failed.audio, true) },
                 failedUrl,
                 failedSourceUrls,
             )
             if (next != null) {
+                if (searchJob?.isActive == true) cancelSearch()
                 currentOnSourceSelect.value(next)
             } else {
                 me.enivzoy.anilife.app.data.ServerLog.warn("No playable fallback source after failure")
+                findMore(failedSourceUrls)
             }
         }
     }
+
+    val currentSourceFailure = rememberUpdatedState(selectNextSource)
 
     val prankVideo = remember(title, episode, url, detail) {
         url?.takeIf { detail != null && episode != null && it.isNotBlank() }?.let { HolidaySchedule.episodePrankFile() }
@@ -278,7 +347,7 @@ fun PlayerScreen(
                 preferredAudioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
-                onSourceFailure = if (prankActive) { _, _ -> } else selectNextSource,
+                onSourceFailure = if (prankActive) { _, _ -> } else { failedUrl, reason -> currentSourceFailure.value(failedUrl, reason) },
             )
         }
     }
@@ -955,6 +1024,11 @@ fun PlayerScreen(
             onDismiss = { openPanel = null },
             sources = playableAlternatives,
             selectedSourceUrl = url,
+            canFindMore = canFindMore,
+            searchingServers = searchJob?.isActive == true,
+            serverSearchStatus = searchStatus,
+            onFindMore = { findMore() },
+            onCancelFindMore = { cancelSearch() },
             subtitles = engine?.subtitleTracks.orEmpty(),
             subtitleSources = selectedSource?.subtitles.orEmpty(),
             audioChoices = audioChoices,
@@ -972,6 +1046,7 @@ fun PlayerScreen(
             resolution = settings.preferredResolution,
             onResolutionChange = { value ->
                 onSettingsChange(settings.copy(preferredResolution = value))
+                if (searchJob?.isActive == true) cancelSearch()
                 onResolutionChange(value, positionSeconds)
             },
             autoplayNext = settings.autoplayNextEpisode,
@@ -980,11 +1055,13 @@ fun PlayerScreen(
                 val trackId = choice.embeddedTrackId
                 val source = choice.source
                 if (trackId != null) {
+                    if (searchJob?.isActive == true) cancelSearch()
                     engine?.selectAudioTrack(trackId)
                     openPanel = null
                 } else if (source != null) {
                     openPanel = null
                     if (engine?.currentLoadedUrl == source.url) {
+                        if (searchJob?.isActive == true) cancelSearch()
                         engine.selectAudioForSource(source.audioLanguage, source.audio.equals("Dub", true))
                     } else {
                         chooseSource(source)
@@ -1234,3 +1311,17 @@ internal fun PlayerUpNextCard(
     }
 }
 
+internal suspend fun <T> searchOneServerBatch(
+    lookup: suspend () -> Pair<T, Int>,
+    apply: (T) -> Boolean,
+): Pair<Int, Boolean> {
+    val (sources, remaining) = lookup()
+    return remaining to apply(sources)
+}
+
+internal fun serverSearchFinishedStatus(switched: Boolean, automatic: Boolean, remaining: Int): String = when {
+    switched -> "Found another server."
+    remaining <= 0 -> "No more providers to search."
+    automatic -> "No playable fallback found. Select Find more servers to search $remaining remaining providers."
+    else -> "Search complete: $remaining providers remaining."
+}
