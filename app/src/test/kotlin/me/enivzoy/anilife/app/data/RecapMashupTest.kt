@@ -152,6 +152,21 @@ class RecapMashupTest {
     }
 
     @Test
+    fun existingOutputIsNotOverwrittenAtPublication() = runBlocking {
+        assumeRuntime()
+        val input = sample("collision.mp4", "blue", false, 220)
+        val destination = root.resolve("collision-recap.mp4")
+        assertFailsWith<java.nio.file.FileAlreadyExistsException> {
+            withTimeout(120_000) {
+                RecapMashup.render(listOf(input), destination) {
+                    if (it.startsWith("Finalizing")) Files.writeString(destination, "existing recap")
+                }
+            }
+        }
+        assertEquals("existing recap", Files.readString(destination))
+    }
+
+    @Test
     fun callbackFailureBeforePublicationLeavesNoOutput() = runBlocking {
         assumeRuntime()
         val input = sample("finalize.mp4", "blue", false, 220)

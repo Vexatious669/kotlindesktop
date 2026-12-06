@@ -33,7 +33,6 @@ internal suspend fun createEpisodeMashup(
         DirectMediaDownloader.ensureDownloadDirectory(downloadRoot.toAbsolutePath().normalize())
     }
     RecapMashup.preflight()
-    withContext(Dispatchers.IO) { cleanupStaleWorkspaces(root) }
     val workspace = withContext(Dispatchers.IO) { Files.createTempDirectory(root, ".anilife-recap-download-") }
     try {
         val needed = count * ESTIMATED_BYTES_PER_EPISODE
@@ -95,20 +94,3 @@ private fun safeRecapName(value: String): String = value
     .trimEnd('.', ' ')
     .take(80)
     .ifBlank { "Anime" }
-
-private fun cleanupStaleWorkspaces(root: Path) {
-    val cutoff = System.currentTimeMillis() - 24 * 60 * 60_000L
-    runCatching {
-        Files.list(root).use { entries ->
-            entries.filter { Files.isDirectory(it) && it.fileName.toString().startsWith(".anilife-recap-download-") }
-                .forEach { directory ->
-                    val modified = runCatching { Files.getLastModifiedTime(directory).toMillis() }.getOrDefault(0L)
-                    if (modified < cutoff) {
-                        Files.walk(directory).use { paths ->
-                            paths.sorted(Comparator.reverseOrder()).forEach { Files.deleteIfExists(it) }
-                        }
-                    }
-                }
-        }
-    }
-}

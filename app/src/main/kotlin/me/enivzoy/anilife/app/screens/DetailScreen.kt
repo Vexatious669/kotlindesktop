@@ -186,7 +186,30 @@ internal fun DetailScreen(
                 throw cancelled
             } catch (failure: Exception) {
                 recapSearchFailed = true
-                recapError = "Could not search for recaps: ${failure.message ?: "unknown error"}"
+                recapError = "Could not search for recaps. Check your connection or update yt-dlp."
+            } finally {
+                if (generation == recapGeneration) isLoadingRecap = false
+            }
+        }
+    }
+
+    fun updateRecapYtDlp() {
+        recapGeneration++
+        val generation = recapGeneration
+        recapJob?.cancel()
+        recapError = null
+        isLoadingRecap = true
+        recapJob = scope.launch {
+            try {
+                me.enivzoy.anilife.app.data.YtDlp.update()
+                if (generation == recapGeneration) loadedDetail?.let { searchRecaps(it.title) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == recapGeneration) {
+                    recapSearchFailed = true
+                    recapError = "Could not update yt-dlp. Check your connection and try again."
+                }
             } finally {
                 if (generation == recapGeneration) isLoadingRecap = false
             }
@@ -365,6 +388,7 @@ internal fun DetailScreen(
                 }
             },
             onRetry = { if (recapSearchFailed) loadedDetail?.let { searchRecaps(it.title) } else recapError = null },
+            onUpdateYtDlp = { updateRecapYtDlp() },
             onSkip = { nextRecapPage(recapPage)?.let { recapPage = it } ?: run { recapExhausted = true } },
             onDismiss = {
                 // Closing the panel cancels a running mashup, which can represent hours of downloading and rendering.
@@ -393,7 +417,7 @@ internal fun DetailScreen(
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (failure: Exception) {
-                        recapError = "Couldn't play that recap: ${failure.message ?: "unknown error"}"
+                        recapError = "Couldn't play that recap. Try another video or update yt-dlp."
                     } finally {
                         if (generation == recapGeneration) isLoadingRecap = false
                     }
@@ -448,8 +472,7 @@ internal fun DetailScreen(
                         }
                     }
                     val root = settings?.downloadDirectory?.takeIf(String::isNotBlank)
-                        ?.let { runCatching { Path.of(it) }.getOrNull() }
-                        ?: DirectMediaDownloader.defaultDownloadDirectory()
+                        ?: DirectMediaDownloader.defaultDownloadDirectory().toString()
                     Text("Saved under $root", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
                 }
             },
@@ -466,7 +489,7 @@ internal fun DetailScreen(
                         mashupJob = scope.launch {
                             try {
                                 val downloadRoot = settings?.downloadDirectory?.takeIf(String::isNotBlank)
-                                    ?.let { runCatching { Path.of(it) }.getOrNull() }
+                                    ?.let { Path.of(it) }
                                     ?: DirectMediaDownloader.defaultDownloadDirectory()
                                 val output = me.enivzoy.anilife.app.data.createEpisodeMashup(
                                     detail, providers, settings?.audio ?: "sub", settings?.preferredAudioLanguage,

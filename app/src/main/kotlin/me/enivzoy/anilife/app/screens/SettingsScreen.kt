@@ -129,6 +129,7 @@ import me.enivzoy.anilife.app.data.BackupDocument
 import me.enivzoy.anilife.app.data.DataTransfer
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.RecapStoreInstance
+import me.enivzoy.anilife.app.data.RecapSummary
 import me.enivzoy.anilife.app.data.YtDlp
 import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
@@ -1418,11 +1419,21 @@ private fun DownloadSettings(
     autoDetectStatus: String?,
 ) {
     val scope = rememberCoroutineScope()
-    var recapSummary by remember { mutableStateOf(RecapStoreInstance.summary()) }
+    var recapSummary by remember { mutableStateOf<RecapSummary?>(null) }
     var recapMessage by remember { mutableStateOf<String?>(null) }
     var clearingRecaps by remember { mutableStateOf(false) }
+    var confirmClearRecaps by remember { mutableStateOf(false) }
     var ytDlpStatus by remember { mutableStateOf<String?>(null) }
     var updatingYtDlp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            recapSummary = withContext(Dispatchers.IO) { RecapStoreInstance.summary() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            recapMessage = "Could not load generated recaps: ${failure.message ?: "unknown error"}"
+        }
+    }
     val defaultDirectory = DirectMediaDownloader.defaultDownloadDirectory().toFile()
     val selectedDirectory = settings.downloadDirectory?.let(::File) ?: defaultDirectory
     SettingsRow(
@@ -1452,21 +1463,46 @@ private fun DownloadSettings(
     SettingsNote("Direct video URLs can be downloaded to this folder.")
     SettingsRow(
         "Generated recaps",
-        if (recapSummary.count == 0) "Recaps are saved under the download folder." else recapSummary.label(),
+        recapSummary?.let { if (it.count == 0) "Recaps are saved under the download folder." else it.label() }
+            ?: if (recapMessage == null) "Loading recaps…" else "Recap inventory unavailable.",
     ) {
         SettingsButton(
             if (clearingRecaps) "Clearing…" else "Clear recaps",
-            enabled = !clearingRecaps && recapSummary.count > 0,
+            enabled = !clearingRecaps && (recapSummary?.count ?: 0) > 0,
         ) {
-            clearingRecaps = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { RecapStoreInstance.clear() }
-                recapSummary = RecapStoreInstance.summary()
-                recapMessage = if (result.count == 0) "No generated recaps were found." else
-                    "Removed ${result.count} recap${if (result.count == 1) "" else "s"} (${result.bytes / (1024.0 * 1024.0)} MB)."
-                clearingRecaps = false
-            }
+            confirmClearRecaps = true
         }
+    }
+    if (confirmClearRecaps) {
+        AlertDialog(
+            onDismissRequest = { confirmClearRecaps = false },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text("Delete generated recaps?") },
+            text = { Text("This permanently deletes ${recapSummary?.count ?: 0} generated recap file(s), including older recaps. Episode downloads are not deleted.") },
+            dismissButton = { TextButton(onClick = { confirmClearRecaps = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearRecaps = false
+                    clearingRecaps = true
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) { RecapStoreInstance.clear() }
+                            recapSummary = withContext(Dispatchers.IO) { RecapStoreInstance.summary() }
+                            recapMessage = "Removed ${result.count} recap(s)." +
+                                if (result.failed > 0) " ${result.failed} could not be deleted; try again." else ""
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            recapMessage = "Could not clear recaps: ${failure.message ?: "unknown error"}"
+                        } finally {
+                            clearingRecaps = false
+                        }
+                    }
+                }) { Text("Delete recaps") }
+            },
+        )
     }
     recapMessage?.let { message -> SettingsNote(message) }
     SettingsRow(
@@ -1481,6 +1517,8 @@ private fun DownloadSettings(
                     val file = YtDlp.update()
                     val version = YtDlp.installedVersion()
                     "Installed ${version ?: "yt-dlp"} at ${file.absolutePath}"
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (failure: Exception) {
                     "Update failed: ${failure.message ?: "unknown error"}"
                 } finally {
