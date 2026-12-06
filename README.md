@@ -20,6 +20,12 @@ A Windows desktop client for watching anime, written in Kotlin with Compose Mult
 - **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
 - **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
 
+### Notifications
+
+The Notifications page shows in-app notices for library titles and lets you manage their read status and history. Episode checks use AniList airing data; an airing notice does not mean a stream is already available. Checks look back up to 48 hours and require an internet connection. The default retains page-only checks every 15 minutes; **Settings > Notifications** can opt in to checks throughout the running app at a 15, 30 or 60 minute interval. Checks do not run after AniLife exits, and may be delayed while the computer sleeps. The settings page shows the last successful check in the current session and reports failures.
+
+Episode notices can be disabled. Download notices and desktop pop-ups are separately opt-in. Desktop pop-ups depend on system tray and operating-system notification support and permissions; they can hide titles or be suppressed during playback without removing in-app notices. Normal library checks and notices are kept separate from the private area.
+
 ### Recaps
 
 The recap button on a series opens a scrollable side panel with the AniList synopsis and YouTube search results. The synopsis is not an episode-by-episode recap. Select a result to play it, or skip up to three groups of five; results may be unrelated or unavailable and fewer than five may be found. Search sends the series title to YouTube. AniLife uses its machine-local yt-dlp and downloads it from its official GitHub release on first use if needed; the download is checksum-verified. Search and playback failures are shown in the panel. With diagnostics enabled, yt-dlp process failures are recorded in `anilife.log` with the operation, exit code and a coarse category; titles, URLs and raw subprocess output are not included.
