@@ -74,6 +74,7 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.AccountService
+import me.enivzoy.anilife.app.data.AniListListStatus
 import me.enivzoy.anilife.app.data.AniListSync
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.MyAnimeListSync
@@ -83,7 +84,9 @@ import me.enivzoy.anilife.app.data.TrackingProfile
 import me.enivzoy.anilife.app.data.trackingSettingFor
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.GlassButton
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.hoverScale
 import me.enivzoy.anilife.app.ui.liquidGlass
@@ -131,7 +134,7 @@ data class WatchingItem(
 private data class MetricSlice(val label: String, val count: Int, val color: Color)
 private data class YearBucket(val label: String, val count: Int)
 private data class ActivityDay(val date: LocalDate, val count: Int)
-private data class ActivityItem(val key: String, val anime: me.enivzoy.anilife.core.model.AnimeCard, val action: String, val updatedAt: Long)
+private data class ActivityItem(val key: String, val anime: me.enivzoy.anilife.core.model.AnimeCard, val status: AniListListStatus, val progress: Int, val updatedAt: Long)
 
 private data class ProfileMetrics(
     val daysWatched: Double,
@@ -680,11 +683,13 @@ private fun LazyListScope.activityItems(
     if (metrics.recent.isEmpty()) {
         item(key = "activity-empty") { EmptyState(uiText(UiText.PROFILE_NO_ACTIVITY), Modifier.padding(horizontal = 24.dp)) }
     } else {
-        val groups = metrics.recent.groupBy { relativeDay(it.updatedAt) }
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val groups = metrics.recent.groupBy { profileRelativeDay(it.updatedAt, today, zone, UiLanguage.ENGLISH) }
         groups.forEach { (label, itemsForDay) ->
             item(key = "activity-day-$label") {
                 Text(
-                    label,
+                    profileRelativeDay(itemsForDay.first().updatedAt, today, zone, LocalUiLanguage.current),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -899,7 +904,7 @@ private fun HeatmapCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            hovered?.let { day -> uiText(if (day.count == 1) UiText.PROFILE_HEATMAP_ONE else UiText.PROFILE_HEATMAP_MANY, formatHeatDate(day.date), day.count) }
+            hovered?.let { day -> uiText(if (day.count == 1) UiText.PROFILE_HEATMAP_ONE else UiText.PROFILE_HEATMAP_MANY, profileHeatDate(day.date, LocalUiLanguage.current), day.count) }
                 ?: uiText(UiText.PROFILE_HEATMAP_HINT),
             color = if (hovered != null) AniLifeColors.Foreground else AniLifeColors.MutedForeground,
             fontSize = 11.sp,
@@ -980,9 +985,9 @@ private fun ActivityRow(
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(item.anime.title, color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.action, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
+            Text(profileActivityLabel(item.status, item.progress, LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
         }
-        Text(relativeTime(item.updatedAt), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
+        Text(profileRelativeTime(item.updatedAt, Instant.now().epochSecond, ZoneId.systemDefault(), LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
     }
 }
 
@@ -1058,7 +1063,8 @@ private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, lon
             ActivityItem(
                 key = "${entry.entryId}-${entry.updatedAt}",
                 anime = entry.anime,
-                action = activityLabel(entry),
+                status = entry.status,
+                progress = entry.progress,
                 updatedAt = entry.updatedAt,
             )
         }
@@ -1147,41 +1153,53 @@ private fun streak(activity: List<ActivityDay>): Int {
     return value
 }
 
-private fun activityLabel(entry: TrackingEntry): String = when (entry.status.apiValue) {
-    "CURRENT" -> "Watched episode ${entry.progress.coerceAtLeast(1)}"
-    "REPEATING" -> "Rewatching episode ${entry.progress.coerceAtLeast(1)}"
-    "COMPLETED" -> "Completed"
-    "PLANNING" -> "Plans to watch"
-    "PAUSED" -> "Paused at episode ${entry.progress}"
-    "DROPPED" -> "Dropped"
-    else -> "Updated"
+internal fun profileActivityLabel(status: AniListListStatus, progress: Int, language: UiLanguage): String {
+    val key = when (status) {
+        AniListListStatus.CURRENT -> UiText.PROFILE_WATCHED_EPISODE
+        AniListListStatus.REPEATING -> UiText.PROFILE_REWATCHING_EPISODE
+        AniListListStatus.COMPLETED -> UiText.LIBRARY_COMPLETED
+        AniListListStatus.PLANNING -> UiText.PROFILE_PLANS_TO_WATCH
+        AniListListStatus.PAUSED -> UiText.PROFILE_PAUSED_EPISODE
+        AniListListStatus.DROPPED -> UiText.LIBRARY_DROPPED
+    }
+    val displayedProgress = if (status == AniListListStatus.CURRENT || status == AniListListStatus.REPEATING) progress.coerceAtLeast(1) else progress
+    return String.format(Locale.ROOT, key.inLanguage(language), displayedProgress)
 }
 
-private fun relativeDay(epochSeconds: Long): String {
-    if (epochSeconds <= 0L) return "Earlier"
-    val date = Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
-    val days = ChronoUnit.DAYS.between(date, LocalDate.now()).coerceAtLeast(0)
+internal fun profileRelativeDay(epochSeconds: Long, today: LocalDate, zone: ZoneId, language: UiLanguage): String {
+    if (epochSeconds <= 0L) return UiText.PROFILE_EARLIER.inLanguage(language)
+    val date = Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(date, today).coerceAtLeast(0)
     return when {
-        days == 0L -> "Today"
-        days == 1L -> "1d ago"
-        days <= 7L -> "${days}d ago"
-        else -> date.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
+        days == 0L -> UiText.SCHEDULE_TODAY.inLanguage(language)
+        days <= 7L -> String.format(Locale.ROOT, UiText.PROFILE_DAYS_AGO.inLanguage(language), days)
+        else -> profileShortDate(date, language)
     }
 }
 
-private fun relativeTime(epochSeconds: Long): String {
+internal fun profileRelativeTime(epochSeconds: Long, now: Long, zone: ZoneId, language: UiLanguage): String {
     if (epochSeconds <= 0L) return ""
-    val delta = (Instant.now().epochSecond - epochSeconds).coerceAtLeast(0L)
-    return when {
-        delta < 60L -> "now"
-        delta < 3600L -> "${delta / 60L}m ago"
-        delta < 86_400L -> "${delta / 3600L}h ago"
-        delta < 7 * 86_400L -> "${delta / 86_400L}d ago"
-        else -> Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
+    val delta = (now - epochSeconds).coerceAtLeast(0L)
+    val key = when {
+        delta < 60L -> return UiText.PROFILE_NOW.inLanguage(language)
+        delta < 3600L -> UiText.PROFILE_MINUTES_AGO
+        delta < 86_400L -> UiText.PROFILE_HOURS_AGO
+        delta < 7 * 86_400L -> UiText.PROFILE_DAYS_AGO
+        else -> return profileShortDate(Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate(), language)
     }
+    val amount = when (key) {
+        UiText.PROFILE_MINUTES_AGO -> delta / 60L
+        UiText.PROFILE_HOURS_AGO -> delta / 3600L
+        else -> delta / 86_400L
+    }
+    return String.format(Locale.ROOT, key.inLanguage(language), amount)
 }
 
-private fun formatHeatDate(date: LocalDate): String = date.format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH))
+private fun profileShortDate(date: LocalDate, language: UiLanguage): String =
+    date.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "M月d日" else "MMM d", Locale.ENGLISH))
+
+internal fun profileHeatDate(date: LocalDate, language: UiLanguage): String =
+    date.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "uuuu年M月d日" else "MMM d, uuuu", Locale.ENGLISH))
 
 private data class StatusBucket(val label: String, val color: Color)
 
