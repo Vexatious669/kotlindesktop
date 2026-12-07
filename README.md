@@ -56,6 +56,7 @@ If the interface cannot be navigated, force English for the process with JVM pro
 - In **Settings > Servers**, the first three enabled servers are primary, secondary and tertiary. Use the inspector to enable, disable, pin, move or assign servers; search, filters and grid density help navigate larger lists. Disabled servers are excluded from playback and downloads, including manual selection.
 - Optional automatic priority uses audio previously observed across episodes, not guaranteed availability. Pins hold their position in the full list, including disabled servers; switching back to manual restores the saved manual order.
 - Server discovery samples episodes and adds more as you watch; the list is not exhaustive. Changing priorities does not interrupt an active stream. **Find more servers** in the experimental Watch Now selector or player Sources panel checks the remaining providers in bounded batches, showing results as each batch finishes. Press **Cancel search** to stop; already discovered results remain available. Automatic playback fallback uses at most one extra batch. Discovery does not guarantee a stream will play.
+- The player lists selectable subtitle tracks exposed by the video or loaded subtitle files. Text burned into the picture is not a selectable track and cannot be disabled or restyled. Provider subtitle metadata is currently ignored by the desktop extension interface, so a different server may be needed.
 
 ### Providers and safety
 

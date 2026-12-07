@@ -227,6 +227,7 @@ private val playbackBufferSize: String = "auto",
             mpv.observeFlag("mute")
             mpv.observeProperty("aid", Format.STRING)
             mpv.observeProperty("sid", Format.STRING)
+            mpv.observeProperty("track-list/count", Format.INT64)
             mpv.startEvents(::onEvent)
             val target = mpv.createSoftwareVideoSurface(renderWidth, renderHeight, renderFormat)
             surface = target
@@ -287,7 +288,7 @@ private val playbackBufferSize: String = "auto",
                     reportPresence(force = true)
                 }
                 "mute" -> (event.value as? PropertyValue.Flag)?.value?.let { isMuted = it }
-                "aid", "sid" -> refreshTracks()
+                "aid", "sid", "track-list/count" -> refreshTracks()
             }
             Event.FileLoaded -> {
                 val firstLoad = lastGoodSource == null
