@@ -52,6 +52,8 @@ import me.enivzoy.anilife.app.player.PlayerSubtitleTrack
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.scroll.rememberScrollController
 
 @Composable
@@ -89,6 +91,8 @@ internal fun PlayerPanelLayer(
     onSubtitleSelect: (Int?, AnimeSubtitleSource?) -> Unit,
 ) {
     if (panel == null) return
+    val title = uiText(panelTitleKey(panel))
+    val closeLabel = uiText(UiText.PLAYER_CLOSE_PANEL, title)
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.52f)).clickable(onClick = onDismiss)) {
         Column(
             Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(420.dp)
@@ -99,11 +103,11 @@ internal fun PlayerPanelLayer(
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("NOW PLAYING", color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
-                    Text(panelTitle(panel), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text(uiText(UiText.PLAYER_NOW_PLAYING), color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp)
+                    Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close ${panelTitle(panel)}", tint = AniLifeColors.MutedForeground)
+                    Icon(Icons.Rounded.Close, contentDescription = closeLabel, tint = AniLifeColors.MutedForeground)
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -132,12 +136,12 @@ private fun ColumnScope.SourcesPanel(
 ) {
     if (canFindMore) {
         OutlinedButton(onClick = if (searching) onCancel else onFindMore) {
-            Text(if (searching) "Cancel search" else "Find more servers")
+            Text(uiText(if (searching) UiText.PLAYER_CANCEL_SEARCH else UiText.PLAYER_FIND_SERVERS))
         }
         status?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp)) }
     }
     if (sources.isEmpty()) {
-        EmptyPanelMessage("No servers are available for this episode.")
+        EmptyPanelMessage(uiText(UiText.PLAYER_NO_SERVERS))
         return
     }
     val grouped = sources.groupBy { it.audioKindLabel to it.resolvedLanguage }
@@ -159,11 +163,13 @@ private fun ColumnScope.SourcesPanel(
                 items(langSources, key = { "${it.provider}:${it.server}:${it.audio}:${it.url}" }) { source ->
                     val selected = source.url == selectedUrl
                     val available = source.subtitles.map(AnimeSubtitleSource::label).distinct().ifEmpty { if (selected) subtitles.map(PlayerSubtitleTrack::label).distinct() else emptyList() }
+                    val playing = uiText(UiText.PLAYER_PLAYING_SOURCE)
+                    val subtitleDescription = if (available.isEmpty()) uiText(UiText.PLAYER_SUB_UNKNOWN) else uiText(UiText.PLAYER_SUB_LIST, available.joinToString(", "))
                     PanelChoice(
                         title = listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · "),
                         subtitle = buildString {
-                            if (selected) append("Playing now · ")
-                            append(if (available.isEmpty()) "subtitle tracks unknown" else "subtitles: ${available.joinToString(", ")}")
+                            if (selected) append("$playing · ")
+                            append(subtitleDescription)
                             source.quality?.let { append(" · $it") }
                         },
                         badges = listOf(
@@ -190,10 +196,10 @@ private fun ColumnScope.AudioPanel(
     error: String?,
     onSelect: (PlayerAudioChoice) -> Unit,
 ) {
-    Text("AUDIO", color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+    Text(uiText(UiText.PLAYER_AUDIO).uppercase(), color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
     Spacer(Modifier.height(8.dp))
     if (choices.isEmpty() && !resolving) {
-        EmptyPanelMessage("This video has not exposed any audio tracks yet.")
+        EmptyPanelMessage(uiText(UiText.PLAYER_NO_AUDIO))
         error?.let { Message(it) }
         return
     }
@@ -205,24 +211,29 @@ private fun ColumnScope.AudioPanel(
                 choice.embeddedTrackId?.let { "track-$it" }
                     ?: "source-${choice.source?.url ?: choice.language.key}-${choice.source?.audio ?: ""}-${choice.language.key}"
             }) { choice ->
+                val playing = uiText(UiText.PLAYER_PLAYING_SOURCE)
+                val singleAudio = uiText(UiText.PLAYER_SINGLE_AUDIO)
+                val embeddedAudio = uiText(UiText.PLAYER_EMBEDDED_AUDIO)
+                val stream = uiText(UiText.PLAYER_STREAM)
+                val unknownLanguage = uiText(UiText.PLAYER_LANGUAGE_UNKNOWN)
                 PanelChoice(
                     title = choice.label,
                     subtitle = buildString {
-                        if (choice.selected) append("Playing now")
+                        if (choice.selected) append(playing)
                         if (single) {
                             if (isNotEmpty()) append(" · ")
-                            append("only audio track available")
+                            append(singleAudio)
                         } else {
                             if (isNotEmpty()) append(" · ")
                             append(
-                                if (choice.embedded) "Embedded audio track"
+                                if (choice.embedded) embeddedAudio
                                 else listOfNotNull(choice.source?.provider, choice.source?.server)
                                     .filter(String::isNotBlank)
                                     .joinToString(" · ")
-                                    .ifBlank { "Stream" },
+                                    .ifBlank { stream },
                             )
                         }
-                        if (!choice.language.known) append(" · language not reported")
+                        if (!choice.language.known) append(" · $unknownLanguage")
                     },
                     selected = choice.selected,
                     onClick = { onSelect(choice) },
@@ -235,7 +246,7 @@ private fun ColumnScope.AudioPanel(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     CircularProgressIndicator(Modifier.size(14.dp), color = AniLifeColors.MutedForeground, strokeWidth = 2.dp)
-                    Text("Checking for other audio tracks…", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                    Text(uiText(UiText.PLAYER_CHECK_AUDIO), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
                 }
             }
             error?.let { message -> item(key = "audio-error") { Message(message) } }
@@ -257,7 +268,7 @@ private fun ColumnScope.EpisodesPanel(
         val index = episodes.indexOfFirst { it.number == current }
         if (index >= 0) controller.scrollToItem(listState, index)
     }
-    if (episodes.isEmpty()) EmptyPanelMessage("No episode list is available.")
+    if (episodes.isEmpty()) EmptyPanelMessage(uiText(UiText.PLAYER_NO_EPISODES))
     else Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(7.dp)) {
             items(episodes, key = { it.number }) { episode ->
@@ -277,8 +288,8 @@ private fun ColumnScope.EpisodesPanel(
                     }
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(episode.title?.takeIf(String::isNotBlank) ?: "Episode ${formatEpisodeNumber(episode.number)}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (selected) Text("Now playing", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+                        Text(episode.title?.takeIf(String::isNotBlank) ?: uiText(UiText.PLAYER_EPISODE, formatEpisodeNumber(episode.number)), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (selected) Text(uiText(UiText.PLAYER_PLAYING), color = AniLifeColors.MutedForeground, fontSize = 11.sp)
                     }
                 }
             }
@@ -293,24 +304,25 @@ private fun ColumnScope.SubtitlesPanel(
     serverSubtitles: List<AnimeSubtitleSource>,
     onSelect: (Int?, AnimeSubtitleSource?) -> Unit,
 ) {
-    Text("SUBTITLES", color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+    Text(uiText(UiText.SUBTITLES).uppercase(), color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
     Spacer(Modifier.height(8.dp))
     val subtitleListState = rememberLazyListState()
     Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state = subtitleListState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item(key = "subtitles-off") {
-                PanelChoice("Off", "Turn selectable subtitles off", selected = tracks.none(PlayerSubtitleTrack::selected), onClick = { onSelect(null, null) })
+                PanelChoice(uiText(UiText.PLAYER_OFF), uiText(UiText.PLAYER_SUBTITLES_OFF), selected = tracks.none(PlayerSubtitleTrack::selected), onClick = { onSelect(null, null) })
             }
             items(tracks, key = PlayerSubtitleTrack::id) { track ->
                 val fromServer = serverSubtitles.any { it.label.equals(track.label, ignoreCase = true) }
+                val origin = uiText(when {
+                    fromServer -> UiText.PLAYER_SUB_SERVER
+                    track.external -> UiText.PLAYER_SUB_EXTERNAL
+                    else -> UiText.PLAYER_SUB_EMBEDDED
+                })
                 PanelChoice(
                     title = track.label,
                     subtitle = buildString {
-                        append(when {
-                            fromServer -> "Downloaded from the current server"
-                            track.external -> "From this video or its subtitle file"
-                            else -> "Embedded in the video"
-                        })
+                        append(origin)
                         track.language?.let { append(" · $it") }
                     },
                     selected = track.selected,
@@ -321,13 +333,13 @@ private fun ColumnScope.SubtitlesPanel(
             items(unlisted, key = { "provider:${it.url}" }) { source ->
                 PanelChoice(
                     title = source.label,
-                    subtitle = "Available from this server · ${source.language}",
+                    subtitle = uiText(UiText.PLAYER_SUB_AVAILABLE, source.language),
                     selected = false,
                     onClick = { onSelect(null, source) },
                 )
             }
             if (tracks.isEmpty() && serverSubtitles.isEmpty()) item {
-                EmptyPanelMessage("No selectable subtitle tracks are available. Text burned into the video cannot be turned off or changed. Try another server if you need different subtitles.")
+                EmptyPanelMessage(uiText(UiText.PLAYER_NO_SUBTITLES))
             }
         }
         PageScrollbar(subtitleListState, Modifier.align(Alignment.CenterEnd))
@@ -347,10 +359,10 @@ private fun SettingsPanel(
     autoplayNext: Boolean,
     onAutoplayNextChange: (Boolean) -> Unit,
 ) {
-    PanelSection("VOLUME", "${volume.toInt()}%")
+    PanelSection(uiText(UiText.PLAYER_VOLUME), "${volume.toInt()}%")
     Slider(value = volume, onValueChange = onVolumeChange, valueRange = 0f..100f)
     Spacer(Modifier.height(12.dp))
-    PanelSection("PLAYBACK SPEED", "${speed}×")
+    PanelSection(uiText(UiText.PLAYER_SPEED), "${speed}×")
     Slider(value = speed, onValueChange = onSpeedChange, valueRange = 0.5f..2.5f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf(0.75f, 1f, 1.25f, 1.5f, 2f).forEach { value ->
@@ -358,25 +370,25 @@ private fun SettingsPanel(
         }
     }
     Spacer(Modifier.height(20.dp))
-    PanelSection("SCREEN SIZE")
+    PanelSection(uiText(UiText.PLAYER_SCREEN_SIZE))
     Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xFF1A1A1A)).padding(4.dp)) {
-        listOf("fit" to "Fit", "crop" to "Crop", "fill" to "Fill").forEach { (value, label) ->
+        listOf("fit" to UiText.PLAYER_FIT, "crop" to UiText.PLAYER_CROP, "fill" to UiText.PLAYER_FILL).forEach { (value, label) ->
             Box(
                 Modifier.weight(1f).clip(CircleShape).background(if (screenSize == value) Color(0xFF343434) else Color.Transparent)
                     .clickable { onScreenSizeChange(value) }.padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(uiText(label), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
     Spacer(Modifier.height(20.dp))
-    PanelSection("RESOLUTION", resolution.replaceFirstChar { it.uppercase() })
+    PanelSection(uiText(UiText.PLAYER_RESOLUTION), if (resolution == "auto") uiText(UiText.PLAYER_AUTO) else resolution.replaceFirstChar { it.uppercase() })
     Row(Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xFF1A1A1A)).padding(4.dp)) {
         listOf("auto" to "Auto", "1080p" to "1080p", "720p" to "720p", "480p" to "480p", "360p" to "360p").forEach { (value, label) ->
             Box(
                 Modifier.weight(1f).clip(CircleShape).background(if (resolution == value) Color(0xFF343434) else Color.Transparent)
                     .clickable { onResolutionChange(value) }.padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(if (value == "auto") uiText(UiText.PLAYER_AUTO) else label, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
         }
     }
     Spacer(Modifier.height(20.dp))
@@ -385,8 +397,8 @@ private fun SettingsPanel(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Auto-play next episode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text("Continue when this episode ends", color = AniLifeColors.MutedForeground, fontSize = 10.sp)
+            Text(uiText(UiText.PLAYER_AUTOPLAY), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(uiText(UiText.PLAYER_AUTOPLAY_HELP), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
         }
         Switch(checked = autoplayNext, onCheckedChange = onAutoplayNextChange)
     }
@@ -460,10 +472,10 @@ private fun Message(message: String) {
     )
 }
 
-private fun panelTitle(panel: String): String = when (panel) {
-    "sources" -> "Sources"
-    "audio" -> "Audio"
-    "episodes" -> "Episodes"
-    "subtitles" -> "Subtitles"
-    else -> "Settings"
+internal fun panelTitleKey(panel: String): UiText = when (panel) {
+    "sources" -> UiText.PLAYER_SOURCES
+    "audio" -> UiText.PLAYER_AUDIO
+    "episodes" -> UiText.PLAYER_EPISODES
+    "subtitles" -> UiText.SUBTITLES
+    else -> UiText.SETTINGS
 }
