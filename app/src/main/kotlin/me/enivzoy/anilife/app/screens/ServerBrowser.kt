@@ -11,14 +11,9 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -41,8 +36,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.ServerPreference
 import me.enivzoy.anilife.app.data.ServerPriorityMode
@@ -144,14 +137,8 @@ internal fun ServerBrowser(
 		}
 	}
 	if (inspectorOpen) {
-		Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-			Box(Modifier.fillMaxSize()) {
-				Box(Modifier.fillMaxSize().background(AniLifeColors.Scrim).clickable(onClickLabel = "Close inspector", onClick = ::close))
-				Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 400.dp).fillMaxWidth(0.9f)
-					.background(AniLifeColors.Card).verticalScroll(rememberScrollState()).padding(12.dp)) {
-					InspectorContent(selectedItem, ordered, settings, message, ::close, { message = it }, onSettingsChange)
-				}
-			}
+		InspectorDrawer("Server inspector", ::close) {
+			InspectorContent(selectedItem, ordered, settings, message, { message = it }, onSettingsChange)
 		}
 	}
 }
@@ -206,78 +193,84 @@ private fun InspectorContent(
 	ordered: List<ServerPreference>,
 	settings: AppSettings,
 	message: String?,
-	close: () -> Unit,
 	setMessage: (String?) -> Unit,
 	onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
 	if (item == null) {
-		Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-			Text("Server inspector", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold)
-			Text("Close this panel and select a server from the podium or grid to inspect it.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-			SettingsButton("Close inspector", onClick = close)
-		}
-	} else {
-		ServerInspector(item, ordered, settings, message, close, setMessage, onSettingsChange)
+		Text("Close this panel and select a server from the podium or grid to inspect it.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+		return
 	}
-}
-
-@Composable
-private fun ServerInspector(
-	item: ServerPreference,
-	ordered: List<ServerPreference>,
-	settings: AppSettings,
-	message: String?,
-	close: () -> Unit,
-	setMessage: (String?) -> Unit,
-	onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
-) {
 	val key = ServerKey(item.provider, item.server)
-	Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
-		.background(AniLifeColors.Card).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(12.dp)).padding(12.dp),
-		verticalArrangement = Arrangement.spacedBy(8.dp)) {
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-			Text("Server inspector", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold)
-			SettingsButton("Close", onClick = close)
-		}
-		Text("${item.provider} / ${item.server}", color = AniLifeColors.Foreground)
-		Text("Previously observed: ${serverAudioSummary(item)}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		Text(if (item.enabled) "Enabled for playback and downloads" else "Disabled for playback and downloads", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		SettingsButton(if (item.enabled) "Disable server" else "Enable server") {
-			onSettingsChange { current -> current.copy(serverPriority = current.serverPriority.map { if (it.provider == key.provider && it.server == key.server) it.copy(enabled = !it.enabled) else it }) }
-		}
-		SettingsButton(if (item.pinnedPosition == null) "Pin this position" else "Unpin position") {
-			val result = toggleServerPin(settings.serverPriority, settings.serverPriorityMode, key)
-			if (result == null) {
-				setMessage("Cannot pin this position without disturbing an existing pin. Unpin conflicting servers first.")
-			} else {
-				onSettingsChange { current ->
-					val updated = toggleServerPin(current.serverPriority, current.serverPriorityMode, key)
-					if (updated == null) current else current.copy(serverPriority = updated)
-				}
-				setMessage(null)
+	val rank = ordered.filter { it.enabled }.indexOfFirst { it.provider == key.provider && it.server == key.server }
+	val rankName = listOf("Primary", "Secondary", "Tertiary").getOrNull(rank)
+	InspectorCard {
+		InspectorSectionTitle("Current rank")
+		Text(if (rank < 0) "Not ranked · Disabled" else "#${rank + 1}" + (rankName?.let { " · $it" } ?: " · Fallback"), color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+		Text(item.server, color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+		InspectorDetail("Provider", item.provider)
+	}
+	InspectorSectionTitle("Stream discovery")
+	InspectorCard {
+		InspectorDetail("Status", if (item.audioKinds.isEmpty()) "Not yet observed" else "Previously observed")
+		InspectorDetail("Audio tracks", when {
+			"sub" in item.audioKinds && "dub" in item.audioKinds -> "Sub + Dub"
+			"sub" in item.audioKinds -> "Sub"
+			"dub" in item.audioKinds -> "Dub"
+			else -> "Unknown"
+		})
+		InspectorDetail("Languages", item.languages.sorted().joinToString(", ").ifBlank { "Unknown" })
+		Text("Observations are historical and may vary by episode.", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+	}
+	InspectorCard {
+		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			Column(Modifier.weight(1f)) {
+				Text("Enabled for playback & downloads", color = AniLifeColors.Foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+				Text("Does not stop a stream already playing", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
 			}
+			SettingsSwitch(item.enabled, modifier = Modifier.semantics { contentDescription = "Enabled for playback and downloads" }) { enabled -> onSettingsChange { current -> current.copy(serverPriority = current.serverPriority.map { if (it.provider == key.provider && it.server == key.server) it.copy(enabled = enabled) else it }) } }
 		}
-		Text("Assign priority (switches to manual order)", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		listOf("Set primary", "Set secondary", "Set tertiary").forEachIndexed { index, label ->
-			SettingsButton(label) {
-				val result = setServerRank(settings.serverPriority, key, index)
-				if (result == null) setMessage("Cannot assign this rank with the current pins or enabled servers. Unpin a conflicting server or enable more servers.")
-				else {
-					onSettingsChange { current ->
-						val updated = setServerRank(current.serverPriority, key, index)
-						if (updated == null) current else current.copy(serverPriority = updated, serverPriorityMode = ServerPriorityMode.MANUAL)
-					}
+		Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+			Column(Modifier.weight(1f)) {
+				Text("Pin position", color = AniLifeColors.Foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+				Text("Keep this position during automatic sorting", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+			}
+			SettingsSwitch(item.pinnedPosition != null, modifier = Modifier.semantics { contentDescription = "Pin position" }) {
+				if (toggleServerPin(settings.serverPriority, settings.serverPriorityMode, key) == null) {
+					setMessage("Cannot pin this position without disturbing an existing pin. Unpin conflicting servers first.")
+				} else {
+					onSettingsChange { current -> toggleServerPin(current.serverPriority, current.serverPriorityMode, key)?.let { current.copy(serverPriority = it) } ?: current }
 					setMessage(null)
 				}
 			}
 		}
-		SettingsButton("Move earlier", enabled = settings.serverPriorityMode == ServerPriorityMode.MANUAL && item.pinnedPosition == null) {
+	}
+	InspectorSectionTitle("Fine-tune position")
+	Text("Move controls are available in manual order when unpinned.", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+	Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+		SettingsButton("Move earlier", enabled = settings.serverPriorityMode == ServerPriorityMode.MANUAL && item.pinnedPosition == null && moveUnpinnedServer(settings.serverPriority, key, -1) != ordered) {
 			onSettingsChange { current -> current.copy(serverPriority = moveUnpinnedServer(current.serverPriority, key, -1)) }
 		}
-		SettingsButton("Move later", enabled = settings.serverPriorityMode == ServerPriorityMode.MANUAL && item.pinnedPosition == null) {
+		SettingsButton("Move later", enabled = settings.serverPriorityMode == ServerPriorityMode.MANUAL && item.pinnedPosition == null && moveUnpinnedServer(settings.serverPriority, key, 1) != ordered) {
 			onSettingsChange { current -> current.copy(serverPriority = moveUnpinnedServer(current.serverPriority, key, 1)) }
 		}
-		message?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
-		SettingsButton("Close inspector", onClick = close)
 	}
+	InspectorSectionTitle("Assign priority tier")
+	Text("Assigning a tier switches to manual order and enables the server.", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+	listOf("Primary (P)", "Secondary (S)", "Tertiary (T)").forEachIndexed { index, label ->
+		val active = rank == index
+		Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+			.background(if (active) AniLifeColors.SettingsControlActive else AniLifeColors.SettingsControl)
+			.border(1.dp, if (active) AniLifeColors.Primary else AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
+			.clickable(role = Role.Button, onClickLabel = "Set $label") {
+				if (setServerRank(settings.serverPriority, key, index) == null) setMessage("Cannot assign this rank with the current pins or enabled servers. Unpin a conflicting server or enable more servers.")
+				else {
+					onSettingsChange { current -> setServerRank(current.serverPriority, key, index)?.let { current.copy(serverPriority = it, serverPriorityMode = ServerPriorityMode.MANUAL) } ?: current }
+					setMessage(null)
+				}
+			}.padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+			Text("Set $label", color = if (active) AniLifeColors.SettingsControlActiveForeground else AniLifeColors.Foreground, fontSize = 12.sp)
+			Text(if (active) "Active" else "Assign", color = if (active) AniLifeColors.SettingsControlActiveForeground else AniLifeColors.MutedForeground, fontSize = 11.sp)
+		}
+	}
+	message?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp) }
 }

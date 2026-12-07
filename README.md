@@ -60,7 +60,7 @@ If the interface cannot be navigated, force English for the process with JVM pro
 ### Providers and safety
 
 - Streams use the built-in Miruro integration. Additional WebAssembly providers can be imported from **Settings > Providers**.
-- The Providers page checks imported modules without running guest code and reports Ready, Unsupported or Invalid. Ready does not guarantee a working stream.
+- The Providers page checks imported modules without running guest code and reports Ready, Unsupported or Invalid. Search or filter the installed modules and select one to inspect its validation details or remove it. Ready does not guarantee a working stream; providers do not have server priority controls.
 - Imported modules must be at most **4 MiB** and must not import `wasi:http/` or `wasi:sockets/`. JavaScript bundles from `componentize-js` are unsupported; build providers in Rust.
 - Bundled and supported imported providers use fuel, memory and execution-time limits. Provider HTTP requests are restricted to declared hosts; filesystem and process execution access are not directly granted.
 - **Only import providers you trust.** Calls are serialized to keep callbacks isolated, so concurrent lookups may wait.

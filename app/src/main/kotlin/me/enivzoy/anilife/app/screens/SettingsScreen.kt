@@ -30,6 +30,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -3007,9 +3008,9 @@ private fun SettingsSegmented(
 }
 
 @Composable
-private fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Box(
-        Modifier.width(34.dp)
+        modifier.width(34.dp)
             .height(20.dp)
             .clip(CircleShape)
             .background(
@@ -3019,7 +3020,7 @@ private fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, onChange: 
                     AniLifeColors.SettingsSwitchTrack.copy(alpha = if (enabled) 1f else 0.55f)
                 },
             )
-            .clickable(enabled = enabled) { onChange(!checked) },
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     ) {
         Box(
             Modifier.offset(x = if (checked) 16.dp else 2.dp, y = 2.dp)
