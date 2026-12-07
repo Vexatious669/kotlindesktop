@@ -6,6 +6,8 @@ import me.enivzoy.anilife.app.data.orderedServerPreferences
 
 internal fun serverPageCount(count: Int, pageSize: Int): Int = maxOf(1, (count + pageSize - 1) / pageSize)
 internal fun serverPageIndex(page: Int, count: Int, pageSize: Int): Int = page.coerceIn(0, serverPageCount(count, pageSize) - 1)
+internal fun browserGridColumns(requested: Int, width: Float, minimumCardWidth: Float): Int =
+    minOf(requested, ((width + 6f) / (minimumCardWidth + 6f)).toInt().coerceAtLeast(1))
 
 internal data class ServerBrowserItems(val podium: List<ServerPreference>, val fallback: List<ServerPreference>)
 

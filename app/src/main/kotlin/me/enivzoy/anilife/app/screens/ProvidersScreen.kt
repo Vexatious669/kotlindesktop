@@ -50,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ProviderCatalog
@@ -67,6 +68,8 @@ import java.io.File
 @Composable
 fun ProvidersScreen(
     catalog: ProviderCatalog,
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var imported by remember { mutableStateOf<List<ImportedProviderStatus>>(emptyList()) }
@@ -272,7 +275,7 @@ fun ProvidersScreen(
                     }
                 }
             } else {
-                ProviderBrowser(imported) { status ->
+                ProviderBrowser(imported, settings.providerGridDensity, { density -> onSettingsChange { it.copy(providerGridDensity = density) } }) { status ->
                     scope.launch {
                         try {
                             catalog.remove(status.module)

@@ -30,6 +30,28 @@ class ServerOrderingSettingsTest {
 	}
 
 	@Test
+	fun browserGridsPersistIndependentlyAndValidateSavedValues() {
+		val file = File("build/browser-grids-${UUID.randomUUID()}.properties")
+		file.parentFile.mkdirs()
+		try {
+			val store = AppSettingsStore(file)
+			assertEquals("3x6", store.settings.value.providerGridDensity)
+			store.update { it.copy(serverGridDensity = "1x1", providerGridDensity = "5x6") }
+			val restored = AppSettingsStore(file).settings.value
+			assertEquals("1x1", restored.serverGridDensity)
+			assertEquals("5x6", restored.providerGridDensity)
+			file.writeText("serverGridDensity=99x1\nproviderGridDensity=0x8\n")
+			val invalid = AppSettingsStore(file).settings.value
+			assertEquals("3x6", invalid.serverGridDensity)
+			assertEquals("3x6", invalid.providerGridDensity)
+			assertEquals(BrowserGrid(4, 5), BrowserGrid.parse("4x5"))
+			assertEquals(BrowserGrid(5, 4), BrowserGrid.parse("5x4"))
+		} finally {
+			file.delete()
+		}
+	}
+
+	@Test
 	fun playbackUsesEffectiveOrderAndSkipsDisabledPins() {
 		fun source(provider: String, server: String) = AnimeVideoSource(
 			provider = provider, server = server, audio = "Sub", format = "hls", quality = "1080p",

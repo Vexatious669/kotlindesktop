@@ -24,6 +24,18 @@ internal fun deviceAudioLanguage(): String? =
 const val DEFAULT_DISCORD_APPLICATION_ID = "1567301811604553728"
 val gpuAccelerationModes = setOf("auto", "off")
 
+internal data class BrowserGrid(val columns: Int, val rows: Int) {
+    override fun toString(): String = "${columns}x$rows"
+
+    companion object {
+        fun parse(value: String?): BrowserGrid {
+            val match = Regex("^([1-5])x([1-6])$").matchEntire(value.orEmpty())
+                ?: return BrowserGrid(3, 6)
+            return BrowserGrid(match.groupValues[1].toInt(), match.groupValues[2].toInt())
+        }
+    }
+}
+
 enum class HomeSection(val label: String) {
     CONTINUE_WATCHING("Continue watching"),
     BECAUSE_YOU_WATCHED("Because you watched..."),
@@ -79,6 +91,7 @@ data class AppSettings(
     val serverPriority: List<ServerPreference> = emptyList(),
     val caveServerPriority: List<ServerPreference> = emptyList(),
     val serverGridDensity: String = "3x6",
+    val providerGridDensity: String = "3x6",
     val serverPriorityMode: ServerPriorityMode = ServerPriorityMode.MANUAL,
     val subtitleLanguage: String = "en",
     val subtitlesByDefault: Boolean = true,
@@ -324,7 +337,8 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
                     languages = parseServerLanguages(properties.getProperty("caveServerPriority${index}Languages")),
                 )
             }.filter { it.provider.isNotBlank() && it.server.isNotBlank() },
-            serverGridDensity = properties.getProperty("serverGridDensity", "3x6").takeIf { it in setOf("3x6", "4x5", "5x4") } ?: "3x6",
+            serverGridDensity = BrowserGrid.parse(properties.getProperty("serverGridDensity")).toString(),
+            providerGridDensity = BrowserGrid.parse(properties.getProperty("providerGridDensity")).toString(),
             serverPriorityMode = parseServerPriorityMode(properties.getProperty("serverPriorityMode")),
             subtitleLanguage = properties.getProperty("subtitleLanguage", "en"),
             subtitlesByDefault = properties.getProperty("subtitlesByDefault", "true").toBooleanStrictOrNull() ?: true,
@@ -467,6 +481,7 @@ class AppSettingsStore(private val file: File = settingsFile(), private val toda
             }
             setProperty("serverPriorityMode", settings.serverPriorityMode.name)
             setProperty("serverGridDensity", settings.serverGridDensity)
+            setProperty("providerGridDensity", settings.providerGridDensity)
             setProperty("caveServerPriorityCount", settings.caveServerPriority.size.toString())
             settings.caveServerPriority.forEachIndexed { index, preference ->
                 setProperty("caveServerPriority${index + 1}Provider", preference.provider)
