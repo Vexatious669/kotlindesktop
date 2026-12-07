@@ -16,6 +16,7 @@ import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.core.model.AnimeCard
 import java.time.LocalDate
+import java.time.YearMonth
 import java.util.Locale
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,7 +49,7 @@ class ProfileScreenRenderTest {
         name = "Enivzoy",
         avatar = null,
         banner = null,
-        joined = "July 2026",
+        joined = YearMonth.of(2026, 7),
         profileUrl = "https://anilist.co/user/Enivzoy",
         animeCount = 57,
         watchHours = 799,
@@ -56,7 +57,7 @@ class ProfileScreenRenderTest {
         scoreMaximum = 100.0,
         statuses = mapOf("CURRENT" to 8, "COMPLETED" to 41, "PLANNING" to 5, "PAUSED" to 2, "DROPPED" to 1),
         watching = entries.take(1).map { entry ->
-            WatchingItem(entry.anime, entry.anime.title, entry.anime.cover, "Episode 12 of 28", 12f / 28f)
+            WatchingItem(entry.anime, entry.anime.title, entry.anime.cover, 12, 28, 12f / 28f)
         },
     )
 

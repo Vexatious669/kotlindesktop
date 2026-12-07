@@ -114,7 +114,9 @@ class TrackingAccountTest {
         assertEquals(10, tracking.statuses[AniListListStatus.PLANNING])
         assertEquals(1, tracking.watching.size)
         assertEquals(16498L, tracking.watching.single().anime.id)
-        assertEquals("Episode 12 of 24", tracking.watching.single().progressText)
+        assertEquals(12, tracking.watching.single().watchedEpisodes)
+        assertEquals(24, tracking.watching.single().totalEpisodes)
+        assertEquals(0.5f, tracking.watching.single().progress)
     }
 
     @Test
@@ -134,6 +136,15 @@ class TrackingAccountTest {
         assertEquals(1, tracking.statuses[AniListListStatus.CURRENT])
         assertEquals(1, tracking.statuses[AniListListStatus.COMPLETED])
         assertEquals(0L, tracking.watching.single().anime.id)
+    }
+
+    @Test
+    fun malWatchingWithUnknownTotalKeepsExistingFallback() {
+        val profile = MyAnimeListProfile(user = MyAnimeListUser(7, "alice", null, null), statistics = null)
+        val item = malTrackingProfile(profile, listOf(status("watching", watched = 5)), emptyMap()).watching.single()
+        assertEquals(5, item.watchedEpisodes)
+        assertEquals(6, item.totalEpisodes)
+        assertEquals(5f / 6f, item.progress)
     }
 
     @Test

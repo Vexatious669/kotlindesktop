@@ -473,6 +473,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     PROFILE_YOUR_ANIME("Your anime", "你的动画"),
     PROFILE_VIEW_ALL("View all", "查看全部"),
     PROFILE_NOT_WATCHING("Nothing in progress right now.", "目前没有正在观看的作品。"),
+    PROFILE_WATCH_PROGRESS("Episode %1\$s of %2\$s", "第 %1\$s 集，共 %2\$s 集"),
     PROFILE_RECENT_ACTIVITY("Recent activity", "最近活动"),
     PROFILE_NO_ACTIVITY("No recent activity yet.", "暂无最近活动。"),
     PROFILE_DAYS_WATCHED("Days watched", "观看天数"),
