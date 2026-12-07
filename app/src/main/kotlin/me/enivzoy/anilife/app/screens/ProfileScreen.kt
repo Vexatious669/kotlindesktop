@@ -131,7 +131,9 @@ data class WatchingItem(
     val progress: Float,
 )
 
-private data class MetricSlice(val label: String, val count: Int, val color: Color)
+private data class MetricSlice(val label: String, val count: Int, val color: Color, val textKey: UiText? = null) {
+    fun display(language: UiLanguage): String = profileMetricDisplay(label, textKey, language)
+}
 private data class YearBucket(val label: String, val count: Int)
 private data class ActivityDay(val date: LocalDate, val count: Int)
 private data class ActivityItem(val key: String, val anime: me.enivzoy.anilife.core.model.AnimeCard, val status: AniListListStatus, val progress: Int, val updatedAt: Long)
@@ -764,7 +766,7 @@ private fun MetricBars(slices: List<MetricSlice>, total: Int, empty: String) {
         slices.forEach { slice ->
             val fraction = if (total > 0) slice.count.toFloat() / total.toFloat() else 0f
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(slice.label, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(82.dp))
+                Text(slice.display(LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(82.dp))
                 Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(AniLifeColors.Border)) {
                     Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(slice.color))
                 }
@@ -802,7 +804,7 @@ private fun StatusLegend(slices: List<MetricSlice>) {
         slices.forEach { slice ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(slice.color))
-                Text("${slice.label} ${slice.count}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                Text("${slice.display(LocalUiLanguage.current)} ${slice.count}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
         }
     }
@@ -1035,16 +1037,15 @@ private fun ProfileButton(
 
 private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, longestStreak: Int): ProfileMetrics {
     val status = statusCounts(data.statuses, entries)
-    val list = statusOrder.map { bucket -> MetricSlice(bucket.label, status[bucket.label] ?: 0, bucket.color) }
+    val list = statusOrder.map { bucket -> MetricSlice(bucket.label, status[bucket.label] ?: 0, bucket.color, bucket.textKey) }
         .filter { it.count > 0 }
     val total = list.sumOf { it.count }.coerceAtLeast(entries.size)
     val completed = status["Completed"] ?: 0
     val episodes = entries.sumOf { it.progress.coerceAtLeast(0) }
     val episodesToGo = entries.filter { it.status.apiValue != "COMPLETED" && it.status.apiValue != "DROPPED" }
         .sumOf { entry -> max(0, (entry.anime.episodes ?: 0) - entry.progress) }
-    val formats = entries.groupingBy { formatLabel(it.anime.format) }.eachCount()
-        .map { (label, count) -> MetricSlice(label, count, AniLifeColors.Primary) }
-        .sortedByDescending { it.count }
+    val formats = profileFormatBuckets(entries.map { it.anime.format })
+        .map { bucket -> MetricSlice(bucket.label, bucket.count, AniLifeColors.Primary, bucket.textKey) }
     val genres = entries.flatMap { it.anime.genres }.filter(String::isNotBlank).groupingBy { it }.eachCount()
         .map { (label, count) -> MetricSlice(label, count, AniLifeColors.Primary) }
         .sortedByDescending { it.count }
@@ -1085,6 +1086,25 @@ private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, lon
         streak = streak(activity),
         longestStreak = longestStreak.coerceAtLeast(streak(activity)),
     )
+}
+
+internal fun profileMetricDisplay(label: String, textKey: UiText?, language: UiLanguage): String =
+    textKey?.inLanguage(language) ?: label
+
+internal data class ProfileFormatBucket(val label: String, val count: Int, val textKey: UiText?)
+
+internal fun profileFormatBuckets(formats: List<String?>): List<ProfileFormatBucket> =
+    formats.groupBy(::formatLabel).map { (label, values) ->
+        val keys = values.map(::profileFormatKey).distinct()
+        ProfileFormatBucket(label, values.size, keys.singleOrNull())
+    }.sortedByDescending { it.count }
+
+private fun profileFormatKey(value: String?): UiText? = when (value?.uppercase(Locale.ROOT)) {
+    null -> UiText.PROFILE_UNKNOWN_FORMAT
+    "MOVIE" -> UiText.SCHEDULE_MOVIE
+    "SPECIAL" -> UiText.SCHEDULE_SPECIAL
+    "MUSIC" -> UiText.PROFILE_MUSIC_FORMAT
+    else -> null
 }
 
 private fun formatLabel(value: String?): String = when (value?.uppercase(Locale.ROOT)) {
@@ -1201,17 +1221,17 @@ private fun profileShortDate(date: LocalDate, language: UiLanguage): String =
 internal fun profileHeatDate(date: LocalDate, language: UiLanguage): String =
     date.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "uuuu年M月d日" else "MMM d, uuuu", Locale.ENGLISH))
 
-private data class StatusBucket(val label: String, val color: Color)
+internal data class StatusBucket(val label: String, val color: Color, val textKey: UiText)
 
-private val statusOrder = listOf(
-    StatusBucket("Watching", Color(0xFF60A5FA)),
-    StatusBucket("Completed", Color(0xFF4ADE80)),
-    StatusBucket("Planned", Color(0xFFF59E0B)),
-    StatusBucket("Paused", Color(0xFFFBBF24)),
-    StatusBucket("Dropped", Color(0xFFF87171)),
+internal val statusOrder = listOf(
+    StatusBucket("Watching", Color(0xFF60A5FA), UiText.LIBRARY_WATCHING),
+    StatusBucket("Completed", Color(0xFF4ADE80), UiText.LIBRARY_COMPLETED),
+    StatusBucket("Planned", Color(0xFFF59E0B), UiText.PROFILE_PLANNED),
+    StatusBucket("Paused", Color(0xFFFBBF24), UiText.LIBRARY_PAUSED),
+    StatusBucket("Dropped", Color(0xFFF87171), UiText.LIBRARY_DROPPED),
 )
 
-private fun statusCounts(statuses: Map<String, Int>, entries: List<TrackingEntry>): Map<String, Int> {
+internal fun statusCounts(statuses: Map<String, Int>, entries: List<TrackingEntry>): Map<String, Int> {
     val counts = statusOrder.associate { it.label to 0 }.toMutableMap()
     statuses.forEach { (key, count) ->
         val label = statusLabelFor(key) ?: return@forEach
