@@ -580,23 +580,23 @@ private fun LazyListScope.overviewItems(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            MetricTile(data.animeCount.toString(), "Anime", Modifier.weight(1f))
-            MetricTile(data.watchHours?.let { "$it h" } ?: "—", "Watch time", Modifier.weight(1f))
-            MetricTile(data.meanScore?.let { String.format(Locale.ENGLISH, "%.1f", it) } ?: "—", "Mean score", Modifier.weight(1f))
+            MetricTile(data.animeCount.toString(), uiText(UiText.PROFILE_ANIME), Modifier.weight(1f))
+            MetricTile(data.watchHours?.let { "$it h" } ?: "—", uiText(UiText.PROFILE_WATCH_TIME), Modifier.weight(1f))
+            MetricTile(data.meanScore?.let { String.format(Locale.ENGLISH, "%.1f", it) } ?: "—", uiText(UiText.PROFILE_MEAN_SCORE), Modifier.weight(1f))
         }
     }
     item(key = "overview-status-title") {
-        SectionHeader("Your anime", "View all", Modifier.padding(horizontal = 24.dp), onAction = { onOpenProfile(data.profileUrl) })
+        SectionHeader(uiText(UiText.PROFILE_YOUR_ANIME), uiText(UiText.PROFILE_VIEW_ALL), Modifier.padding(horizontal = 24.dp), onAction = { onOpenProfile(data.profileUrl) })
     }
     item(key = "overview-status") {
         StatusBreakdown(metrics.list, Modifier.padding(horizontal = 24.dp))
     }
     item(key = "overview-watching-title") {
-        SectionHeader("Continue watching", null, Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
+        SectionHeader(uiText(UiText.CONTINUE_WATCHING), null, Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
     }
     item(key = "overview-watching") {
         if (data.watching.isEmpty()) {
-            EmptyState("Nothing in progress right now.", Modifier.padding(horizontal = 24.dp))
+            EmptyState(uiText(UiText.PROFILE_NOT_WATCHING), Modifier.padding(horizontal = 24.dp))
         } else {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 24.dp),
@@ -609,10 +609,10 @@ private fun LazyListScope.overviewItems(
         }
     }
     item(key = "overview-recent-title") {
-        SectionHeader("Recent activity", null, Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
+        SectionHeader(uiText(UiText.PROFILE_RECENT_ACTIVITY), null, Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
     }
     if (metrics.recent.isEmpty()) {
-        item(key = "overview-recent-empty") { EmptyState("No recent activity yet.", Modifier.padding(horizontal = 24.dp)) }
+        item(key = "overview-recent-empty") { EmptyState(uiText(UiText.PROFILE_NO_ACTIVITY), Modifier.padding(horizontal = 24.dp)) }
     } else {
         items(metrics.recent.take(5), key = { it.key }) { item ->
             ActivityRow(item, Modifier.padding(horizontal = 24.dp), onOpenAnime)
@@ -627,10 +627,10 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            MetricTile(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), "Days watched", Modifier.weight(1f), 24.sp)
-            MetricTile(metrics.episodes.toString(), "Episodes", Modifier.weight(1f), 24.sp)
-            MetricTile("${metrics.completionRate}%", "Completion", Modifier.weight(1f), 24.sp)
-            MetricTile(metrics.episodesToGo.toString(), "To go", Modifier.weight(1f), 24.sp)
+            MetricTile(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), uiText(UiText.PROFILE_DAYS_WATCHED), Modifier.weight(1f), 24.sp)
+            MetricTile(metrics.episodes.toString(), uiText(UiText.PLAYER_EPISODES), Modifier.weight(1f), 24.sp)
+            MetricTile("${metrics.completionRate}%", uiText(UiText.PROFILE_COMPLETION), Modifier.weight(1f), 24.sp)
+            MetricTile(metrics.episodesToGo.toString(), uiText(UiText.PROFILE_TO_GO), Modifier.weight(1f), 24.sp)
         }
     }
     item(key = "stats-list-formats") {
@@ -638,11 +638,11 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MetricCard("Your list", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.list, metrics.list.sumOf { it.count }, "No list data.")
+            MetricCard(uiText(UiText.PROFILE_YOUR_LIST), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.list, metrics.list.sumOf { it.count }, uiText(UiText.PROFILE_NO_LIST))
             }
-            MetricCard("Formats", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.formats, metrics.formats.sumOf { it.count }, "No format data.")
+            MetricCard(uiText(UiText.PROFILE_FORMATS), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.formats, metrics.formats.sumOf { it.count }, uiText(UiText.PROFILE_NO_FORMAT))
             }
         }
     }
@@ -651,11 +651,11 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp).height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MetricCard("Top genres", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.genres, listTotal, "No genre data.")
+            MetricCard(uiText(UiText.PROFILE_TOP_GENRES), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.genres, listTotal, uiText(UiText.PROFILE_NO_GENRE))
             }
-            MetricCard("Top studios", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.studios, listTotal, "No studio data.")
+            MetricCard(uiText(UiText.PROFILE_TOP_STUDIOS), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.studios, listTotal, uiText(UiText.PROFILE_NO_STUDIO))
             }
         }
     }
@@ -675,10 +675,10 @@ private fun LazyListScope.activityItems(
         HeatmapCard(metrics.activity, metrics.activeDays, metrics.streak, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp))
     }
     item(key = "activity-title") {
-        SectionHeader("Recent activity", null, Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+        SectionHeader(uiText(UiText.PROFILE_RECENT_ACTIVITY), null, Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
     }
     if (metrics.recent.isEmpty()) {
-        item(key = "activity-empty") { EmptyState("No recent activity yet.", Modifier.padding(horizontal = 24.dp)) }
+        item(key = "activity-empty") { EmptyState(uiText(UiText.PROFILE_NO_ACTIVITY), Modifier.padding(horizontal = 24.dp)) }
     } else {
         val groups = metrics.recent.groupBy { relativeDay(it.updatedAt) }
         groups.forEach { (label, itemsForDay) ->
@@ -698,16 +698,16 @@ private fun LazyListScope.activityItems(
     }
     val listTotal = metrics.list.sumOf { it.count }.coerceAtLeast(metrics.formats.sumOf { it.count })
     item(key = "activity-favorite-genres") {
-        MetricCard("Favorite Genres", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
-            MetricBars(metrics.genres.take(3), listTotal, "No genre data.")
+        MetricCard(uiText(UiText.PROFILE_FAVORITE_GENRES), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
+            MetricBars(metrics.genres.take(3), listTotal, uiText(UiText.PROFILE_NO_GENRE))
         }
     }
     item(key = "activity-all-time") {
-        MetricCard("All-Time Stats", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
+        MetricCard(uiText(UiText.PROFILE_ALL_TIME), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AllTimeStat(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), "Days watched", Modifier.weight(1f))
-                AllTimeStat(metrics.longestStreak.toString(), "Longest streak", Modifier.weight(1f))
-                AllTimeStat(metrics.episodes.toString(), "Total episodes", Modifier.weight(1f))
+                AllTimeStat(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), uiText(UiText.PROFILE_DAYS_WATCHED), Modifier.weight(1f))
+                AllTimeStat(metrics.longestStreak.toString(), uiText(UiText.PROFILE_LONGEST_STREAK), Modifier.weight(1f))
+                AllTimeStat(metrics.episodes.toString(), uiText(UiText.PROFILE_TOTAL_EPISODES), Modifier.weight(1f))
             }
         }
     }
@@ -807,10 +807,10 @@ private fun StatusLegend(slices: List<MetricSlice>) {
 private fun ReleaseYearsCard(years: List<YearBucket>, modifier: Modifier = Modifier) {
     val maximum = years.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(20.dp)) {
-        Text("Release years", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_RELEASE_YEARS), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(18.dp))
         if (years.isEmpty()) {
-            Text("No release year data.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            Text(uiText(UiText.PROFILE_NO_YEARS), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                 years.forEach { bucket ->
@@ -839,10 +839,10 @@ private fun ScoresCard(scores: List<Int>, modifier: Modifier = Modifier) {
     val maximum = scores.maxOrNull()?.coerceAtLeast(1) ?: 1
     val best = scores.maxOrNull() ?: 0
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(20.dp)) {
-        Text("Your scores", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_SCORES), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(16.dp))
         if (scores.sum() == 0) {
-            Text("No scores yet.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            Text(uiText(UiText.PROFILE_NO_SCORES), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             return
         }
         Row(Modifier.fillMaxWidth().height(124.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
@@ -874,7 +874,7 @@ private fun HeatmapCard(
     var hovered by remember { mutableStateOf<ActivityDay?>(null) }
     val weeks = activity.chunked(7)
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(18.dp)) {
-        Text("Activity", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_ACTIVITY), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             weeks.forEach { week ->
@@ -899,15 +899,15 @@ private fun HeatmapCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            hovered?.let { day -> "${formatHeatDate(day.date)} · ${day.count} episode${if (day.count == 1) "" else "s"}" }
-                ?: "Hover a square for daily activity",
+            hovered?.let { day -> uiText(if (day.count == 1) UiText.PROFILE_HEATMAP_ONE else UiText.PROFILE_HEATMAP_MANY, formatHeatDate(day.date), day.count) }
+                ?: uiText(UiText.PROFILE_HEATMAP_HINT),
             color = if (hovered != null) AniLifeColors.Foreground else AniLifeColors.MutedForeground,
             fontSize = 11.sp,
             minLines = 1,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "${if (streak == 0) "No streak yet" else "$streak-day streak"} · $activeDays active days",
+            if (streak == 0) uiText(UiText.PROFILE_NO_STREAK, activeDays) else uiText(UiText.PROFILE_STREAK, streak, activeDays),
             color = AniLifeColors.MutedForeground,
             fontSize = 11.sp,
         )

@@ -1,5 +1,8 @@
 package me.enivzoy.anilife.app.screens
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.unit.Density
@@ -8,9 +11,15 @@ import me.enivzoy.anilife.app.data.AniListListStatus
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.TrackingEntry
 import me.enivzoy.anilife.app.ui.AniLifeTheme
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.core.model.AnimeCard
 import java.time.LocalDate
+import java.util.Locale
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ProfileScreenRenderTest {
@@ -50,6 +59,42 @@ class ProfileScreenRenderTest {
             WatchingItem(entry.anime, entry.anime.title, entry.anime.cover, "Episode 12 of 28", 12f / 28f)
         },
     )
+
+    @Test
+    fun metricsAndActivitySwitchLanguagesForEmptyAndPopulatedProfiles() {
+        for (populated in listOf(false, true)) {
+            for (tab in 0..2) {
+                val language = mutableStateOf(UiLanguage.ENGLISH)
+                val profile = if (populated) data else data.copy(animeCount = 0, statuses = emptyMap(), watching = emptyList())
+                val scene = ImageComposeScene(1180, 900, Density(1f)) {
+                    CompositionLocalProvider(LocalUiLanguage provides language.value) {
+                        AniLifeTheme(AppSettings()) {
+                            LoadedProfile(profile, if (populated) entries else emptyList(), setOf(AccountService.ANI_LIST), tab, 0, {}, {}, null, {}, {}, {}, {})
+                        }
+                    }
+                }
+                try {
+                    for (frame in 0..5) scene.render(frame * 50_000_000L)
+                    val english = scene.render(300_000_000L).encodeToData()!!.use { it.bytes }
+                    language.value = UiLanguage.SIMPLIFIED_CHINESE
+                    Snapshot.sendApplyNotifications()
+                    for (frame in 7..12) scene.render(frame * 50_000_000L)
+                    val chinese = scene.render(650_000_000L).encodeToData()!!.use { it.bytes }
+                    assertFalse(english.contentEquals(chinese), "Expected translated profile: tab=$tab populated=$populated")
+                } finally {
+                    scene.close()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun heatmapSummariesPreserveCounts() {
+        assertEquals("No streak yet · 0 active days", String.format(Locale.ROOT, UiText.PROFILE_NO_STREAK.english, 0))
+        assertEquals("连续活动 2 天 · 活跃 12 天", String.format(Locale.ROOT, UiText.PROFILE_STREAK.chinese, 2, 12))
+        assertEquals("Mar 1, 2026 · 1 episode", String.format(Locale.ROOT, UiText.PROFILE_HEATMAP_ONE.english, "Mar 1, 2026", 1))
+        assertEquals("Mar 1, 2026 · 3 集", String.format(Locale.ROOT, UiText.PROFILE_HEATMAP_MANY.chinese, "Mar 1, 2026", 3))
+    }
 
     @Test
     fun rendersAllProfileTabs() {
