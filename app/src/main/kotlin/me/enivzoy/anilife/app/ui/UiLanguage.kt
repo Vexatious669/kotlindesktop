@@ -286,6 +286,13 @@ internal enum class UiText(val english: String, val chinese: String) {
     DOWNLOAD_URL_FIELD("HTTP(S) video or HLS/DASH URL", "HTTP(S) 视频或 HLS/DASH 链接"),
     DOWNLOAD_AUDIO_FOLDER("Audio: %s · saved in your download folder", "音频：%s · 保存到下载文件夹"),
     DOWNLOAD_ACTION("Download", "下载"),
+    DOWNLOAD_SCAN_CHECKING("Checking | %s", "正在检查 | %s"),
+    DOWNLOAD_SCAN_EPISODE("Episode %s", "第 %s 集"),
+    DOWNLOAD_SCAN_SUMMARY("%s folders matched · %s episodes", "匹配 %1\$s 个文件夹 · %2\$s 集"),
+    DOWNLOAD_SCAN_ADD("Add episodes", "添加剧集"),
+    DOWNLOAD_SCAN_SKIPPED("Skipped %s item(s) · %s", "已跳过 %1\$s 项 · %2\$s"),
+    DOWNLOAD_SCAN_MATCH("%s episodes · %s · %s%% match", "%1\$s 集 · %2\$s · 匹配度 %3\$s%%"),
+    DOWNLOAD_UPDATED("Downloads updated", "下载已更新"),
     INTERFACE_LANGUAGE("Interface language (preview)", "界面语言（预览）"),
     LANGUAGE_DESCRIPTION(
         "Navigation, homepage headings and parts of browsing, downloads, providers, servers, player panels, notifications and settings are translated. Other text remains in English. Chinese preview enables local diagnostic logging.",

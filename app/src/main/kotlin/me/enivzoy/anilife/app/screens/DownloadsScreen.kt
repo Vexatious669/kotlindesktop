@@ -476,7 +476,7 @@ fun DownloadsScreen(
             ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Checking | ${scanAnime.ifBlank { "..." }}",
+                    uiText(UiText.DOWNLOAD_SCAN_CHECKING, scanAnime.ifBlank { "..." }),
                     color = AniLifeColors.Foreground,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -485,7 +485,7 @@ fun DownloadsScreen(
                 )
                 if (scanEpisode.isNotBlank()) {
                     Text(
-                        "Episode $scanEpisode",
+                        uiText(UiText.DOWNLOAD_SCAN_EPISODE, scanEpisode),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -509,9 +509,9 @@ fun DownloadsScreen(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Downloads updated", fontWeight = FontWeight.SemiBold) },
+            title = { Text(uiText(UiText.DOWNLOAD_UPDATED), fontWeight = FontWeight.SemiBold) },
             text = { Text(text, fontSize = 13.sp, lineHeight = 20.sp) },
-            confirmButton = { TextButton(onClick = { message = null }) { Text("Done", color = AniLifeColors.Primary) } },
+            confirmButton = { TextButton(onClick = { message = null }) { Text(uiText(UiText.DONE), color = AniLifeColors.Primary) } },
         )
     }
 
@@ -1181,7 +1181,7 @@ private fun DirectDownloadDialog(
 }
 
 @Composable
-private fun ScanReview(
+internal fun ScanReview(
     result: AutoDetectResult,
     candidateIndex: Map<String, Int>,
     onCandidate: (String, Int) -> Unit,
@@ -1194,13 +1194,13 @@ private fun ScanReview(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "${result.folders.size} folders matched · ${result.folders.sumOf { it.episodes.size }} episodes",
+                uiText(UiText.DOWNLOAD_SCAN_SUMMARY, result.folders.size, result.folders.sumOf { it.episodes.size }),
                 color = AniLifeColors.Foreground,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onCancel) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            TextButton(onClick = onCancel) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             Button(
                 onClick = onImport,
                 enabled = result.folders.isNotEmpty(),
@@ -1208,11 +1208,11 @@ private fun ScanReview(
                     containerColor = AniLifeColors.Primary,
                     contentColor = AniLifeColors.PrimaryForeground,
                 ),
-            ) { Text("Add episodes", fontWeight = FontWeight.SemiBold) }
+            ) { Text(uiText(UiText.DOWNLOAD_SCAN_ADD), fontWeight = FontWeight.SemiBold) }
         }
         if (result.skipped.isNotEmpty()) {
             Text(
-                "Skipped ${result.skipped.size} item(s) · ${result.skipped.take(3).joinToString(" · ")}",
+                uiText(UiText.DOWNLOAD_SCAN_SKIPPED, result.skipped.size, result.skipped.take(3).joinToString(" · ")),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 2,
@@ -1255,7 +1255,7 @@ private fun MatchRow(folder: DetectedFolder, selectedIndex: Int, onSelect: (Int)
             Text(folder.name, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(selected.title, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${folder.episodes.size} episodes · ${cardMeta(selected)} · ${"%.0f".format(folder.confidence * 100)}% match",
+                uiText(UiText.DOWNLOAD_SCAN_MATCH, folder.episodes.size, cardMeta(selected), "%.0f".format(folder.confidence * 100)),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1275,7 +1275,7 @@ private fun MatchRow(folder: DetectedFolder, selectedIndex: Int, onSelect: (Int)
             }
         }
         Box {
-            TextButton(onClick = { expanded = true }) { Text("Change", color = AniLifeColors.Primary, fontSize = 12.sp) }
+            TextButton(onClick = { expanded = true }) { Text(uiText(UiText.DOWNLOAD_CHANGE), color = AniLifeColors.Primary, fontSize = 12.sp) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.appEnter()) {
                 folder.matches.forEachIndexed { index, anime ->
                     DropdownMenuItem(
