@@ -119,6 +119,9 @@ class UiLanguageTest {
 		assertEquals("Because you watched 100% Anime", String.format(Locale.ROOT, UiText.BECAUSE_YOU_WATCHED_TITLE.english, title))
 		assertEquals("因为你观看了 100% Anime", String.format(Locale.ROOT, UiText.BECAUSE_YOU_WATCHED_TITLE.chinese, title))
 		assertEquals("科幻 中的“100% Anime”", String.format(Locale.ROOT, UiText.QUERY_IN_GENRE.chinese, title, "科幻"))
+		assertEquals("查看 100% Anime", String.format(Locale.ROOT, UiText.PROVIDER_INSPECT.chinese, title))
+		assertEquals("3 列", String.format(Locale.ROOT, UiText.GRID_COLUMNS.chinese, 3))
+		assertEquals("3 columns", String.format(Locale.ROOT, UiText.GRID_COLUMNS.english, 3))
 	}
 
 	@Test

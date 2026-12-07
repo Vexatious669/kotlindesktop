@@ -42,13 +42,17 @@ import me.enivzoy.anilife.app.data.ServerPreference
 import me.enivzoy.anilife.app.data.ServerPriorityMode
 import me.enivzoy.anilife.app.data.orderedServerPreferences
 import me.enivzoy.anilife.app.ui.AniLifeColors
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 
 @Composable
 internal fun BrowserGridControls(grid: BrowserGrid, onChange: (BrowserGrid) -> Unit) {
-	SettingsDropdown((1..5).map { "$it" to "$it ${if (it == 1) "column" else "columns"}" }, grid.columns.toString()) {
+	val columnLabels = (1..5).map { "$it" to uiText(if (it == 1) UiText.GRID_COLUMN else UiText.GRID_COLUMNS, it) }
+	val rowLabels = (1..6).map { "$it" to uiText(if (it == 1) UiText.GRID_ROW else UiText.GRID_ROWS, it) }
+	SettingsDropdown(columnLabels, grid.columns.toString()) {
 		onChange(grid.copy(columns = it.toInt()))
 	}
-	SettingsDropdown((1..6).map { "$it" to "$it ${if (it == 1) "row" else "rows"}" }, grid.rows.toString()) {
+	SettingsDropdown(rowLabels, grid.rows.toString()) {
 		onChange(grid.copy(rows = it.toInt()))
 	}
 }
