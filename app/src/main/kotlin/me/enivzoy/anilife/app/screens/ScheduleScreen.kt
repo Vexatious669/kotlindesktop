@@ -63,8 +63,10 @@ import me.enivzoy.anilife.app.data.MyAnimeListSync
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.ErrorPanel
 import me.enivzoy.anilife.app.ui.LoadState
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.parseAnimeColor
@@ -102,8 +104,8 @@ fun ScheduleScreen(
     val malUser by MyAnimeListSync.user.collectAsState()
     val malEntries by MyAnimeListSync.entries.collectAsState()
     var malLoading by remember { mutableStateOf(false) }
-    var malError by remember { mutableStateOf<String?>(null) }
-    var aniListError by remember { mutableStateOf<String?>(null) }
+    var malError by remember { mutableStateOf<ScheduleRefreshError?>(null) }
+    var aniListError by remember { mutableStateOf<ScheduleRefreshError?>(null) }
     var listAttempt by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -126,7 +128,7 @@ fun ScheduleScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            malError = "Couldn't refresh MyAnimeList. Results may be incomplete. ${failure.message.orEmpty()}"
+            malError = ScheduleRefreshError(UiText.SCHEDULE_MAL_REFRESH_ERROR, failure.message.orEmpty())
         } finally {
             malLoading = false
         }
@@ -139,7 +141,7 @@ fun ScheduleScreen(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            aniListError = "Couldn't refresh AniList. ${failure.message.orEmpty()}"
+            aniListError = ScheduleRefreshError(UiText.SCHEDULE_ANILIST_REFRESH_ERROR, failure.message.orEmpty())
         }
     }
     val libraryIds = remember(aniListUser, aniListEntries, caveLibrary, caveEntries) {
@@ -149,6 +151,7 @@ fun ScheduleScreen(
     val malIds = remember(malUser, malEntries, caveLibrary) {
         if (caveLibrary != null || malUser == null) emptySet() else malEntries.mapTo(mutableSetOf()) { it.id }
     }
+    val language = LocalUiLanguage.current
     ScheduleContent(
         entries = scheduleEntriesForArea((state as? LoadState.Ready)?.value.orEmpty(), caveLibrary != null),
         libraryIds = libraryIds,
@@ -162,7 +165,7 @@ fun ScheduleScreen(
         error = (state as? LoadState.Failed)?.message,
         onRetry = { attempt++ },
         listLoading = caveLibrary == null && (malLoading || aniListStatus.syncing || aniListStatus.connection == AniListConnection.RESTORING),
-        listMessage = if (caveLibrary != null) null else listOfNotNull(malError, aniListError ?: aniListStatus.message).joinToString(" · ").takeIf(String::isNotBlank),
+        listMessage = if (caveLibrary != null) null else listOfNotNull(malError?.render(language), aniListError?.render(language) ?: aniListStatus.message).joinToString(" · ").takeIf(String::isNotBlank),
         accountsConnected = caveLibrary != null || aniListUser != null || malUser != null,
         caveMode = caveLibrary != null,
         onRetryLists = { listAttempt++ },
@@ -345,7 +348,7 @@ private fun ScheduleDayStrip(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    dateLabel(date, today),
+                    scheduleDateLabel(date, today, LocalUiLanguage.current),
                     color = if (isSelected) AniLifeColors.PrimaryForeground else AniLifeColors.Foreground,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -353,7 +356,7 @@ private fun ScheduleDayStrip(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    date.format(DateTimeFormatter.ofPattern("d MMM", Locale.getDefault())),
+                    date.format(DateTimeFormatter.ofPattern("d MMM", scheduleLocale(LocalUiLanguage.current))),
                     color = if (isSelected) AniLifeColors.PrimaryForeground.copy(alpha = 0.78f) else AniLifeColors.MutedForeground,
                     fontSize = 10.sp,
                 )
@@ -400,7 +403,7 @@ private fun ScheduleTimeline(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())),
+                        text = date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", scheduleLocale(LocalUiLanguage.current))),
                         color = AniLifeColors.Foreground,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -468,7 +471,7 @@ private fun ScheduleTimeGroup(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                relativeAiring(entries.first().airingAt, now),
+                relativeAiring(entries.first().airingAt, now, LocalUiLanguage.current),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 10.sp,
                 maxLines = 1,
@@ -534,13 +537,13 @@ private fun ScheduleEpisodeCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "Episode ${entry.episode}${anime.episodes?.let { " / $it" }.orEmpty()}",
+                uiText(UiText.PLAYER_EPISODE, entry.episode) + anime.episodes?.let { " / $it" }.orEmpty(),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 1,
             )
             Text(
-                listOfNotNull(anime.format?.let(::formatLabel), anime.genres.firstOrNull())
+                listOfNotNull(formatLabel(anime.format)?.let { scheduleFormatDisplay(it, LocalUiLanguage.current) }, anime.genres.firstOrNull())
                     .joinToString(" · "),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 10.sp,
@@ -557,7 +560,7 @@ private fun ScheduleEpisodeCard(
             ) {
                 Icon(
                     Icons.Rounded.PlayArrow,
-                    contentDescription = "Open ${anime.title}",
+                    contentDescription = uiText(UiText.SCHEDULE_OPEN, anime.title),
                     tint = AniLifeColors.PrimaryForeground,
                     modifier = Modifier.size(21.dp),
                 )
@@ -642,7 +645,7 @@ private fun UpcomingCard(entry: AiringEntry, now: Long, onOpen: (Long) -> Unit) 
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                "UP NEXT",
+                uiText(UiText.SCHEDULE_UP_NEXT),
                 Modifier.clip(RoundedCornerShape(5.dp))
                     .background(AniLifeColors.Primary)
                     .padding(horizontal = 7.dp, vertical = 4.dp),
@@ -659,10 +662,10 @@ private fun UpcomingCard(entry: AiringEntry, now: Long, onOpen: (Long) -> Unit) 
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("Episode ${entry.episode}", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
+                Text(uiText(UiText.PLAYER_EPISODE, entry.episode), color = AniLifeColors.MutedForeground, fontSize = 11.sp)
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    relativeAiring(entry.airingAt, now),
+                    relativeAiring(entry.airingAt, now, LocalUiLanguage.current),
                     color = AniLifeColors.Primary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
@@ -675,10 +678,10 @@ private fun UpcomingCard(entry: AiringEntry, now: Long, onOpen: (Long) -> Unit) 
 @Composable
 private fun FromLibraryCard(entries: List<AiringEntry>, onOpen: (Long) -> Unit) {
     SchedulePanel {
-        Text("From your lists in this window", color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.SCHEDULE_FROM_LISTS), color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         if (entries.isEmpty()) {
             Text(
-                "No upcoming episodes from your list.",
+                uiText(UiText.SCHEDULE_NO_UPCOMING),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 8.dp),
@@ -709,11 +712,11 @@ private fun FromLibraryCard(entries: List<AiringEntry>, onOpen: (Long) -> Unit) 
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Text("Episode ${entry.episode}", color = AniLifeColors.MutedForeground, fontSize = 10.sp)
+                            Text(uiText(UiText.PLAYER_EPISODE, entry.episode), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
                         }
                         Text(
                             Instant.ofEpochSecond(entry.airingAt).atZone(ZoneId.systemDefault())
-                                .format(DateTimeFormatter.ofPattern("EEE HH:mm", Locale.getDefault())),
+                                .format(DateTimeFormatter.ofPattern("EEE HH:mm", scheduleLocale(LocalUiLanguage.current))),
                             color = AniLifeColors.MutedForeground,
                             fontSize = 10.sp,
                         )
@@ -733,7 +736,7 @@ private fun CalendarCard(
     onNext: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
 ) {
-    val locale = Locale.getDefault()
+    val locale = scheduleLocale(LocalUiLanguage.current)
     val first = month.atDay(1)
     val daysBeforeMonth = first.dayOfWeek.value % 7
     val dates = (0 until 42).map { first.minusDays(daysBeforeMonth.toLong()).plusDays(it.toLong()) }
@@ -741,7 +744,7 @@ private fun CalendarCard(
     SchedulePanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onPrevious, modifier = Modifier.size(26.dp)) {
-                Icon(Icons.Rounded.ChevronLeft, "Previous month", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.ChevronLeft, uiText(UiText.SCHEDULE_PREVIOUS_MONTH), tint = AniLifeColors.MutedForeground, modifier = Modifier.size(17.dp))
             }
             Text(
                 month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale)),
@@ -752,18 +755,22 @@ private fun CalendarCard(
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
             IconButton(onClick = onNext, modifier = Modifier.size(26.dp)) {
-                Icon(Icons.Rounded.ChevronRight, "Next month", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(17.dp))
+                Icon(Icons.Rounded.ChevronRight, uiText(UiText.SCHEDULE_NEXT_MONTH), tint = AniLifeColors.MutedForeground, modifier = Modifier.size(17.dp))
             }
         }
         Text(
-            "Select any date to load its confirmed airings.",
+            uiText(UiText.SCHEDULE_CALENDAR_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 10.sp,
         )
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)) {
-            listOf("S", "M", "T", "W", "T", "F", "S").forEach { day ->
+            listOf(
+                UiText.SCHEDULE_SUNDAY, UiText.SCHEDULE_MONDAY, UiText.SCHEDULE_TUESDAY,
+                UiText.SCHEDULE_WEDNESDAY, UiText.SCHEDULE_THURSDAY, UiText.SCHEDULE_FRIDAY,
+                UiText.SCHEDULE_SATURDAY,
+            ).forEach { day ->
                 Text(
-                    day,
+                    uiText(day),
                     Modifier.weight(1f),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 10.sp,
@@ -813,10 +820,10 @@ private fun CalendarCard(
 }
 
 @Composable
-private fun FormatFilters(selected: Set<String>, onToggle: (String) -> Unit) {
+internal fun FormatFilters(selected: Set<String>, onToggle: (String) -> Unit) {
     val formats = listOf("TV", "TV Short", "ONA", "Special", "Movie")
     SchedulePanel {
-        Text("Filters", color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.SCHEDULE_FILTERS), color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -840,7 +847,7 @@ private fun FormatFilters(selected: Set<String>, onToggle: (String) -> Unit) {
 private fun FormatChip(text: String, selected: Boolean, onToggle: (String) -> Unit) {
     val shape = RoundedCornerShape(100.dp)
     Text(
-        text,
+        scheduleFormatDisplay(text, LocalUiLanguage.current),
         Modifier.clip(shape)
             .background(if (selected) AniLifeColors.Primary else AniLifeColors.Background.copy(alpha = 0f))
             .border(1.dp, if (selected) AniLifeColors.Primary else AniLifeColors.Border, shape)
@@ -892,11 +899,25 @@ internal fun filterScheduleEntries(
 private fun airingDate(entry: AiringEntry, zone: ZoneId): LocalDate =
     Instant.ofEpochSecond(entry.airingAt).atZone(zone).toLocalDate()
 
-private fun dateLabel(date: LocalDate, today: LocalDate): String = when (date) {
-    today -> "Today"
-    today.minusDays(1) -> "Yesterday"
-    today.plusDays(1) -> "Tomorrow"
-    else -> date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault())
+internal data class ScheduleRefreshError(val key: UiText, val detail: String) {
+    fun render(language: UiLanguage): String = String.format(Locale.ROOT, key.inLanguage(language), detail)
+}
+
+internal fun scheduleLocale(language: UiLanguage): Locale =
+    if (language == UiLanguage.SIMPLIFIED_CHINESE) Locale.SIMPLIFIED_CHINESE else Locale.getDefault()
+
+internal fun scheduleDateLabel(date: LocalDate, today: LocalDate, language: UiLanguage): String = when (date) {
+    today -> UiText.SCHEDULE_TODAY.inLanguage(language)
+    today.minusDays(1) -> UiText.SCHEDULE_YESTERDAY.inLanguage(language)
+    today.plusDays(1) -> UiText.SCHEDULE_TOMORROW.inLanguage(language)
+    else -> date.dayOfWeek.getDisplayName(TextStyle.SHORT, scheduleLocale(language))
+}
+
+internal fun scheduleFormatDisplay(format: String, language: UiLanguage): String = when (format) {
+    "TV Short" -> UiText.SCHEDULE_TV_SHORT.inLanguage(language)
+    "Special" -> UiText.SCHEDULE_SPECIAL.inLanguage(language)
+    "Movie" -> UiText.SCHEDULE_MOVIE.inLanguage(language)
+    else -> format
 }
 
 private fun formatLabel(format: String?): String? = when (format?.uppercase()) {
@@ -908,13 +929,14 @@ private fun formatLabel(format: String?): String? = when (format?.uppercase()) {
     else -> format?.replace('_', ' ')?.lowercase()?.replaceFirstChar(Char::uppercase)
 }
 
-private fun relativeAiring(airingAt: Long, now: Long): String {
+internal fun relativeAiring(airingAt: Long, now: Long, language: UiLanguage): String {
     val delta = airingAt - now
     val minutes = kotlin.math.abs(delta) / 60
     val value = when {
-        minutes >= 1_440 -> "${minutes / 1_440}d ${minutes % 1_440 / 60}h"
-        minutes >= 60 -> "${minutes / 60}h ${minutes % 60}m"
-        else -> "${minutes.coerceAtLeast(1)}m"
+        minutes >= 1_440 -> String.format(Locale.ROOT, UiText.SCHEDULE_DURATION_DAYS.inLanguage(language), minutes / 1_440, minutes % 1_440 / 60)
+        minutes >= 60 -> String.format(Locale.ROOT, UiText.SCHEDULE_DURATION_HOURS.inLanguage(language), minutes / 60, minutes % 60)
+        else -> String.format(Locale.ROOT, UiText.SCHEDULE_DURATION_MINUTES.inLanguage(language), minutes.coerceAtLeast(1))
     }
-    return if (delta >= 0) "in $value" else "$value ago"
+    val key = if (delta >= 0) UiText.SCHEDULE_IN else UiText.SCHEDULE_AGO
+    return String.format(Locale.ROOT, key.inLanguage(language), value)
 }

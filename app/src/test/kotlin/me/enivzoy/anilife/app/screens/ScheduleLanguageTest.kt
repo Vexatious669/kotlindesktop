@@ -19,6 +19,8 @@ import me.enivzoy.anilife.app.ui.AniLifeTheme
 import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.core.model.AiringEntry
+import me.enivzoy.anilife.core.model.AnimeCard
 
 @OptIn(ExperimentalComposeUiApi::class)
 class ScheduleLanguageTest {
@@ -28,6 +30,62 @@ class ScheduleLanguageTest {
 		assertEquals("· 12 集 · 已播出 3 集", String.format(Locale.ROOT, UiText.SCHEDULE_TIMELINE_COUNTS.chinese, 12, 3))
 		assertEquals("0 eps", String.format(Locale.ROOT, UiText.SCHEDULE_EPISODE_COUNT.english, 0))
 		assertEquals("0 集", String.format(Locale.ROOT, UiText.SCHEDULE_EPISODE_COUNT.chinese, 0))
+	}
+
+	@Test
+	fun labelsAndRelativeTimesPreserveMeaning() {
+		val today = LocalDate.of(2026, 3, 10)
+		assertEquals("Today", scheduleDateLabel(today, today, UiLanguage.ENGLISH))
+		assertEquals("昨天", scheduleDateLabel(today.minusDays(1), today, UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("明天", scheduleDateLabel(today.plusDays(1), today, UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("in 1d 2h", relativeAiring(93600, 0, UiLanguage.ENGLISH))
+		assertEquals("1天2小时后", relativeAiring(93600, 0, UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("2小时3分钟前", relativeAiring(0, 7380, UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("1m ago", relativeAiring(0, 1, UiLanguage.ENGLISH))
+		assertEquals("电影", scheduleFormatDisplay("Movie", UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("UNKNOWN", scheduleFormatDisplay("UNKNOWN", UiLanguage.SIMPLIFIED_CHINESE))
+		val error = ScheduleRefreshError(UiText.SCHEDULE_MAL_REFRESH_ERROR, "100% failure")
+		assertEquals("Couldn't refresh MyAnimeList. Results may be incomplete. 100% failure", error.render(UiLanguage.ENGLISH))
+		assertEquals("无法刷新 MyAnimeList。结果可能不完整。100% failure", error.render(UiLanguage.SIMPLIFIED_CHINESE))
+	}
+
+	@Test
+	fun translatedFormatChipReturnsOriginalFilterId() {
+		var chosen: String? = null
+		val scene = ImageComposeScene(300, 150, Density(1f)) {
+			CompositionLocalProvider(LocalUiLanguage provides UiLanguage.SIMPLIFIED_CHINESE) {
+				AniLifeTheme(AppSettings()) { FormatFilters(emptySet()) { chosen = it } }
+			}
+		}
+		try {
+			for (frame in 0..5) scene.render(frame * 50_000_000L)
+			scene.sendPointerEvent(PointerEventType.Press, Offset(90f, 50f))
+			scene.sendPointerEvent(PointerEventType.Release, Offset(90f, 50f))
+			assertEquals("TV Short", chosen)
+		} finally { scene.close() }
+	}
+
+	@Test
+	fun populatedScheduleCanOpenAnEntry() {
+		val today = LocalDate.of(2026, 3, 10)
+		val zone = ZoneId.systemDefault()
+		val now = today.atTime(10, 0).atZone(zone).toEpochSecond()
+		val entry = AiringEntry(now + 3600, 3, AnimeCard(123, "Example anime", episodes = 12, format = "TV_SHORT"))
+		var opened: Long? = null
+		val scene = ImageComposeScene(1280, 800, Density(1f)) {
+			CompositionLocalProvider(LocalUiLanguage provides UiLanguage.SIMPLIFIED_CHINESE) {
+				AniLifeTheme(AppSettings()) {
+					ScheduleContent(listOf(entry), setOf(123), emptySet(), today, today, today, zone, now, false, null, {}, false, null, true, false, {}, {}, { opened = it })
+				}
+			}
+		}
+		try {
+			for (frame in 0..5) scene.render(frame * 50_000_000L)
+			scene.render(300_000_000L)
+			scene.sendPointerEvent(PointerEventType.Press, Offset(230f, 260f))
+			scene.sendPointerEvent(PointerEventType.Release, Offset(230f, 260f))
+			assertEquals(123L, opened)
+		} finally { scene.close() }
 	}
 
 	@Test
