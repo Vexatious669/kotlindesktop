@@ -56,7 +56,8 @@ data class TrackingEntry(
 
 data class TrackingWatchItem(
     val anime: AnimeCard,
-    val progressText: String,
+    val watchedEpisodes: Int,
+    val totalEpisodes: Int,
     val progress: Float,
 )
 
@@ -305,7 +306,8 @@ object TrackingAccount {
                 val total = entry.anime.episodes?.takeIf { it > 0 } ?: (entry.progress + 1)
                 TrackingWatchItem(
                     anime = entry.anime,
-                    progressText = "Episode ${entry.progress} of $total",
+                    watchedEpisodes = entry.progress,
+                    totalEpisodes = total,
                     progress = (entry.progress.toFloat() / total.toFloat()).coerceIn(0f, 1f),
                 )
             }
@@ -392,7 +394,8 @@ internal fun malTrackingProfile(
             val total = entry.episodes?.takeIf { it > 0 } ?: (entry.watched + 1)
             TrackingWatchItem(
                 anime = tracked.anime,
-                progressText = "Episode ${entry.watched} of $total",
+                watchedEpisodes = entry.watched,
+                totalEpisodes = total,
                 progress = (entry.watched.toFloat() / total.toFloat()).coerceIn(0f, 1f),
             )
         }

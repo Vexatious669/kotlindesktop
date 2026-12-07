@@ -71,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.AccountService
@@ -93,14 +94,18 @@ import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.uiText
 import java.awt.Desktop
 import java.net.URI
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+private val profileLogger = KotlinLogging.logger {}
 
 sealed interface ProfileState {
     data object Loading : ProfileState
@@ -113,7 +118,7 @@ data class UnifiedProfile(
     val name: String,
     val avatar: String?,
     val banner: String?,
-    val joined: String,
+    val joined: YearMonth?,
     val profileUrl: String,
     val animeCount: Int,
     val watchHours: Int?,
@@ -127,7 +132,8 @@ data class WatchingItem(
     val anime: me.enivzoy.anilife.core.model.AnimeCard,
     val title: String,
     val cover: String?,
-    val progressText: String,
+    val watchedEpisodes: Int,
+    val totalEpisodes: Int,
     val progress: Float,
 )
 
@@ -315,7 +321,7 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
     name = profile.identity.name,
     avatar = profile.identity.avatar,
     banner = profile.identity.banner ?: profile.identity.avatar,
-    joined = joinedLabel(profile.identity.joinedAt ?: 0L),
+    joined = profileJoinedMonth(profile.identity.joinedAt, ZoneId.systemDefault()),
     profileUrl = profile.identity.profileUrl,
     animeCount = profile.animeCount ?: 0,
     watchHours = profile.watchHours,
@@ -327,7 +333,8 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
             anime = item.anime,
             title = item.anime.title,
             cover = item.anime.cover,
-            progressText = item.progressText,
+            watchedEpisodes = item.watchedEpisodes,
+            totalEpisodes = item.totalEpisodes,
             progress = item.progress,
         )
     },
@@ -513,7 +520,7 @@ private fun ProfileHeader(
 
 @Composable
 private fun ProviderBadge(data: UnifiedProfile) {
-    val joined = data.joined.takeIf(String::isNotBlank)?.let { uiText(UiText.PROFILE_JOINED, it) }
+    val joined = data.joined?.let { uiText(UiText.PROFILE_JOINED, profileJoinedLabel(it, LocalUiLanguage.current)) }
     Row(
         Modifier.clip(CircleShape)
             .background(AniLifeColors.Primary.copy(alpha = 0.12f))
@@ -953,7 +960,7 @@ private fun WatchingCard(item: WatchingItem, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))
-        Text(item.progressText, color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1)
+        Text(uiText(UiText.PROFILE_WATCH_PROGRESS, item.watchedEpisodes, item.totalEpisodes), color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1)
         Spacer(Modifier.height(5.dp))
         LinearProgressIndicator(
             progress = { item.progress.coerceIn(0f, 1f) },
@@ -1255,11 +1262,15 @@ private fun statusLabelFor(key: String): String? = when (key.trim().uppercase(Lo
     else -> null
 }
 
-private fun joinedLabel(epochSeconds: Long): String {
-    if (epochSeconds <= 0L) return ""
-    return runCatching {
-        Instant.ofEpochSecond(epochSeconds)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH))
-    }.getOrDefault("")
+internal fun profileJoinedMonth(epochSeconds: Long?, zone: ZoneId): YearMonth? {
+    if (epochSeconds == null || epochSeconds <= 0L) return null
+    return try {
+        YearMonth.from(Instant.ofEpochSecond(epochSeconds).atZone(zone))
+    } catch (invalidDate: DateTimeException) {
+        profileLogger.warn { "Profile joined date is outside the supported range." }
+        null
+    }
 }
+
+internal fun profileJoinedLabel(month: YearMonth, language: UiLanguage): String =
+    month.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "uuuu年M月" else "MMMM uuuu", Locale.ENGLISH))
