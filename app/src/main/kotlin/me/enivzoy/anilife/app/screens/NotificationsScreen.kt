@@ -58,6 +58,9 @@ import me.enivzoy.anilife.app.ui.Chip
 import me.enivzoy.anilife.app.ui.EmptyPanel
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,10 +71,10 @@ import java.util.Locale
 
 private val notificationsLogger = KotlinLogging.logger("AniLife.notifications")
 
-private enum class NoticeTab(val label: String) {
-    All("All"),
-    Airing("Airing"),
-    Downloads("Downloads"),
+private enum class NoticeTab(val label: UiText) {
+    All(UiText.ALL),
+    Airing(UiText.NOTICE_AIRING),
+    Downloads(UiText.DOWNLOADS),
 }
 
 /**
@@ -92,6 +95,7 @@ fun NotificationsScreen(
     var showClearConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val language = LocalUiLanguage.current
     fun updateHistory(action: () -> Unit) {
         scope.launch {
             try {
@@ -100,7 +104,7 @@ fun NotificationsScreen(
                 throw cancelled
             } catch (failure: Exception) {
                 notificationsLogger.warn { "Could not update notification history: ${failure::class.simpleName}" }
-                snackbarHostState.showSnackbar("Could not update notification history. Please try again.")
+                snackbarHostState.showSnackbar(UiText.NOTICE_HISTORY_ERROR.inLanguage(language))
             }
         }
     }
@@ -137,17 +141,17 @@ fun NotificationsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Notifications", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(uiText(UiText.NOTIFICATIONS), color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "New episodes of the titles you follow, and finished downloads",
+                    uiText(UiText.NOTICE_DESCRIPTION),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 14.sp,
                 )
             }
             IconAction(
                 icon = Icons.Rounded.Refresh,
-                label = "Refresh",
+                label = uiText(UiText.REFRESH),
                 enabled = !checking && episodeChecksEnabled && notifier != null,
                 onClick = {
                     checking = true
@@ -158,7 +162,7 @@ fun NotificationsScreen(
                             throw cancelled
                         } catch (failure: Exception) {
                             notificationsLogger.warn(failure) { "Manual notification refresh failed." }
-                            snackbarHostState.showSnackbar("Could not refresh notifications. Please try again.")
+                            snackbarHostState.showSnackbar(UiText.NOTICE_REFRESH_ERROR.inLanguage(language))
                         } finally {
                             checking = false
                         }
@@ -168,14 +172,14 @@ fun NotificationsScreen(
             Spacer(Modifier.width(8.dp))
             IconAction(
                 icon = Icons.Rounded.Check,
-                label = "Mark all read",
+                label = uiText(UiText.NOTICE_MARK_ALL_READ),
                 enabled = notices.any { !it.read },
                 onClick = { updateHistory { store.markAllRead() } },
             )
             Spacer(Modifier.width(8.dp))
             IconAction(
                 icon = Icons.Rounded.DeleteSweep,
-                label = "Clear all history",
+                label = uiText(UiText.NOTICE_CLEAR_HISTORY),
                 enabled = notices.isNotEmpty(),
                 onClick = { showClearConfirm = true },
             )
@@ -187,8 +191,9 @@ fun NotificationsScreen(
         ) {
             NoticeTab.entries.forEach { entry ->
                 val count = notices.count { it.unreadFor(entry) }
+                val label = uiText(entry.label)
                 Chip(
-                    text = if (count > 0) "${entry.label} · $count" else entry.label,
+                    text = if (count > 0) "$label · $count" else label,
                     container = if (tab == entry) AniLifeColors.Primary else AniLifeColors.Secondary,
                     content = if (tab == entry) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground,
                     modifier = Modifier.clickable { tab = entry },
@@ -201,8 +206,8 @@ fun NotificationsScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyPanel(
                         icon = Icons.Rounded.Notifications,
-                        title = "Nothing here yet",
-                        message = "New episodes of the titles in your library and finished downloads show up here.",
+                        title = uiText(UiText.NOTICE_EMPTY_TITLE),
+                        message = uiText(UiText.NOTICE_EMPTY_MESSAGE),
                     )
                 }
             } else {
@@ -219,9 +224,9 @@ fun NotificationsScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         grouped.forEach { (name, list) ->
-                            item(key = "group-$name") {
+                            item(key = "group-${name.name}") {
                                 Text(
-                                    name.uppercase(),
+                                    uiText(name).uppercase(),
                                     color = AniLifeColors.MutedForeground,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -246,8 +251,8 @@ fun NotificationsScreen(
         if (showClearConfirm) {
             AlertDialog(
                 onDismissRequest = { showClearConfirm = false },
-                title = { Text("Clear all history?") },
-                text = { Text("This will permanently remove all notifications from your history.") },
+                title = { Text(uiText(UiText.NOTICE_CLEAR_QUESTION)) },
+                text = { Text(uiText(UiText.NOTICE_CLEAR_WARNING)) },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -256,7 +261,7 @@ fun NotificationsScreen(
                         },
                         colors = ButtonDefaults.textButtonColors(contentColor = AniLifeColors.Primary),
                     ) {
-                        Text("Clear all")
+                        Text(uiText(UiText.NOTICE_CLEAR_ALL))
                     }
                 },
                 dismissButton = {
@@ -264,7 +269,7 @@ fun NotificationsScreen(
                         onClick = { showClearConfirm = false },
                         colors = ButtonDefaults.textButtonColors(contentColor = AniLifeColors.Foreground),
                     ) {
-                        Text("Cancel")
+                        Text(uiText(UiText.CANCEL))
                     }
                 },
                 containerColor = AniLifeColors.Card,
@@ -355,14 +360,14 @@ private fun NoticeCard(
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 IconAction(
                     icon = if (notice.read) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead,
-                    label = if (notice.read) "Mark unread" else "Mark read",
+                    label = uiText(if (notice.read) UiText.NOTICE_MARK_UNREAD else UiText.NOTICE_MARK_READ),
                     enabled = true,
                     onClick = onToggleRead,
                     buttonSize = 32.dp,
                 )
                 IconAction(
                     icon = Icons.Rounded.Delete,
-                    label = "Delete notification",
+                    label = uiText(UiText.NOTICE_DELETE),
                     enabled = true,
                     onClick = onDelete,
                     buttonSize = 32.dp,
@@ -398,15 +403,15 @@ private fun IconAction(
     }
 }
 
-private fun groupByAge(notices: List<Notice>): List<Pair<String, List<Notice>>> {
+private fun groupByAge(notices: List<Notice>): List<Pair<UiText, List<Notice>>> {
     val now = System.currentTimeMillis() / 1000
-    val groups = linkedMapOf<String, MutableList<Notice>>()
+    val groups = linkedMapOf<UiText, MutableList<Notice>>()
     notices.forEach { notice ->
         val age = now - notice.createdAt / 1000
         val name = when {
-            age < 7 * 86_400 -> "This week"
-            age < 30 * 86_400 -> "Last 30 days"
-            else -> "Over a month ago"
+            age < 7 * 86_400 -> UiText.NOTICE_THIS_WEEK
+            age < 30 * 86_400 -> UiText.NOTICE_LAST_30_DAYS
+            else -> UiText.NOTICE_OLDER
         }
         groups.getOrPut(name) { mutableListOf() }.add(notice)
     }

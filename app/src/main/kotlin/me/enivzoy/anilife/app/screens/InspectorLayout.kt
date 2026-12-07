@@ -27,20 +27,23 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import me.enivzoy.anilife.app.ui.AniLifeColors
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 
 @Composable
 internal fun InspectorDrawer(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 	Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+		val closeLabel = uiText(UiText.INSPECTOR_CLOSE)
 		Box(Modifier.fillMaxSize()) {
-			Box(Modifier.fillMaxSize().background(AniLifeColors.Scrim).clickable(onClickLabel = "Close inspector", onClick = onClose))
+			Box(Modifier.fillMaxSize().background(AniLifeColors.Scrim).clickable(onClickLabel = closeLabel, onClick = onClose))
 			Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 400.dp).fillMaxWidth(0.9f)
 				.background(AniLifeColors.Card).padding(horizontal = 16.dp)) {
 				Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
 					Text(title, color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-					SettingsButton("Close", onClick = onClose)
+					SettingsButton(uiText(UiText.CLOSE), onClick = onClose)
 				}
 				Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-				Text("Press Esc or click outside to close", color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
+				Text(uiText(UiText.INSPECTOR_CLOSE_HINT), color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(vertical = 12.dp))
 			}
 		}
 	}

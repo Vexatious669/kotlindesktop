@@ -56,6 +56,8 @@ import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import java.awt.datatransfer.DataFlavor
 import java.io.File
 
@@ -155,9 +157,9 @@ fun ProvidersScreen(
             )
             Spacer(Modifier.width(13.dp))
             Column {
-                Text("Providers", color = AniLifeColors.Foreground, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+                Text(uiText(UiText.PROVIDERS), color = AniLifeColors.Foreground, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "The video providers AniLife plays through.",
+                    uiText(UiText.PROVIDER_SCREEN_DESCRIPTION),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -175,7 +177,7 @@ fun ProvidersScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    "Provider system is currently disabled by the developer. No extensions will load.",
+                    uiText(UiText.PROVIDER_DISABLED),
                     color = AniLifeColors.Destructive,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -189,7 +191,7 @@ fun ProvidersScreen(
                 CircularProgressIndicator(color = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (indexSyncing) "Checking provider status…" else "Loading provider status…",
+                    uiText(if (indexSyncing) UiText.PROVIDER_CHECKING else UiText.PROVIDER_LOADING_STATUS),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                 )
@@ -200,7 +202,7 @@ fun ProvidersScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = AniLifeColors.Foreground, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("Loading providers…", color = AniLifeColors.MutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(uiText(UiText.PROVIDER_LOADING), color = AniLifeColors.MutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
 
@@ -222,7 +224,7 @@ fun ProvidersScreen(
                         modifier = Modifier.size(52.dp),
                     )
                     Text(
-                        "Provider modules on disk are not loaded while the kill switch is active.",
+                        uiText(UiText.PROVIDER_DISABLED_DETAIL),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -230,7 +232,7 @@ fun ProvidersScreen(
                         modifier = Modifier.widthIn(max = 460.dp),
                     )
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Re-check provider status", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.PROVIDER_RECHECK), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
             } else if (imported.isEmpty()) {
@@ -245,9 +247,9 @@ fun ProvidersScreen(
                         tint = AniLifeColors.MutedForeground,
                         modifier = Modifier.size(52.dp),
                     )
-                    Text("No Providers Installed", color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(uiText(UiText.PROVIDER_EMPTY), color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "AniLife ships without default providers. Click 'Import' to add a .wasm or .json extension.",
+                        uiText(UiText.PROVIDER_EMPTY_DETAIL),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -268,10 +270,10 @@ fun ProvidersScreen(
                             contentColor = AniLifeColors.PrimaryForeground,
                         ),
                     ) {
-                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROVIDER_IMPORT), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.REFRESH), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
             } else {
@@ -288,7 +290,7 @@ fun ProvidersScreen(
                     }
                 }
                 Text(
-                    "Modules over 4 MiB or importing WASI HTTP/sockets are unsupported.",
+                    uiText(UiText.PROVIDER_LIMITS),
                     color = AniLifeColors.MutedForeground, fontSize = 12.sp, lineHeight = 17.sp,
                 )
 
@@ -307,15 +309,15 @@ fun ProvidersScreen(
                             contentColor = AniLifeColors.PrimaryForeground,
                         ),
                     ) {
-                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROVIDER_IMPORT), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.REFRESH), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
 
                 Text(
-                    "Imported WebAssembly providers are sandboxed. JSON imports contain an encoded WebAssembly module.",
+                    uiText(UiText.PROVIDER_SANDBOX),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
