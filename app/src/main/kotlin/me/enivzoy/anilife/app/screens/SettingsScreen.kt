@@ -1849,11 +1849,13 @@ private fun ServerSettings(
 ) {
     val scope = rememberCoroutineScope()
     var discovering by remember { mutableStateOf(false) }
-    var discoveryMessage by remember { mutableStateOf<String?>(null) }
+    var discoveryMessage by remember { mutableStateOf<UiText?>(null) }
+    var discoveryError by remember { mutableStateOf<String?>(null) }
     fun discover() {
         if (discovering) return
         discovering = true
         discoveryMessage = null
+        discoveryError = null
         scope.launch {
             try {
                 val samples = listOf(Triple(20L, 20L, "Naruto"), Triple(21L, 21L, "One Piece"), Triple(1535L, 1535L, "Death Note"))
@@ -1863,11 +1865,12 @@ private fun ServerSettings(
                         found += providers.sources(id, mal, listOf(title), 1.0, dub, adult = false).size
                     }
                 }
-                discoveryMessage = if (found == 0) "No servers were found. Check your connection and try again, or open an episode to discover its servers." else "Discovery complete. More servers may appear as you open episodes."
+                discoveryMessage = if (found == 0) UiText.SERVER_DISCOVERY_EMPTY else UiText.SERVER_DISCOVERY_DONE
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                discoveryMessage = "Server discovery failed: ${failure.message ?: "unknown error"}"
+                discoveryError = failure.message
+                discoveryMessage = UiText.SERVER_DISCOVERY_FAILED
             } finally {
                 discovering = false
             }
@@ -1877,11 +1880,13 @@ private fun ServerSettings(
         if (settings.serverPriority.isEmpty() || settings.serverPriority.all { it.audioKinds.isEmpty() }) discover()
     }
     ServerBrowser(settings, onSettingsChange) {
-        SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
+        SettingsButton(uiText(if (discovering) UiText.SERVER_DISCOVERING else UiText.SERVER_DISCOVER_BUTTON), enabled = !discovering) { discover() }
     }
-    discoveryMessage?.let { SettingsNote(it) }
+    discoveryMessage?.let { key ->
+        SettingsNote(if (key == UiText.SERVER_DISCOVERY_FAILED) uiText(key, discoveryError ?: uiText(UiText.SERVER_UNKNOWN_ERROR)) else uiText(key))
+    }
     Text(
-        "Audio and languages are previously observed, not availability guarantees. Disabling a server does not stop a stream already playing.",
+        uiText(UiText.SERVER_DISCOVERY_NOTE),
         color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp),
     )
 }
