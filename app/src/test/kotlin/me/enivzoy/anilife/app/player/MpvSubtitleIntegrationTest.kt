@@ -71,8 +71,48 @@ class MpvSubtitleIntegrationTest {
 			withTimeout(5_000) { while (engine.subtitleTracks.none { it.id == track.id && it.selected }) delay(50) }
 			engine.addSubtitle(AnimeSubtitleSource(subtitle.toString(), "External English", "en"))
 			withTimeout(10_000) { while (engine.subtitleTracks.size < 2) delay(50) }
+			assertEquals(subtitle.toString(), engine.subtitleTracks.first { it.external }.externalFilename)
 		} finally {
 			engine.close()
+			if (previous == null) System.clearProperty("AniLife.mpv.library") else System.setProperty("AniLife.mpv.library", previous)
+		}
+	}
+
+	@Test
+	fun providerSubtitlesLoadOnlyWhenEnabledOrSelected() = runBlocking {
+		val library = System.getenv("ANILIFE_TEST_MPV_LIBRARY")
+		val ffmpegDir = System.getenv("ANILIFE_TEST_FFMPEG_DIR")
+		assumeTrue(!library.isNullOrBlank() && !ffmpegDir.isNullOrBlank(), "Opt-in mpv/ffmpeg test")
+		val suffix = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
+		val video = root.resolve("no-subs.mkv")
+		val subtitle = root.resolve("english.srt")
+		val alternate = root.resolve("french.srt")
+		Files.writeString(subtitle, "1\n00:00:00,000 --> 00:00:10,000\nEnglish\n")
+		Files.writeString(alternate, "1\n00:00:00,000 --> 00:00:10,000\nFrench\n")
+		val process = ProcessBuilder(Path.of(ffmpegDir!!, "ffmpeg$suffix").toString(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=160x90:r=5:d=15", "-c:v", "mpeg4", video.toString()).redirectErrorStream(true).start()
+		assertTrue(process.waitFor(30, TimeUnit.SECONDS), "ffmpeg timed out")
+		assertEquals(0, process.exitValue(), process.inputStream.bufferedReader().readText())
+		val sources = listOf(AnimeSubtitleSource(subtitle.toString(), "English", "en"), AnimeSubtitleSource(alternate.toString(), "French", "fr"))
+		val previous = System.getProperty("AniLife.mpv.library")
+		System.setProperty("AniLife.mpv.library", library!!)
+		try {
+			val enabled = MpvPlaybackEngine(url = video.toString(), serverSubtitles = sources, subtitleLanguage = "fr", renderWidth = 160, renderHeight = 90)
+			try {
+				enabled.start()
+				withTimeout(15_000) { while (enabled.subtitleTracks.none { it.selected }) delay(50) }
+				assertEquals("French", enabled.subtitleTracks.single().label)
+				enabled.addSubtitle(sources.first())
+				withTimeout(10_000) { while (enabled.subtitleTracks.none { it.label == "English" && it.selected }) delay(50) }
+			} finally { enabled.close() }
+			val disabled = MpvPlaybackEngine(url = video.toString(), serverSubtitles = sources, subtitlesByDefault = false, renderWidth = 160, renderHeight = 90)
+			try {
+				disabled.start()
+				withTimeout(15_000) { while (disabled.currentLoadedUrl == null) delay(50) }
+				assertTrue(disabled.subtitleTracks.isEmpty())
+				disabled.addSubtitle(sources.first())
+				withTimeout(10_000) { while (disabled.subtitleTracks.none { it.selected }) delay(50) }
+			} finally { disabled.close() }
+		} finally {
 			if (previous == null) System.clearProperty("AniLife.mpv.library") else System.setProperty("AniLife.mpv.library", previous)
 		}
 	}

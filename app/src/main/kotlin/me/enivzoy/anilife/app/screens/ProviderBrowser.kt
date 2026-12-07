@@ -83,11 +83,12 @@ internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, onRemove: 
 					row.forEach { status ->
 						Column(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(AniLifeColors.SettingsControl)
 							.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
-							.clickable(role = Role.Button, onClickLabel = "Inspect ${status.module.name}") { selected = status.module.path; confirming = false }
 							.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
 							Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
 								Text(status.module.name, color = AniLifeColors.Foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-								Icon(Icons.Outlined.Info, contentDescription = null, tint = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp))
+								Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Inspect ${status.module.name}") { selected = status.module.path; confirming = false }, contentAlignment = Alignment.Center) {
+									Icon(Icons.Outlined.Info, contentDescription = "Inspect ${status.module.name}", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp))
+								}
 							}
 							Text("Imported · ${status.module.sizeBytes / 1024} KB", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
 							Text(status.state.name, color = if (status.state == ImportedProviderState.Ready) AniLifeColors.Primary else AniLifeColors.Destructive, fontSize = 11.sp)

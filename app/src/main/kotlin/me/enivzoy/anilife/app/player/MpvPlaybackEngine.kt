@@ -42,6 +42,7 @@ data class PlayerSubtitleTrack(
     val language: String?,
     val external: Boolean,
     val selected: Boolean,
+    val externalFilename: String? = null,
 )
 
 /**
@@ -307,11 +308,16 @@ private val playbackBufferSize: String = "auto",
                 player?.getDoubleProperty("duration")
                     ?.takeIf { it.isFinite() && it > 0.0 }
                     ?.let { durationSeconds = it }
-                sourceSubtitles.distinctBy(AnimeSubtitleSource::url).forEach { subtitle ->
-                    runCatching { player?.addSubtitle(subtitle.url, subtitle.label, subtitle.language) }
-                }
                 refreshTracks()
                 player?.let(::applyDefaultSubtitlesInternal)
+                val restorePreference = pendingRestore?.subtitlePreference
+                if (restorePreference != null && restorePreference != "off" && findSubtitleTrack(restorePreference) == null) {
+                    sourceSubtitles.firstOrNull { subtitleLanguageMatches(it.language, restorePreference) }?.let(::addSubtitle)
+                } else if (pendingRestore == null && subtitlesByDefault && subtitleTracks.isEmpty()) {
+                    val preferred = sourceSubtitles.firstOrNull { subtitleLanguageMatches(it.language, subtitleLanguage) }
+                        ?: sourceSubtitles.firstOrNull()
+                    preferred?.let(::addSubtitle)
+                }
                 lastGoodSource = LoadedSource(sourceUrl, sourceHeaders, sourceSubtitles, sourceAudioLanguage, sourceAudioIsDub)
                 loadedUrl = sourceUrl
                 pendingSwitchLabel = null
@@ -616,8 +622,15 @@ private val playbackBufferSize: String = "auto",
     }
 
     fun addSubtitle(source: AnimeSubtitleSource) {
-        player?.addSubtitle(source.url, source.label, source.language, select = true)
-        refreshTracks()
+        val mpv = player ?: return
+        try {
+            mpv.addSubtitle(source.url, source.label, source.language, select = true)
+            refreshTracks()
+            switchError = null
+        } catch (failure: Exception) {
+            logger.warn { "Could not load a subtitle track: ${failure.javaClass.simpleName}" }
+            switchError = "Couldn't load the selected subtitle track."
+        }
     }
 
     fun setVolume(volume: Int) {

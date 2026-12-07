@@ -81,10 +81,22 @@ internal fun mergeVideoSources(sources: List<AnimeVideoSource>): List<AnimeVideo
             )
             best.copy(
                 language = duplicates.firstOrNull { it.language.isNotBlank() }?.language ?: best.language,
-                subtitles = duplicates.flatMap(AnimeVideoSource::subtitles).distinctBy(AnimeSubtitleSource::url),
+                subtitles = duplicates.flatMap(AnimeVideoSource::subtitles).distinctBy(AnimeSubtitleSource::url)
+                    .filter { subtitleOriginAllowed(best.url, it.url, best.headers) },
             )
         }
         .sortedByDescending { resolutionOf(it.quality) }
+
+internal fun subtitleOriginAllowed(streamUrl: String, subtitleUrl: String, headers: Map<String, String>): Boolean {
+    if (headers.isEmpty()) return true
+    return try {
+        val stream = URI(streamUrl)
+        val subtitle = URI(subtitleUrl)
+        stream.scheme.equals(subtitle.scheme, true) && stream.host != null && stream.host.equals(subtitle.host, true) && stream.port == subtitle.port
+    } catch (_: java.net.URISyntaxException) {
+        false
+    }
+}
 
 private val streamMediaPath = Regex("\\.(?:m3u8|mpd|mp4|mkv|webm|ts|m4v|mov|avi)$", RegexOption.IGNORE_CASE)
 private val streamPagePath = Regex("^/(?:title|watch|anime|series|show|movie)/[^/]+/?$", RegexOption.IGNORE_CASE)

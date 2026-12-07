@@ -58,7 +58,7 @@ internal fun parseSubtitleTracks(trackListJson: String): List<PlayerSubtitleTrac
             ?: parsed?.let(AudioLanguages::shortName)
             ?: code?.uppercase()
             ?: if (external) "External subtitle" else "Subtitle $id"
-        PlayerSubtitleTrack(id, label, code, external, track.string("selected") == "true")
+        PlayerSubtitleTrack(id, label, code, external, track.string("selected") == "true", track.string("external-filename"))
     }
 
 internal fun audioLanguageMatches(actual: AudioLanguage, wanted: AudioLanguage): Boolean {

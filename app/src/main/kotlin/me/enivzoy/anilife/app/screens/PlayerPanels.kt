@@ -317,7 +317,7 @@ private fun ColumnScope.SubtitlesPanel(
                     onClick = { onSelect(track.id, null) },
                 )
             }
-            val unlisted = serverSubtitles.filterNot { source -> tracks.any { it.label.equals(source.label, ignoreCase = true) } }
+            val unlisted = serverSubtitles.filterNot { source -> tracks.any { it.external && it.externalFilename == source.url } }
             items(unlisted, key = { "provider:${it.url}" }) { source ->
                 PanelChoice(
                     title = source.label,
