@@ -244,7 +244,7 @@ fun ErrorPanel(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
             )
         }
         Spacer(Modifier.height(16.dp))
-        Text("Couldn't reach AniList", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AniLifeColors.Foreground)
+        Text(uiText(UiText.ERROR_ANILIST), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = AniLifeColors.Foreground)
         Spacer(Modifier.height(6.dp))
         Text(
             text = message,
@@ -264,7 +264,7 @@ fun ErrorPanel(message: String, onRetry: () -> Unit, modifier: Modifier = Modifi
         ) {
             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Try again", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(uiText(UiText.ERROR_TRY_AGAIN), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
