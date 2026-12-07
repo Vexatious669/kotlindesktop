@@ -185,6 +185,139 @@ internal enum class UiText(val english: String, val chinese: String) {
     NOTICE_SETTINGS_PRIVATE("Notifications are suppressed in private mode.", "无痕模式下不显示通知。"),
     NOTICE_SETTINGS_TEST_FAILED("Could not send the test notification.", "无法发送测试通知。"),
     NOTICE_SETTINGS_FOOTER("Manage and clear your in-app notification history on the Notifications page. Desktop pop-ups depend on system notification settings.", "可在通知页面管理和清除应用内通知历史。桌面弹出通知受系统通知设置影响。"),
+    // Player settings and shortcut actions.
+    SETTING_PLAYBACK("Playback", "播放"),
+    SETTING_PLAYBACK_HELP("Which version to start with. You can switch per episode.", "选择开始播放的版本。每集都可以切换。"),
+    SETTING_SUBTITLED("Subtitled", "字幕版"),
+    SETTING_DUBBED("Dubbed", "配音版"),
+    SETTING_RESUME_HELP("Start unfinished episodes from the saved position.", "从保存的位置继续播放未完成的剧集。"),
+    SETTING_FULLSCREEN("Start playback in fullscreen", "开始播放时全屏"),
+    SETTING_FULLSCREEN_HELP("Open the player fullscreen; turn off to keep the app window and its border.", "以全屏打开播放器；关闭后保留应用窗口及其边框。"),
+    SETTING_AUTOPLAY("Autoplay next episode", "自动播放下一集"),
+    SETTING_AUTOPLAY_HELP("Offer the next episode in the last half-minute, and play it after a short countdown.", "在最后半分钟提示下一集，并在短暂倒计时后播放。"),
+    SETTING_SUBMIT("Submit AniList progress", "提交 AniList 进度"),
+    SETTING_SUBMIT_HELP("Send an episode to AniList as watched once this share of it has been watched.", "观看达到此比例后，将该集作为已观看提交到 AniList。"),
+    SETTING_SKIPPING("Skipping", "跳过"),
+    SETTING_SKIP("Skip button", "跳过按钮"),
+    SETTING_SKIP_HELP("A one-press jump in the player when a show has no skip timings.", "没有跳过时间点时，在播放器中一键跳转。"),
+    SETTING_SKIP_LENGTH("Skip button length", "跳过按钮时长"),
+    SETTING_SKIP_LENGTH_HELP("How far one press jumps. A TV anime opening is 85 seconds.", "每次点击跳过的时长。电视动画片头为 85 秒。"),
+    SETTING_SECONDS("%s seconds", "%s 秒"),
+    SETTING_SKIP_INTRO("Skip intro and recap automatically", "自动跳过片头和前情回顾"),
+    SETTING_SKIP_INTRO_HELP("Jump over the recap and opening once they start, after a short countdown.", "前情回顾和片头开始后，经过短暂倒计时跳过。"),
+    SETTING_SKIP_OUTRO("Skip outro automatically", "自动跳过片尾"),
+    SETTING_SKIP_OUTRO_HELP("Jump to the end of the episode when the credits reach the last quarter.", "片尾字幕到达最后四分之一时跳到剧集末尾。"),
+    SETTING_PAUSE_DETAILS("Anime details when paused", "暂停时显示动画详情"),
+    SETTING_PAUSE_DETAILS_HELP("Show the series, the episode and its synopsis over a paused picture.", "在暂停画面上显示作品、剧集和简介。"),
+    SETTING_PICTURE("Picture", "画面"),
+    SETTING_SCREEN_SIZE("Screen size", "画面尺寸"),
+    SETTING_SCREEN_SIZE_HELP("Fit shows the whole picture; Crop fills the window and cuts the edges; Fill stretches it.", "适应显示完整画面；裁剪填满窗口并裁去边缘；拉伸将画面拉满。"),
+    SETTING_FIT("Fit", "适应"),
+    SETTING_CROP("Crop", "裁剪"),
+    SETTING_FILL("Fill", "拉伸"),
+    SETTING_SCREENSHOT("Screenshot resolution", "截图分辨率"),
+    SETTING_SCREENSHOT_HELP("Screenshots are saved to Pictures/AniLife. 4K and 8K upscale the frame with Real-ESRGAN and take a few seconds.", "截图保存在 Pictures/AniLife。4K 和 8K 使用 Real-ESRGAN 放大画面，需要数秒。"),
+    SETTING_NATIVE("Native", "原始"),
+    SETTING_VOLUME("Volume", "音量"),
+    SETTING_VOLUME_HELP("Default player volume.", "播放器默认音量。"),
+    SETTING_PERFORMANCE("Performance", "性能"),
+    SETTING_GPU("GPU acceleration", "GPU 加速"),
+    SETTING_GPU_HELP("Decode video on your graphics card to cut CPU use. Takes effect the next time a video starts. Turn it off if you see glitches or green frames.", "使用显卡解码视频以降低 CPU 占用。下次播放视频时生效。如果出现画面异常或绿屏，请将其关闭。"),
+    SETTING_AUTO("Auto", "自动"),
+    SETTING_OFF("Off", "关闭"),
+    SETTING_MPV_BUFFER("Extended mpv buffering", "扩展 mpv 缓冲"),
+    SETTING_MPV_BUFFER_HELP("Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.", "使用更大的视频流缓存和自动重连。内存较小的设备请关闭。"),
+    SHORTCUT_HEADING("Keyboard Shortcuts", "键盘快捷键"),
+    SHORTCUT_HELP("Pick an action and press a key. A key already in use swaps its binding.", "选择一个操作并按键。若按键已被使用，则交换绑定。"),
+    SHORTCUT_RESTORE("Restore Default Shortcuts", "恢复默认快捷键"),
+    SHORTCUT_LISTENING("Listening...", "等待按键……"),
+    SHORTCUT_CHANGE("Change", "更改"),
+    SHORTCUT_SAVED("Saved %1\$s for %2\$s", "已将 %1\$s 绑定到%2\$s"),
+    SHORTCUT_SWAPPED("; swapped with %s", "；已与%s交换"),
+    SHORTCUT_PLAY_PAUSE("Play / Pause", "播放 / 暂停"),
+    SHORTCUT_FORWARD_5("Seek forward 5 seconds", "快进 5 秒"),
+    SHORTCUT_BACK_5("Seek backward 5 seconds", "后退 5 秒"),
+    SHORTCUT_FORWARD_10("Seek forward 10 seconds", "快进 10 秒"),
+    SHORTCUT_BACK_10("Seek backward 10 seconds", "后退 10 秒"),
+    SHORTCUT_VOLUME_UP("Volume up", "增大音量"),
+    SHORTCUT_VOLUME_DOWN("Volume down", "减小音量"),
+    SHORTCUT_MUTE("Mute", "静音"),
+    SHORTCUT_FULLSCREEN("Fullscreen", "全屏"),
+    SHORTCUT_SUB_LATER("Subtitle delay later", "字幕延后"),
+    SHORTCUT_SUB_EARLIER("Subtitle delay earlier", "字幕提前"),
+    SHORTCUT_SPEED_UP("Speed up", "加快速度"),
+    SHORTCUT_SPEED_DOWN("Speed down", "减慢速度"),
+    SHORTCUT_PIP("Picture in picture", "画中画"),
+    SHORTCUT_NEXT_FRAME("Next frame", "下一帧"),
+    SHORTCUT_PREVIOUS_FRAME("Previous frame", "上一帧"),
+    SHORTCUT_SCREENSHOT("Save screenshot", "保存截图"),
+    SHORTCUT_KEY_SPACE("Space", "空格"),
+    SHORTCUT_KEY_LEFT("Left", "左"),
+    SHORTCUT_KEY_RIGHT("Right", "右"),
+    SHORTCUT_KEY_UP("Up", "上"),
+    SHORTCUT_KEY_DOWN("Down", "下"),
+    SHORTCUT_KEY_ENTER("Enter", "回车"),
+    SHORTCUT_KEY_BACKSPACE("Backspace", "退格"),
+    ABOUT_SHORTCUT_HEADING("Keyboard shortcuts", "键盘快捷键"),
+    ABOUT_VERSION("Version %s", "版本 %s"),
+    ABOUT_WEBSITE("Website", "网站"),
+    ABOUT_DISCORD("Discord server", "Discord 服务器"),
+    ABOUT_COMMUNITY("Community, support, and release news", "社区、支持和版本消息"),
+    ABOUT_DESCRIPTION("An anime app for finding episodes, keeping track of what you watch, and picking up where you left off.", "用于查找剧集、记录观看进度并从上次位置继续观看的动画应用。"),
+    ABOUT_LOVE("  Made with love", "  用心制作"),
+    ABOUT_STAR("  Star the repo", "  为仓库点星"),
+    ABOUT_LINK_ERROR("Couldn't open that link. Please try again or open it in your browser.", "无法打开链接。请重试或在浏览器中打开。"),
+    ABOUT_SHORTCUT_HELP("Player shortcuts work while a video is open. Change them under Player settings.", "打开视频时可使用播放器快捷键。可在播放器设置中更改。"),
+    ABOUT_OPEN("Open %s", "打开%s"),
+    CAPTION_APPEARANCE("Caption appearance", "字幕外观"),
+    CAPTION_HELP("For plain subtitles. Styled ASS subtitles keep their own look.", "适用于普通字幕。带样式的 ASS 字幕保留其原有外观。"),
+    CAPTION_PREVIEW("SUBTITLE PREVIEW", "字幕预览"),
+    CAPTION_SAMPLE("This is how subtitles will look,\nover whatever is playing.", "这是字幕在播放画面上\n显示的样式。"),
+    CAPTION_CLASSIC("Classic", "经典"),
+    CAPTION_BOXED("Boxed", "背景框"),
+    CAPTION_CINEMA("Cinema", "影院"),
+    CAPTION_CONTRAST("High contrast", "高对比度"),
+    CAPTION_FONT("Font", "字体"),
+    CAPTION_SANS("Sans", "无衬线"),
+    CAPTION_SERIF("Serif", "衬线"),
+    CAPTION_MONO("Mono", "等宽"),
+    CAPTION_NARROW("Narrow", "窄体"),
+    CAPTION_CASUAL("Casual", "休闲"),
+    CAPTION_SCRIPT("Script", "手写"),
+    CAPTION_IMPORT("Import custom font", "导入自定义字体"),
+    CAPTION_IMPORT_TITLE("Import subtitle font", "导入字幕字体"),
+    CAPTION_FONT_FILES("Font files (*.ttf, *.otf)", "字体文件 (*.ttf, *.otf)"),
+    CAPTION_FONT_ERROR("Couldn't import that font. Choose a valid TTF or OTF file.", "无法导入该字体。请选择有效的 TTF 或 OTF 文件。"),
+    CAPTION_SIZE("Size", "大小"),
+    CAPTION_TEXT_COLOR("Text colour", "文字颜色"),
+    CAPTION_OPACITY("%s%% opacity", "不透明度 %s%%"),
+    CAPTION_TEXT_SWATCH("%s subtitle text", "%s 字幕文字"),
+    CAPTION_BACKGROUND("Background", "背景"),
+    CAPTION_BACKGROUND_SWATCH("%s subtitle background", "%s 字幕背景"),
+    CAPTION_EDGE("Edge", "边缘"),
+    CAPTION_OUTLINE("Outline", "描边"),
+    CAPTION_SHADOW("Shadow", "阴影"),
+    CAPTION_POSITION("Position", "位置"),
+    CAPTION_FROM_BOTTOM("%s%% from the bottom", "距底部 %s%%"),
+    CAPTION_FROM_TOP("%s%% from the top", "距顶部 %s%%"),
+    CAPTION_BOTTOM("Bottom", "底部"),
+    CAPTION_TOP("Top", "顶部"),
+    CAPTION_CENTER("Center", "居中"),
+    CAPTION_DEFAULT("Show captions by default", "默认显示字幕"),
+    CAPTION_DEFAULT_HELP("Start playback with text captions enabled.", "开始播放时启用文字字幕。"),
+    CAPTION_LANGUAGE("Preferred caption language", "首选字幕语言"),
+    CAPTION_LANGUAGE_HELP("Ask the player to choose this language when a matching track is available.", "有匹配字幕轨道时，请播放器选择此语言。"),
+    CAPTION_ENGLISH("English", "英语"),
+    CAPTION_JAPANESE("Japanese", "日语"),
+    CAPTION_SPANISH("Spanish", "西班牙语"),
+    CAPTION_PORTUGUESE("Portuguese", "葡萄牙语"),
+    CAPTION_FRENCH("French", "法语"),
+    CAPTION_GERMAN("German", "德语"),
+    CAPTION_ITALIAN("Italian", "意大利语"),
+    CAPTION_RUSSIAN("Russian", "俄语"),
+    CAPTION_ARABIC("Arabic", "阿拉伯语"),
+    CAPTION_CHINESE("Chinese", "中文"),
+    CAPTION_NO_PREFERENCE("No preference", "无偏好"),
     // Command palette.
     PALETTE_PLACEHOLDER("Search anime or jump to a page…", "搜索动画或跳转到页面…"),
     PALETTE_PAGES("PAGES", "页面"),
@@ -742,6 +875,40 @@ internal enum class UiText(val english: String, val chinese: String) {
         UiLanguage.ENGLISH -> english
         UiLanguage.SIMPLIFIED_CHINESE -> chinese
     }
+}
+
+internal fun playerKeyText(key: androidx.compose.ui.input.key.Key, language: UiLanguage): String {
+    val label = when (key) {
+        androidx.compose.ui.input.key.Key.Spacebar -> UiText.SHORTCUT_KEY_SPACE
+        androidx.compose.ui.input.key.Key.DirectionLeft -> UiText.SHORTCUT_KEY_LEFT
+        androidx.compose.ui.input.key.Key.DirectionRight -> UiText.SHORTCUT_KEY_RIGHT
+        androidx.compose.ui.input.key.Key.DirectionUp -> UiText.SHORTCUT_KEY_UP
+        androidx.compose.ui.input.key.Key.DirectionDown -> UiText.SHORTCUT_KEY_DOWN
+        androidx.compose.ui.input.key.Key.Enter -> UiText.SHORTCUT_KEY_ENTER
+        androidx.compose.ui.input.key.Key.Backspace -> UiText.SHORTCUT_KEY_BACKSPACE
+        else -> return me.enivzoy.anilife.app.data.playerKeyLabel(key)
+    }
+    return label.inLanguage(language)
+}
+
+internal fun playerActionText(action: me.enivzoy.anilife.app.data.PlayerAction): UiText = when (action) {
+    me.enivzoy.anilife.app.data.PlayerAction.PLAY_PAUSE -> UiText.SHORTCUT_PLAY_PAUSE
+    me.enivzoy.anilife.app.data.PlayerAction.SEEK_FORWARD_5 -> UiText.SHORTCUT_FORWARD_5
+    me.enivzoy.anilife.app.data.PlayerAction.SEEK_BACKWARD_5 -> UiText.SHORTCUT_BACK_5
+    me.enivzoy.anilife.app.data.PlayerAction.SEEK_FORWARD_10 -> UiText.SHORTCUT_FORWARD_10
+    me.enivzoy.anilife.app.data.PlayerAction.SEEK_BACKWARD_10 -> UiText.SHORTCUT_BACK_10
+    me.enivzoy.anilife.app.data.PlayerAction.VOLUME_UP -> UiText.SHORTCUT_VOLUME_UP
+    me.enivzoy.anilife.app.data.PlayerAction.VOLUME_DOWN -> UiText.SHORTCUT_VOLUME_DOWN
+    me.enivzoy.anilife.app.data.PlayerAction.MUTE -> UiText.SHORTCUT_MUTE
+    me.enivzoy.anilife.app.data.PlayerAction.FULLSCREEN -> UiText.SHORTCUT_FULLSCREEN
+    me.enivzoy.anilife.app.data.PlayerAction.SUBTITLE_DELAY_LATER -> UiText.SHORTCUT_SUB_LATER
+    me.enivzoy.anilife.app.data.PlayerAction.SUBTITLE_DELAY_EARLIER -> UiText.SHORTCUT_SUB_EARLIER
+    me.enivzoy.anilife.app.data.PlayerAction.SPEED_UP -> UiText.SHORTCUT_SPEED_UP
+    me.enivzoy.anilife.app.data.PlayerAction.SPEED_DOWN -> UiText.SHORTCUT_SPEED_DOWN
+    me.enivzoy.anilife.app.data.PlayerAction.TOGGLE_PIP -> UiText.SHORTCUT_PIP
+    me.enivzoy.anilife.app.data.PlayerAction.FRAME_STEP_FORWARD -> UiText.SHORTCUT_NEXT_FRAME
+    me.enivzoy.anilife.app.data.PlayerAction.FRAME_STEP_BACKWARD -> UiText.SHORTCUT_PREVIOUS_FRAME
+    me.enivzoy.anilife.app.data.PlayerAction.TAKE_SCREENSHOT -> UiText.SHORTCUT_SCREENSHOT
 }
 
 internal fun effectText(effect: me.enivzoy.anilife.app.data.AppearanceEffect): UiText = when (effect) {

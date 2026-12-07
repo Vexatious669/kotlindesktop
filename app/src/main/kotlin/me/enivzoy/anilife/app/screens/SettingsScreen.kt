@@ -138,7 +138,6 @@ import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
 import me.enivzoy.anilife.app.data.PlayerAction
-import me.enivzoy.anilife.app.data.playerKeyLabel
 import me.enivzoy.anilife.app.data.rebindPlayerKey
 import me.enivzoy.anilife.app.data.ANILIFE_ICON_URL
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -154,6 +153,8 @@ import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.effectText
+import me.enivzoy.anilife.app.ui.playerActionText
+import me.enivzoy.anilife.app.ui.playerKeyText
 import me.enivzoy.anilife.app.ui.caveIcon
 import me.enivzoy.anilife.app.ui.englishOverrideEnabled
 import me.enivzoy.anilife.app.ui.fetchRemoteTheme
@@ -196,7 +197,7 @@ internal fun SettingsScreen(
     var query by remember { mutableStateOf("") }
     var appearancePresetTarget by remember { mutableStateOf<RemoteThemeSource?>(null) }
     var listeningForAction by remember { mutableStateOf<PlayerAction?>(null) }
-    var shortcutMessage by remember { mutableStateOf<String?>(null) }
+    var shortcutMessage by remember { mutableStateOf<ShortcutMessage?>(null) }
 
     LaunchedEffect(caveMode) {
         if (!caveMode && page == SettingsPage.Cave) page = SettingsPage.Player
@@ -222,10 +223,7 @@ internal fun SettingsScreen(
             }
             val rebind = rebindPlayerKey(settings.keyBindings, target, event.key)
             onSettingsChange { current -> current.copy(keyBindings = rebind.bindings) }
-            shortcutMessage = buildString {
-                append("Saved ${playerKeyLabel(event.key)} for ${target.label}")
-                rebind.conflictWith?.let { append("; swapped with ${it.label}") }
-            }
+            shortcutMessage = ShortcutMessage(event.key, target, rebind.conflictWith)
             listeningForAction = null
             true
         }
@@ -724,45 +722,47 @@ internal fun RecommendedSettingsPage(
     }
 }
 
+internal data class ShortcutMessage(val key: Key, val action: PlayerAction, val conflict: PlayerAction?)
+
 @Composable
-private fun PlayerSettings(
+internal fun PlayerSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     listeningForAction: PlayerAction?,
     onListen: (PlayerAction?) -> Unit,
-    shortcutMessage: String?,
+    shortcutMessage: ShortcutMessage?,
 ) {
     SettingsRow(
-        "Playback",
-        "Which version to start with. You can switch per episode.",
+        uiText(UiText.SETTING_PLAYBACK),
+        uiText(UiText.SETTING_PLAYBACK_HELP),
     ) {
         SettingsSegmented(
-            choices = listOf("sub" to "Subtitled", "dub" to "Dubbed"),
+            choices = listOf("sub" to uiText(UiText.SETTING_SUBTITLED), "dub" to uiText(UiText.SETTING_DUBBED)),
             selected = settings.audio,
             onSelect = { value -> onSettingsChange { it.copy(audio = value) } },
         )
     }
     SettingsRow(
-        "Resume where you left off",
-        "Start unfinished episodes from the saved position.",
+        uiText(UiText.RECOMMENDED_RESUME),
+        uiText(UiText.SETTING_RESUME_HELP),
     ) {
         SettingsSwitch(settings.resumePlayback) { enabled -> onSettingsChange { it.copy(resumePlayback = enabled) } }
     }
     SettingsRow(
-        "Start playback in fullscreen",
-        "Open the player fullscreen; turn off to keep the app window and its border.",
+        uiText(UiText.SETTING_FULLSCREEN),
+        uiText(UiText.SETTING_FULLSCREEN_HELP),
     ) {
         SettingsSwitch(settings.fullscreenOnPlayback) { enabled -> onSettingsChange { it.copy(fullscreenOnPlayback = enabled) } }
     }
     SettingsRow(
-        "Autoplay next episode",
-        "Offer the next episode in the last half-minute, and play it after a short countdown.",
+        uiText(UiText.SETTING_AUTOPLAY),
+        uiText(UiText.SETTING_AUTOPLAY_HELP),
     ) {
         SettingsSwitch(settings.autoplayNextEpisode) { enabled -> onSettingsChange { it.copy(autoplayNextEpisode = enabled) } }
     }
     SettingsRow(
-        "Submit AniList progress",
-        "Send an episode to AniList as watched once this share of it has been watched.",
+        uiText(UiText.SETTING_SUBMIT),
+        uiText(UiText.SETTING_SUBMIT_HELP),
     ) {
         SettingsStepper(
             value = settings.aniListSubmitPercent,
@@ -772,21 +772,21 @@ private fun PlayerSettings(
             onChange = { value -> onSettingsChange { it.copy(aniListSubmitPercent = value) } },
         )
     }
-    SettingsSection("Skipping") {
+    SettingsSection(uiText(UiText.SETTING_SKIPPING)) {
         SettingsRow(
-            "Skip button",
-            "A one-press jump in the player when a show has no skip timings.",
+            uiText(UiText.SETTING_SKIP),
+            uiText(UiText.SETTING_SKIP_HELP),
         ) {
             SettingsSwitch(settings.showSkipButton) { enabled -> onSettingsChange { it.copy(showSkipButton = enabled) } }
         }
         if (settings.showSkipButton) {
             SettingsRow(
-                "Skip button length",
-                "How far one press jumps. A TV anime opening is 85 seconds.",
+                uiText(UiText.SETTING_SKIP_LENGTH),
+                uiText(UiText.SETTING_SKIP_LENGTH_HELP),
             ) {
                 SettingsStepper(
                     value = settings.skipButtonSeconds,
-                    valueLabel = "${settings.skipButtonSeconds} seconds",
+                    valueLabel = uiText(UiText.SETTING_SECONDS, settings.skipButtonSeconds),
                     range = 10..180,
                     step = 5,
                     onChange = { value -> onSettingsChange { it.copy(skipButtonSeconds = value) } },
@@ -794,48 +794,48 @@ private fun PlayerSettings(
             }
         }
         SettingsRow(
-            "Skip intro and recap automatically",
-            "Jump over the recap and opening once they start, after a short countdown.",
+            uiText(UiText.SETTING_SKIP_INTRO),
+            uiText(UiText.SETTING_SKIP_INTRO_HELP),
         ) {
             SettingsSwitch(settings.autoSkipIntro) { enabled -> onSettingsChange { it.copy(autoSkipIntro = enabled) } }
         }
         SettingsRow(
-            "Skip outro automatically",
-            "Jump to the end of the episode when the credits reach the last quarter.",
+            uiText(UiText.SETTING_SKIP_OUTRO),
+            uiText(UiText.SETTING_SKIP_OUTRO_HELP),
         ) {
             SettingsSwitch(settings.autoSkipOutro) { enabled -> onSettingsChange { it.copy(autoSkipOutro = enabled) } }
         }
         SettingsRow(
-            "Anime details when paused",
-            "Show the series, the episode and its synopsis over a paused picture.",
+            uiText(UiText.SETTING_PAUSE_DETAILS),
+            uiText(UiText.SETTING_PAUSE_DETAILS_HELP),
         ) {
             SettingsSwitch(settings.pauseDetails) { enabled -> onSettingsChange { it.copy(pauseDetails = enabled) } }
         }
     }
-    SettingsSection("Picture") {
+    SettingsSection(uiText(UiText.SETTING_PICTURE)) {
         SettingsRow(
-            "Screen size",
-            "Fit shows the whole picture; Crop fills the window and cuts the edges; Fill stretches it.",
+            uiText(UiText.SETTING_SCREEN_SIZE),
+            uiText(UiText.SETTING_SCREEN_SIZE_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("fit" to "Fit", "crop" to "Crop", "fill" to "Fill"),
+                choices = listOf("fit" to uiText(UiText.SETTING_FIT), "crop" to uiText(UiText.SETTING_CROP), "fill" to uiText(UiText.SETTING_FILL)),
                 selected = settings.contentScale,
                 onSelect = { value -> onSettingsChange { it.copy(contentScale = value) } },
             )
         }
         SettingsRow(
-            "Screenshot resolution",
-            "Screenshots are saved to Pictures/AniLife. 4K and 8K upscale the frame with Real-ESRGAN and take a few seconds.",
+            uiText(UiText.SETTING_SCREENSHOT),
+            uiText(UiText.SETTING_SCREENSHOT_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("native" to "Native", "4k" to "4K", "8k" to "8K"),
+                choices = listOf("native" to uiText(UiText.SETTING_NATIVE), "4k" to "4K", "8k" to "8K"),
                 selected = settings.screenshotResolution,
                 onSelect = { value -> onSettingsChange { it.copy(screenshotResolution = value) } },
             )
         }
         SettingsRow(
-            "Volume",
-            "Default player volume.",
+            uiText(UiText.SETTING_VOLUME),
+            uiText(UiText.SETTING_VOLUME_HELP),
         ) {
             SettingsSliderRow(
                 value = settings.volume.toFloat(),
@@ -852,20 +852,20 @@ KeyboardShortcutsSection(
         message = shortcutMessage,
         onBindingsChange = { bindings -> onSettingsChange { it.copy(keyBindings = bindings) } },
     )
-    SettingsSection("Performance") {
+    SettingsSection(uiText(UiText.SETTING_PERFORMANCE)) {
         SettingsRow(
-            "GPU acceleration",
-            "Decode video on your graphics card to cut CPU use. Takes effect the next time a video starts. Turn it off if you see glitches or green frames.",
+            uiText(UiText.SETTING_GPU),
+            uiText(UiText.SETTING_GPU_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("auto" to "Auto", "off" to "Off"),
+                choices = listOf("auto" to uiText(UiText.SETTING_AUTO), "off" to uiText(UiText.SETTING_OFF)),
                 selected = settings.gpuAcceleration,
                 onSelect = { value -> onSettingsChange { it.copy(gpuAcceleration = value) } },
             )
         }
         SettingsRow(
-            "Extended mpv buffering",
-            "Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.",
+            uiText(UiText.SETTING_MPV_BUFFER),
+            uiText(UiText.SETTING_MPV_BUFFER_HELP),
         ) {
             SettingsSwitch(settings.expMpvBuffering) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
         }
@@ -877,11 +877,11 @@ private fun KeyboardShortcutsSection(
     bindings: Map<PlayerAction, Key>,
     listeningForAction: PlayerAction?,
     onListen: (PlayerAction?) -> Unit,
-    message: String?,
+    message: ShortcutMessage?,
     onBindingsChange: (Map<PlayerAction, Key>) -> Unit,
 ) {
-    SettingsSection("Keyboard Shortcuts") {
-        SettingsNote("Pick an action and press a key. A key already in use swaps its binding.")
+    SettingsSection(uiText(UiText.SHORTCUT_HEADING)) {
+        SettingsNote(uiText(UiText.SHORTCUT_HELP))
         val shape = RoundedCornerShape(12.dp)
         val shortcutListState = rememberLazyListState()
         Box(
@@ -911,9 +911,11 @@ private fun KeyboardShortcutsSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsButton("Restore Default Shortcuts") { onBindingsChange(DefaultPlayerKeyBindings) }
-            if (!message.isNullOrBlank()) {
-                Text(message, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            SettingsButton(uiText(UiText.SHORTCUT_RESTORE)) { onBindingsChange(DefaultPlayerKeyBindings) }
+            if (message != null) {
+                val text = uiText(UiText.SHORTCUT_SAVED, playerKeyText(message.key, LocalUiLanguage.current), uiText(playerActionText(message.action))) +
+                    (message.conflict?.let { uiText(UiText.SHORTCUT_SWAPPED, uiText(playerActionText(it))) } ?: "")
+                Text(text, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
         }
     }
@@ -931,14 +933,14 @@ private fun ShortcutBindingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            action.label,
+            uiText(playerActionText(action)),
             Modifier.weight(1f).padding(end = 12.dp),
             color = AniLifeColors.Foreground,
             fontSize = 13.sp,
         )
-        ShortcutBadge(if (listening) "..." else playerKeyLabel(key))
+        ShortcutBadge(if (listening) "..." else playerKeyText(key, LocalUiLanguage.current))
         Spacer(Modifier.width(10.dp))
-        SettingsButton(if (listening) "Listening..." else "Change") {
+        SettingsButton(uiText(if (listening) UiText.SHORTCUT_LISTENING else UiText.SHORTCUT_CHANGE)) {
             onListen(if (listening) null else action)
         }
     }
@@ -961,8 +963,10 @@ private fun ShortcutBadge(label: String) {
 }
 
 @Composable
-private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
-    var fontError by remember { mutableStateOf<String?>(null) }
+internal fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+    var fontError by remember { mutableStateOf<UiText?>(null) }
+    val importTitle = uiText(UiText.CAPTION_IMPORT_TITLE)
+    val fontFilesLabel = uiText(UiText.CAPTION_FONT_FILES)
 
     fun updateCaption(transform: (AppSettings) -> AppSettings) {
         onSettingsChange { transform(it).copy(captionPreset = "custom") }
@@ -970,9 +974,9 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
     fun importCustomFont() {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Import subtitle font"
+            dialogTitle = importTitle
             isAcceptAllFileFilterUsed = false
-            fileFilter = FileNameExtensionFilter("Font files (*.ttf, *.otf)", "ttf", "otf")
+            fileFilter = FileNameExtensionFilter(fontFilesLabel, "ttf", "otf")
         }
         if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
 
@@ -991,24 +995,24 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
             updateCaption { it.copy(captionFont = family, captionFontFile = imported.absolutePath) }
             fontError = null
         } catch (_: Exception) {
-            fontError = "Couldn't import that font. Choose a valid TTF or OTF file."
+            fontError = UiText.CAPTION_FONT_ERROR
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Caption appearance", color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.CAPTION_APPEARANCE), color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "For plain subtitles. Styled ASS subtitles keep their own look.",
+            uiText(UiText.CAPTION_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
         )
         SubtitlePreview(settings)
         SettingsSegmented(
             choices = listOf(
-                "classic" to "Classic",
-                "boxed" to "Boxed",
-                "cinema" to "Cinema",
-                "high-contrast" to "High contrast",
+                "classic" to uiText(UiText.CAPTION_CLASSIC),
+                "boxed" to uiText(UiText.CAPTION_BOXED),
+                "cinema" to uiText(UiText.CAPTION_CINEMA),
+                "high-contrast" to uiText(UiText.CAPTION_CONTRAST),
             ),
             selected = settings.captionPreset.takeIf { it != "custom" },
             onSelect = { preset -> onSettingsChange { applyCaptionPreset(it, preset) } },
@@ -1016,13 +1020,13 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Font", settings.captionFont)
+                CaptionControlHeader(uiText(UiText.CAPTION_FONT), settings.captionFont)
                 captionFontOptions.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { (label, family) ->
                             CaptionOptionButton(
                                 modifier = Modifier.weight(1f),
-                                label = label,
+                                label = uiText(label),
                                 selected = settings.captionFont.equals(family, ignoreCase = true),
                                 onClick = {
                                     updateCaption { it.copy(captionFont = family, captionFontFile = "") }
@@ -1031,11 +1035,11 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                         }
                     }
                 }
-                SettingsButton("Import custom font", onClick = ::importCustomFont)
-                fontError?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 11.sp) }
+                SettingsButton(uiText(UiText.CAPTION_IMPORT), onClick = ::importCustomFont)
+                fontError?.let { Text(uiText(it), color = AniLifeColors.Destructive, fontSize = 11.sp) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Size", "${(settings.subtitleScale * 100).toInt()}%")
+                CaptionControlHeader(uiText(UiText.CAPTION_SIZE), "${(settings.subtitleScale * 100).toInt()}%")
                 CaptionSlider(
                     value = settings.subtitleScale,
                     range = 0.5f..2f,
@@ -1055,13 +1059,13 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Text colour", "${(settings.captionTextOpacity * 100).toInt()}% opacity")
+                CaptionControlHeader(uiText(UiText.CAPTION_TEXT_COLOR), uiText(UiText.CAPTION_OPACITY, (settings.captionTextOpacity * 100).toInt()))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     captionTextColors.forEach { color ->
                         CaptionColorSwatch(
                             color = color,
                             selected = settings.captionTextColor.equals(color, ignoreCase = true),
-                            description = "$color subtitle text",
+                            description = uiText(UiText.CAPTION_TEXT_SWATCH, color),
                             onClick = { updateCaption { it.copy(captionTextColor = color) } },
                         )
                     }
@@ -1075,12 +1079,12 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptionControlHeader(
-                    "Background",
-                    if (settings.captionBackgroundOpacity <= 0f) "None"
-                    else "${(settings.captionBackgroundOpacity * 100).toInt()}% opacity",
+                    uiText(UiText.CAPTION_BACKGROUND),
+                    if (settings.captionBackgroundOpacity <= 0f) uiText(UiText.EFFECT_NONE)
+                    else uiText(UiText.CAPTION_OPACITY, (settings.captionBackgroundOpacity * 100).toInt()),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsButton("None") {
+                    SettingsButton(uiText(UiText.EFFECT_NONE)) {
                         updateCaption { it.copy(captionBackgroundOpacity = 0f) }
                     }
                     captionBackgroundColors.forEach { color ->
@@ -1088,7 +1092,7 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                             color = color,
                             selected = settings.captionBackgroundOpacity > 0f &&
                                 settings.captionBackgroundColor.equals(color, ignoreCase = true),
-                            description = "$color subtitle background",
+                            description = uiText(UiText.CAPTION_BACKGROUND_SWATCH, color),
                             onClick = {
                                 updateCaption {
                                     it.copy(
@@ -1111,20 +1115,30 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Edge", settings.captionEdgeStyle.replaceFirstChar(Char::uppercase))
+                val edge = when (settings.captionEdgeStyle) {
+                    "none" -> uiText(UiText.EFFECT_NONE)
+                    "outline" -> uiText(UiText.CAPTION_OUTLINE)
+                    "shadow" -> uiText(UiText.CAPTION_SHADOW)
+                    else -> settings.captionEdgeStyle.replaceFirstChar(Char::uppercase)
+                }
+                CaptionControlHeader(uiText(UiText.CAPTION_EDGE), edge)
                 SettingsSegmented(
-                    choices = listOf("none" to "None", "outline" to "Outline", "shadow" to "Shadow"),
+                    choices = listOf("none" to uiText(UiText.EFFECT_NONE), "outline" to uiText(UiText.CAPTION_OUTLINE), "shadow" to uiText(UiText.CAPTION_SHADOW)),
                     selected = settings.captionEdgeStyle,
                     onSelect = { value -> updateCaption { it.copy(captionEdgeStyle = value) } },
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptionControlHeader(
-                    "Position",
-                    "${settings.captionVerticalOffset.toInt()}% from the ${settings.captionVerticalPosition}",
+                    uiText(UiText.CAPTION_POSITION),
+                    when (settings.captionVerticalPosition) {
+                        "top" -> uiText(UiText.CAPTION_FROM_TOP, settings.captionVerticalOffset.toInt())
+                        "bottom" -> uiText(UiText.CAPTION_FROM_BOTTOM, settings.captionVerticalOffset.toInt())
+                        else -> "${settings.captionVerticalOffset.toInt()}% from the ${settings.captionVerticalPosition}"
+                    },
                 )
                 SettingsSegmented(
-                    choices = listOf("bottom" to "Bottom", "top" to "Top"),
+                    choices = listOf("bottom" to uiText(UiText.CAPTION_BOTTOM), "top" to uiText(UiText.CAPTION_TOP)),
                     selected = settings.captionVerticalPosition,
                     onSelect = { value -> updateCaption { it.copy(captionVerticalPosition = value) } },
                 )
@@ -1135,39 +1149,39 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                     onChange = { value -> updateCaption { it.copy(captionVerticalOffset = value) } },
                 )
                 SettingsSegmented(
-                    choices = listOf("left" to "←", "center" to "Center", "right" to "→"),
+                    choices = listOf("left" to "←", "center" to uiText(UiText.CAPTION_CENTER), "right" to "→"),
                     selected = settings.captionAlignment,
                     onSelect = { value -> updateCaption { it.copy(captionAlignment = value) } },
                 )
             }
         }
 
-        SettingsSection("Playback") {
+        SettingsSection(uiText(UiText.SETTING_PLAYBACK)) {
             SettingsRow(
-                "Show captions by default",
-                "Start playback with text captions enabled.",
+                uiText(UiText.CAPTION_DEFAULT),
+                uiText(UiText.CAPTION_DEFAULT_HELP),
             ) {
                 SettingsSwitch(settings.subtitlesByDefault) {
                     enabled -> onSettingsChange { it.copy(subtitlesByDefault = enabled) }
                 }
             }
             SettingsRow(
-                "Preferred caption language",
-                "Ask the player to choose this language when a matching track is available.",
+                uiText(UiText.CAPTION_LANGUAGE),
+                uiText(UiText.CAPTION_LANGUAGE_HELP),
             ) {
                 SettingsDropdown(
                     choices = listOf(
-                        "en" to "English",
-                        "ja" to "Japanese",
-                        "es" to "Spanish",
-                        "pt" to "Portuguese",
-                        "fr" to "French",
-                        "de" to "German",
-                        "it" to "Italian",
-                        "ru" to "Russian",
-                        "ar" to "Arabic",
-                        "zh" to "Chinese",
-                        "none" to "No preference",
+                        "en" to uiText(UiText.CAPTION_ENGLISH),
+                        "ja" to uiText(UiText.CAPTION_JAPANESE),
+                        "es" to uiText(UiText.CAPTION_SPANISH),
+                        "pt" to uiText(UiText.CAPTION_PORTUGUESE),
+                        "fr" to uiText(UiText.CAPTION_FRENCH),
+                        "de" to uiText(UiText.CAPTION_GERMAN),
+                        "it" to uiText(UiText.CAPTION_ITALIAN),
+                        "ru" to uiText(UiText.CAPTION_RUSSIAN),
+                        "ar" to uiText(UiText.CAPTION_ARABIC),
+                        "zh" to uiText(UiText.CAPTION_CHINESE),
+                        "none" to uiText(UiText.CAPTION_NO_PREFERENCE),
                     ),
                     selected = settings.subtitleLanguage,
                     onSelect = { value -> onSettingsChange { it.copy(subtitleLanguage = value) } },
@@ -1178,12 +1192,12 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 }
 
 private val captionFontOptions = listOf(
-    "Sans" to "sans-serif",
-    "Serif" to "serif",
-    "Mono" to "monospace",
-    "Narrow" to "Arial Narrow",
-    "Casual" to "Comic Sans MS",
-    "Script" to "cursive",
+    UiText.CAPTION_SANS to "sans-serif",
+    UiText.CAPTION_SERIF to "serif",
+    UiText.CAPTION_MONO to "monospace",
+    UiText.CAPTION_NARROW to "Arial Narrow",
+    UiText.CAPTION_CASUAL to "Comic Sans MS",
+    UiText.CAPTION_SCRIPT to "cursive",
 )
 
 private val captionTextColors = listOf("#FFFFFF", "#FFEB3B", "#4DD0E1", "#81C784", "#FF80AB")
@@ -1351,7 +1365,7 @@ private fun SubtitlePreview(settings: AppSettings) {
         "right" -> TextAlign.End
         else -> TextAlign.Center
     }
-    val sample = "This is how subtitles will look,\nover whatever is playing."
+    val sample = uiText(UiText.CAPTION_SAMPLE)
     val shadow = when (style.edgeStyle) {
         "none" -> null
         "shadow" -> Shadow(Color.Black.copy(alpha = 0.9f), Offset(2f, 2f), 4f)
@@ -1397,7 +1411,7 @@ private fun SubtitlePreview(settings: AppSettings) {
             )
         }
         Text(
-            "SUBTITLE PREVIEW",
+            uiText(UiText.CAPTION_PREVIEW),
             Modifier.align(Alignment.TopStart).padding(10.dp),
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 10.sp,
@@ -2882,19 +2896,19 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text("AniLife", color = AniLifeColors.Foreground, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Version $currentVersion", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                    Text(uiText(UiText.ABOUT_VERSION, currentVersion), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                 }
             }
 
-            AboutLinkRow("W", "Website", "anilife.cc") {
+            AboutLinkRow("W", uiText(UiText.ABOUT_WEBSITE), "anilife.cc") {
                 openLink("https://anilife.cc")
             }
-            AboutLinkRow("D", "Discord server", "Community, support, and release news") {
+            AboutLinkRow("D", uiText(UiText.ABOUT_DISCORD), uiText(UiText.ABOUT_COMMUNITY)) {
                 openLink("https://discord.gg/C3EUYzdfZZ")
             }
 
             Text(
-                "An anime app for finding episodes, keeping track of what you watch, and picking up where you left off.",
+                uiText(UiText.ABOUT_DESCRIPTION),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
@@ -2907,7 +2921,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     modifier = Modifier.size(17.dp),
                 )
                 Text(
-                    "  Made with love",
+                    uiText(UiText.ABOUT_LOVE),
                     color = AniLifeColors.Foreground,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2926,7 +2940,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    "  Star the repo",
+                    uiText(UiText.ABOUT_STAR),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -2934,7 +2948,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
             }
             if (linkError) {
                 Text(
-                    "Couldn't open that link. Please try again or open it in your browser.",
+                    uiText(UiText.ABOUT_LINK_ERROR),
                     color = AniLifeColors.Destructive,
                     fontSize = 12.sp,
                 )
@@ -2942,9 +2956,9 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
         }
 
         AboutCard {
-            Text("Keyboard shortcuts", color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(uiText(UiText.ABOUT_SHORTCUT_HEADING), color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Player shortcuts work while a video is open. Change them under Player settings.",
+                uiText(UiText.ABOUT_SHORTCUT_HELP),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
             )
@@ -2954,8 +2968,8 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                         actions.forEach { action ->
                             AboutShortcut(
                                 Modifier.weight(1f),
-                                playerKeyLabel(settings.keyBindings[action] ?: DefaultPlayerKeyBindings.getValue(action)),
-                                action.label,
+                                playerKeyText(settings.keyBindings[action] ?: DefaultPlayerKeyBindings.getValue(action), LocalUiLanguage.current),
+                                uiText(playerActionText(action)),
                             )
                         }
                     }
@@ -3011,7 +3025,7 @@ private fun AboutLinkRow(
         }
         Icon(
             Icons.Rounded.Link,
-            contentDescription = "Open $title",
+            contentDescription = uiText(UiText.ABOUT_OPEN, title),
             tint = AniLifeColors.MutedForeground,
             modifier = Modifier.size(17.dp),
         )
