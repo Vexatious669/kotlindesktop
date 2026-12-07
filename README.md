@@ -88,7 +88,8 @@ Download a build from [Releases](../../releases):
 - **Portable MSI:** Per-user installation defaults to `%LOCALAPPDATA%\AniLifePortableApp`, without shortcuts; its location can also be changed.
 - **Portable EXE:** A single file that unpacks to a temporary folder and launches the app.
 - **Beta builds:** Download artifacts from the latest successful Build workflow on `main`. These builds are untested and require a GitHub sign-in to download.
-- The installer remembers the selected folder in the current user's registry and suggests it on later installs and upgrades. Normal and portable MSI installations remember separate locations. The in-app updater uses that saved location and restarts the application after a successful update.
+- The installer remembers the selected folder in the current user's registry and suggests it on later installs and upgrades. Normal and portable MSI installations remember separate locations. The in-app updater waits for installation and restarts the installed launcher, including when a managed Java runtime is in use. If installation fails, it attempts to restart the existing app and reports the failure.
+- The update that first installs this restart fix is still handled by the previous version's updater, so it may need to be reopened manually once.
 - Uninstall removes files installed by the MSI and empty application folders, but leaves unrelated files, user data and downloads in place. The remembered installation location remains in the registry after uninstall.
 - **Moving from an older installation:** Back up `%LOCALAPPDATA%\AniLife` somewhere else before uninstalling or upgrading: older uninstallers can delete it. Uninstall the older version, restore the backup to its original location, and then install and launch the new version. Restore before the first launch, when the one-time migration runs. If an update does not restart AniLife automatically, open it from the Start Menu.
 
