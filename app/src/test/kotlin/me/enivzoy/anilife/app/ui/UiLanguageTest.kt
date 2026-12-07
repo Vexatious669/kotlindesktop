@@ -40,6 +40,30 @@ class UiLanguageTest {
 	}
 
 	@Test
+	fun interfaceAndTitleLanguagesRemainIndependentAcrossReloads() {
+		val root = Files.createTempDirectory("AniLife-title-ui-language")
+		try {
+			val file = root.resolve("settings.properties").toFile()
+			val store = AppSettingsStore(file)
+			store.update { it.copy(titleLanguage = "romaji", uiLanguage = UiLanguage.SIMPLIFIED_CHINESE) }
+			var restored = AppSettingsStore(file).settings.value
+			assertEquals("romaji", restored.titleLanguage)
+			assertEquals(UiLanguage.SIMPLIFIED_CHINESE, restored.uiLanguage)
+			store.update { it.copy(uiLanguage = UiLanguage.ENGLISH) }
+			restored = AppSettingsStore(file).settings.value
+			assertEquals("romaji", restored.titleLanguage)
+			assertEquals(UiLanguage.ENGLISH, restored.uiLanguage)
+			store.update { it.copy(titleLanguage = "native", uiLanguage = UiLanguage.SIMPLIFIED_CHINESE) }
+			store.update { it.copy(titleLanguage = "english") }
+			restored = AppSettingsStore(file).settings.value
+			assertEquals("english", restored.titleLanguage)
+			assertEquals(UiLanguage.SIMPLIFIED_CHINESE, restored.uiLanguage)
+		} finally {
+			root.toFile().deleteRecursively()
+		}
+	}
+
+	@Test
 	fun invalidSavedLanguageUsesEnglish() {
 		assertEquals(UiLanguage.ENGLISH, UiLanguage.parse(null))
 		assertEquals(UiLanguage.ENGLISH, UiLanguage.parse("unknown"))

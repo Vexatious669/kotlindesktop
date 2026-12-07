@@ -2004,11 +2004,11 @@ private fun NotificationSettings(
 @Composable
 private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     SettingsRow(
-        "Title display language",
-        "Choose which AniList title to show across browse, search, library and the player.",
+        uiText(UiText.TITLE_LANGUAGE),
+        uiText(UiText.TITLE_LANGUAGE_DESCRIPTION),
     ) {
         SettingsSegmented(
-            choices = listOf("english" to "English", "romaji" to "Romaji", "native" to "Native"),
+            choices = listOf("english" to uiText(UiText.TITLE_ENGLISH), "romaji" to uiText(UiText.TITLE_ROMAJI), "native" to uiText(UiText.TITLE_NATIVE)),
             selected = settings.titleLanguage,
             onSelect = { value -> onSettingsChange { it.copy(titleLanguage = value) } },
         )
