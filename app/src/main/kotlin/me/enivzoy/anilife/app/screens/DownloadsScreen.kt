@@ -125,6 +125,8 @@ import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.LoadState
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.cardMeta
@@ -138,6 +140,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.io.File
 import java.awt.Desktop
+import java.util.Locale
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
@@ -173,7 +176,10 @@ fun DownloadsScreen(
     var scanEpisode by remember { mutableStateOf("") }
     var selectedDownloadAnime by remember { mutableStateOf<me.enivzoy.anilife.core.model.AnimeCard?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<DownloadFeedback?>(null) }
+    val mediaFolderTitle = uiText(UiText.DOWNLOAD_SELECT_MEDIA)
+    val importTitle = uiText(UiText.DOWNLOAD_SELECT_IMPORT)
+    val importFolderTitle = uiText(UiText.DOWNLOAD_SELECT_IMPORT_FOLDER)
     var showDownloadDialog by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
     val candidateIndex = remember { mutableStateMapOf<String, Int>() }
@@ -194,7 +200,7 @@ fun DownloadsScreen(
     }
 
     fun selectMediaFolder(): Path? = chooseDirectory(
-        title = "Choose the folder containing your anime folders",
+        title = mediaFolderTitle,
         initialDirectory = mediaRoot?.let(Path::of) ?: configuredMediaRoot,
     )
 
@@ -238,7 +244,7 @@ fun DownloadsScreen(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { repository.importPortableLibrary(json, root) }
-                message = buildImportMessage(result)
+                message = DownloadFeedback.Imported(result)
                 mediaRoot = root.toAbsolutePath().normalize().toString()
             } catch (e: CancellationException) {
                 throw e
@@ -253,14 +259,14 @@ fun DownloadsScreen(
     fun selectPortableLibrary() {
         val parent = java.awt.Frame()
         parent.isVisible = false
-        val chooser = java.awt.FileDialog(parent, "Import an AniLife portable library", java.awt.FileDialog.LOAD)
+        val chooser = java.awt.FileDialog(parent, importTitle, java.awt.FileDialog.LOAD)
         chooser.isVisible = true
         val selectedFile = chooser.file?.let { java.io.File(chooser.directory, it) }
         parent.dispose()
         if (selectedFile == null) return
         val json = selectedFile.toPath()
         val folderSelected = chooseDirectory(
-            title = "Choose the folder containing the anime folders",
+            title = importFolderTitle,
             initialDirectory = mediaRoot?.let(Path::of)?.takeIf(Files::isDirectory) ?: configuredMediaRoot,
         )
         if (folderSelected != null) importPortable(json, folderSelected)
@@ -320,7 +326,7 @@ fun DownloadsScreen(
                             }
                             repository.addLocalEpisodes(chosen)
                             repository.addToLibrary(chosen.map { it.anime }.distinctBy { it.id })
-                            message = "Added ${chosen.size} local episode${if (chosen.size == 1) "" else "s"} across ${detected.folders.size} matched anime."
+                            message = DownloadFeedback.Added(chosen.size, detected.folders.size)
                             scan = null
                         } catch (e: CancellationException) {
                             throw e
@@ -380,7 +386,7 @@ fun DownloadsScreen(
                                     repository.removeLocalEpisode(episode)
                                 }
                             }
-                            message = "Removed ${localEpisodes.size} episode${if (localEpisodes.size == 1) "" else "s"} from the library."
+                            message = DownloadFeedback.RemovedSeries(localEpisodes.size)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
@@ -416,11 +422,7 @@ fun DownloadsScreen(
                                 if (managed) Files.deleteIfExists(episode.path)
                                 repository.removeLocalEpisode(episode)
                             }
-                            message = if (managed) {
-                                "Deleted episode ${episode.episode.episodeLabel()}."
-                            } else {
-                                "Removed episode ${episode.episode.episodeLabel()} from the library; the original file was kept."
-                            }
+                            message = DownloadFeedback.RemovedEpisode(episode.episode.episodeLabel(), managed)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
@@ -502,7 +504,8 @@ fun DownloadsScreen(
     }
 
     }
-    message?.let { text ->
+    message?.let { feedback ->
+        val text = feedback.render(LocalUiLanguage.current)
         AlertDialog(
             onDismissRequest = { message = null },
             modifier = Modifier.appEnter(),
@@ -2022,12 +2025,27 @@ private fun showEpisodeFolder(entry: LocalEpisode) {
     }
 }
 
-private fun buildImportMessage(result: PortableImportResult): String = buildString {
-    append("Imported ${result.anime.size} anime and ${result.episodes.size} local episodes.")
-    if (result.missingFiles.isNotEmpty()) {
-        append("\n\n${result.missingFiles.size} listed episode file(s) were not found and were skipped:")
-        result.missingFiles.take(8).forEach { append("\n• ").append(it) }
-        if (result.missingFiles.size > 8) append("\n… and ${result.missingFiles.size - 8} more")
+internal sealed interface DownloadFeedback {
+    data class Imported(val result: PortableImportResult) : DownloadFeedback
+    data class Added(val episodeCount: Int, val animeCount: Int) : DownloadFeedback
+    data class RemovedSeries(val episodeCount: Int) : DownloadFeedback
+    data class RemovedEpisode(val episode: String, val managed: Boolean) : DownloadFeedback
+
+    fun render(language: UiLanguage): String {
+        fun format(key: UiText, vararg args: Any) = String.format(Locale.ROOT, key.inLanguage(language), *args)
+        return when (this) {
+            is Imported -> buildString {
+                append(format(UiText.DOWNLOAD_IMPORTED, result.anime.size, result.episodes.size))
+                if (result.missingFiles.isNotEmpty()) {
+                    append("\n\n").append(format(UiText.DOWNLOAD_IMPORT_MISSING, result.missingFiles.size))
+                    result.missingFiles.take(8).forEach { append("\n• ").append(it) }
+                    if (result.missingFiles.size > 8) append("\n").append(format(UiText.DOWNLOAD_IMPORT_MORE, result.missingFiles.size - 8))
+                }
+            }
+            is Added -> format(if (episodeCount == 1) UiText.DOWNLOAD_ADDED_ONE else UiText.DOWNLOAD_ADDED_MANY, episodeCount, animeCount)
+            is RemovedSeries -> format(if (episodeCount == 1) UiText.DOWNLOAD_REMOVED_ONE else UiText.DOWNLOAD_REMOVED_MANY, episodeCount)
+            is RemovedEpisode -> format(if (managed) UiText.DOWNLOAD_DELETED_EPISODE else UiText.DOWNLOAD_REMOVED_EXTERNAL, episode)
+        }
     }
 }
 
