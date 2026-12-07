@@ -65,8 +65,10 @@ import me.enivzoy.anilife.app.ui.ErrorPanel
 import me.enivzoy.anilife.app.ui.LoadState
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.parseAnimeColor
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.core.model.AiringEntry
 import java.time.Instant
 import java.time.LocalDate
@@ -173,7 +175,7 @@ fun ScheduleScreen(
 }
 
 @Composable
-private fun ScheduleContent(
+internal fun ScheduleContent(
     entries: List<AiringEntry>,
     libraryIds: Set<Long>,
     malIds: Set<Long>,
@@ -217,22 +219,22 @@ private fun ScheduleContent(
         Column(Modifier.fillMaxSize()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Schedule",
+                    uiText(UiText.SCHEDULE),
                     color = AniLifeColors.Foreground,
                     fontSize = 28.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
-                MyListButton(selected = onlyMyList, label = if (caveMode) "My Cave library" else "My AniList / MAL", onClick = { onlyMyList = !onlyMyList })
+                MyListButton(selected = onlyMyList, label = uiText(if (caveMode) UiText.SCHEDULE_MY_CAVE else UiText.SCHEDULE_MY_LIST), onClick = { onlyMyList = !onlyMyList })
             }
             Text(
-                when {
-                    caveMode && onlyMyList -> "Only titles in your Cave library · confirmed AniList times"
-                    onlyMyList && listLoading -> "Loading your AniList / MyAnimeList lists…"
-                    onlyMyList && !accountsConnected -> "Connect AniList or MyAnimeList in Profile to see your list, or turn off My AniList / MAL to browse all."
-                    onlyMyList -> "Only anime in your AniList or MyAnimeList lists · confirmed AniList times"
-                    else -> "Confirmed AniList airings · local time · select a future date to load its schedule"
-                },
+                uiText(when {
+                    caveMode && onlyMyList -> UiText.SCHEDULE_CAVE_HELP
+                    onlyMyList && listLoading -> UiText.SCHEDULE_LOADING_LISTS
+                    onlyMyList && !accountsConnected -> UiText.SCHEDULE_CONNECT_LISTS
+                    onlyMyList -> UiText.SCHEDULE_LIST_HELP
+                    else -> UiText.SCHEDULE_ALL_HELP
+                }),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 6.dp),
@@ -240,7 +242,7 @@ private fun ScheduleContent(
             if (listMessage != null && onlyMyList) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(listMessage, color = AniLifeColors.Warning, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = onRetryLists) { Text("Retry lists", fontSize = 11.sp) }
+                    TextButton(onClick = onRetryLists) { Text(uiText(UiText.SCHEDULE_RETRY_LISTS), fontSize = 11.sp) }
                 }
             }
 
@@ -356,7 +358,7 @@ private fun ScheduleDayStrip(
                     fontSize = 10.sp,
                 )
                 Text(
-                    "${counts[date] ?: 0} eps",
+                    uiText(UiText.SCHEDULE_EPISODE_COUNT, counts[date] ?: 0),
                     color = if (isSelected) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground,
                     fontSize = 10.sp,
                 )
@@ -404,7 +406,7 @@ private fun ScheduleTimeline(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "· ${entries.size} episodes · ${entries.count { it.airingAt < now }} aired",
+                        uiText(UiText.SCHEDULE_TIMELINE_COUNTS, entries.size, entries.count { it.airingAt < now }),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 12.sp,
                     )
@@ -425,8 +427,7 @@ private fun ScheduleTimeline(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            if (onlyMyList) "No confirmed airings from your lists on this date."
-                            else "AniList has no confirmed airings for this date yet.",
+                            uiText(if (onlyMyList) UiText.SCHEDULE_EMPTY_LIST else UiText.SCHEDULE_EMPTY_ALL),
                             color = AniLifeColors.MutedForeground,
                             fontSize = 14.sp,
                         )

@@ -398,6 +398,19 @@ internal enum class UiText(val english: String, val chinese: String) {
     LIBRARY_PAUSED("Paused", "已暂停"),
     LIBRARY_DROPPED("Dropped", "已弃看"),
     LIBRARY_REWATCHING("Rewatching", "重新观看"),
+    // Schedule overview and timeline.
+    SCHEDULE_MY_CAVE("My Cave library", "我的洞穴媒体库"),
+    SCHEDULE_MY_LIST("My AniList / MAL", "我的 AniList / MAL"),
+    SCHEDULE_CAVE_HELP("Only titles in your Cave library · confirmed AniList times", "仅显示洞穴媒体库中的作品 · AniList 确认的播出时间"),
+    SCHEDULE_LOADING_LISTS("Loading your AniList / MyAnimeList lists…", "正在加载你的 AniList / MyAnimeList 列表…"),
+    SCHEDULE_CONNECT_LISTS("Connect AniList or MyAnimeList in Profile to see your list, or turn off My AniList / MAL to browse all.", "在个人资料中连接 AniList 或 MyAnimeList 以查看列表，或关闭“我的 AniList / MAL”以浏览全部作品。"),
+    SCHEDULE_LIST_HELP("Only anime in your AniList or MyAnimeList lists · confirmed AniList times", "仅显示 AniList 或 MyAnimeList 列表中的动画 · AniList 确认的播出时间"),
+    SCHEDULE_ALL_HELP("Confirmed AniList airings · local time · select a future date to load its schedule", "AniList 已确认的播出信息 · 本地时间 · 选择未来日期以加载时间表"),
+    SCHEDULE_RETRY_LISTS("Retry lists", "重试加载列表"),
+    SCHEDULE_EPISODE_COUNT("%s eps", "%s 集"),
+    SCHEDULE_TIMELINE_COUNTS("· %s episodes · %s aired", "· %1\$s 集 · 已播出 %2\$s 集"),
+    SCHEDULE_EMPTY_LIST("No confirmed airings from your lists on this date.", "你的列表在此日期没有已确认的播出信息。"),
+    SCHEDULE_EMPTY_ALL("AniList has no confirmed airings for this date yet.", "AniList 暂无此日期的已确认播出信息。"),
     // Interface-language preview and recovery warning.
     INTERFACE_LANGUAGE("Interface language (preview)", "界面语言（预览）"),
     LANGUAGE_DESCRIPTION(
