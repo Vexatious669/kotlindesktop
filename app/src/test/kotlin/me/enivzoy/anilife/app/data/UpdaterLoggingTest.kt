@@ -32,6 +32,24 @@ class UpdaterLoggingTest {
     }
 
     @Test
+    fun installerSwitchesRemainUnquotedAndPathsAreQuoted() {
+        val root = Files.createTempDirectory("updater arguments")
+        try {
+            val msi = root.resolve("installer.msi")
+            val log = root.resolve("installer.log")
+            val restart = UpdateProcess("app", listOf("/quiet"))
+            val marker = root.resolve("marker")
+            val msiJob = kotlinx.serialization.json.Json.parseToJsonElement(updateJobJson(0, installerProcess(msi, log), restart, marker)) as kotlinx.serialization.json.JsonObject
+            assertEquals("/i \"$msi\" /passive /norestart /L*V \"$log\"", (msiJob["installerArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
+            assertEquals("\"/quiet\"", (msiJob["restartArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
+            val exeJob = kotlinx.serialization.json.Json.parseToJsonElement(updateJobJson(0, installerProcess(root.resolve("installer.exe"), null), restart, marker)) as kotlinx.serialization.json.JsonObject
+            assertEquals("/quiet /norestart", (exeJob["installerArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun updateStagingDirectoryIsOutsideTheInstalledAppTree() {
         val updates = Updater.updatesDirectory().normalize()
         assertEquals("AniLifeUpdater", updates.parent.fileName.toString())

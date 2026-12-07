@@ -112,6 +112,12 @@ internal fun windowsArgument(value: String): String {
     return result.append('"').toString()
 }
 
+// Windows Installer rejects quoted switches, although paths must remain quoted.
+private fun windowsInstallerArgument(value: String): String = when (value) {
+    "/i", "/passive", "/norestart", "/L*V", "/quiet" -> value
+    else -> windowsArgument(value)
+}
+
 internal fun installerProcess(installer: Path, msiLog: Path?): UpdateProcess =
     if (installer.fileName.toString().endsWith(".msi", ignoreCase = true)) {
         UpdateProcess("msiexec.exe", listOf("/i", installer.toString(), "/passive", "/norestart") +
@@ -136,7 +142,7 @@ internal fun updateJobJson(appPid: Long, installer: UpdateProcess, restart: Upda
     buildJsonObject {
         put("pid", appPid)
         put("installer", installer.executable)
-        put("installerArguments", installer.arguments.joinToString(" ", transform = ::windowsArgument))
+        put("installerArguments", installer.arguments.joinToString(" ", transform = ::windowsInstallerArgument))
         put("restart", restart.executable)
         put("restartArguments", restart.arguments.joinToString(" ", transform = ::windowsArgument))
         put("workingDirectory", System.getProperty("user.dir"))

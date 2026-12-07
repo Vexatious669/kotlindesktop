@@ -14,6 +14,38 @@ class UpdaterWindowsHandoffTest {
 		Base64.getEncoder().encodeToString(script.toByteArray(StandardCharsets.UTF_16LE))
 
 	@Test
+	fun windowsInstallerAcceptsSerializedSwitchesWithoutInstalling() {
+		if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
+		val root = Files.createTempDirectory("updater msi % & 测试 ")
+		try {
+			val job = root.resolve("job.json")
+			val missingInstaller = root.resolve("not-installed.msi")
+			val log = root.resolve("installer log.txt")
+			Files.writeString(job, updateJobJson(0, installerProcess(missingInstaller, log), UpdateProcess("unused", emptyList()), root.resolve("marker")))
+			val script = """
+				${'$'}ErrorActionPreference = 'Stop'
+				${'$'}job = Get-Content -LiteralPath ${'$'}env:ANILIFE_UPDATER_TEST_JOB -Raw -Encoding UTF8 | ConvertFrom-Json
+				${'$'}process = Start-Process -FilePath ${'$'}job.installer -ArgumentList ${'$'}job.installerArguments -PassThru
+				if (-not ${'$'}process.WaitForExit(15000)) {
+					${'$'}process.Refresh()
+					if (${'$'}process.MainWindowHandle -ne 0) { ${'$'}process.CloseMainWindow() | Out-Null }
+					if (-not ${'$'}process.WaitForExit(5000)) { ${'$'}process.Kill(); ${'$'}process.WaitForExit() }
+					throw 'Windows Installer did not exit; its options may have been rejected'
+				}
+				if (${'$'}process.ExitCode -ne 1619) { throw "Expected missing package exit code 1619; got ${'$'}(${'$'}process.ExitCode)" }
+			""".trimIndent()
+			val process = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded(script))
+				.redirectErrorStream(true)
+				.apply { environment()["ANILIFE_UPDATER_TEST_JOB"] = job.toString() }
+				.start()
+			assertTrue(process.waitFor(30, TimeUnit.SECONDS), "Windows Installer test timed out")
+			assertEquals(0, process.exitValue(), process.inputStream.bufferedReader().readText())
+		} finally {
+			root.toFile().deleteRecursively()
+		}
+	}
+
+	@Test
 	fun helperWaitsForExitAndInstallerThenStartsNewProcessWithSpecialPaths() {
 		if (!System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) return
 		val root = Files.createTempDirectory("updater handoff % & 测试 ")
