@@ -54,6 +54,13 @@ internal enum class UiText(val english: String, val chinese: String) {
     SEARCH_SETTINGS("Search settings", "搜索设置"),
     SEARCH_RESULTS("Search results", "搜索结果"),
     EXPERIMENTAL("Experimental", "实验性功能"),
+    // Command palette.
+    PALETTE_PLACEHOLDER("Search anime or jump to a page…", "搜索动画或跳转到页面…"),
+    PALETTE_PAGES("PAGES", "页面"),
+    PALETTE_TITLES("TITLES", "作品"),
+    PALETTE_SEARCHING("Searching…", "正在搜索…"),
+    PALETTE_FAILED("Search failed. Check your connection and try again.", "搜索失败。请检查网络连接并重试。"),
+    PALETTE_EMPTY("No titles found.", "未找到作品。"),
     // Home sections and arrangement.
     CONTINUE_WATCHING("Continue watching", "继续观看"),
     BECAUSE_YOU_WATCHED("Because you watched...", "因为你观看了……"),
