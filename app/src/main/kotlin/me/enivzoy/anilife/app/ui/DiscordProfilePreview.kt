@@ -220,7 +220,7 @@ fun DiscordProfilePreview(
                     )
                     if (copied) {
                         Text(
-                            text = "Copied",
+                            text = uiText(UiText.ACCOUNT_PREVIEW_COPIED),
                             color = DiscordCardTokens.CopiedGreen,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -302,7 +302,7 @@ fun DiscordProfilePreview(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            if (isPaused) "Resume timer" else "Pause timer",
+                                            uiText(if (isPaused) UiText.ACCOUNT_PREVIEW_RESUME else UiText.ACCOUNT_PREVIEW_PAUSE),
                                             color = DiscordCardTokens.TextSecondary,
                                             fontSize = 12.sp,
                                         )
@@ -315,7 +315,7 @@ fun DiscordProfilePreview(
                                 DropdownMenuItem(
                                     text = {
                                         Text(
-                                            "Reset to 5:25",
+                                            uiText(UiText.ACCOUNT_PREVIEW_RESET),
                                             color = DiscordCardTokens.TextSecondary,
                                             fontSize = 12.sp,
                                         )
@@ -342,7 +342,7 @@ fun DiscordProfilePreview(
                         } else {
                             RemoteImage(
                                 url = activityArtworkUrl,
-                                contentDescription = "AniLife artwork",
+                                contentDescription = uiText(UiText.ACCOUNT_PREVIEW_ART),
                                 modifier = Modifier
                                     .size(60.dp)
                                     .clip(RoundedCornerShape(10.dp)),
@@ -404,7 +404,7 @@ fun DiscordProfilePreview(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Visit AniLife",
+                            text = uiText(UiText.ACCOUNT_PREVIEW_VISIT),
                             color = DiscordCardTokens.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -421,7 +421,7 @@ fun DiscordProfilePreview(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Star on GitHub",
+                            text = uiText(UiText.ACCOUNT_PREVIEW_STAR),
                             color = DiscordCardTokens.TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -451,7 +451,7 @@ private fun AvatarWithDndBadge(
             if (avatarBitmap != null) {
                 Image(
                     bitmap = avatarBitmap,
-                    contentDescription = "$displayName avatar",
+                    contentDescription = uiText(UiText.ACCOUNT_PREVIEW_AVATAR, displayName),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .fillMaxSize()
@@ -492,7 +492,7 @@ private fun AvatarWithDndBadge(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Text(
-                        text = "Do Not Disturb",
+                        text = uiText(UiText.ACCOUNT_PREVIEW_DND),
                         color = DiscordCardTokens.TextPrimary,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,

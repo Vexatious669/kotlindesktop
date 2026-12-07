@@ -248,7 +248,7 @@ internal fun SettingsScreen(
                     SettingsHeader(
                         title = if (query.isBlank()) uiText(page.titleKey) else uiText(UiText.SEARCH_RESULTS),
                         subtitle = if (query.isBlank()) {
-                            page.subtitle
+                            if (page == SettingsPage.Accounts) uiText(UiText.ACCOUNT_SUBTITLE) else page.subtitle
                         } else {
                             "${results.size} setting${if (results.size == 1) "" else "s"} matching “${query.trim()}”"
                         },
@@ -1900,14 +1900,14 @@ private fun AccountSettings(
 ) {
     SettingsRow(
         "Discord Rich Presence",
-        "Show \"Watching AniLife\" with an elapsed timer, or the anime open in the player, on your Discord profile.",
+        uiText(UiText.ACCOUNT_PRESENCE_DESCRIPTION),
     ) {
         SettingsSwitch(settings.discordPresenceEnabled) { enabled ->
             onSettingsChange { it.copy(discordPresenceEnabled = enabled) }
         }
     }
     Text(
-        text = "Example of how it looks on your Discord profile",
+        text = uiText(UiText.ACCOUNT_PREVIEW_DESCRIPTION),
         color = AniLifeColors.MutedForeground,
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
@@ -1927,17 +1927,19 @@ private fun AccountSettings(
             onConnect = onDiscordConnect,
         )
     }
-    SettingsRow(
-        "Tracking provider",
-        "Which linked account supplies the library, list edits and profile. Progress still goes to every linked account.",
-    ) {
+    TrackingProviderSetting(settings.trackingProvider) { value -> onSettingsChange { it.copy(trackingProvider = value) } }
+    SettingsNote(uiText(UiText.ACCOUNT_TRACKING_NOTE))
+}
+
+@Composable
+internal fun TrackingProviderSetting(selected: String, onSelect: (String) -> Unit) {
+    SettingsRow(uiText(UiText.ACCOUNT_TRACKING_PROVIDER), uiText(UiText.ACCOUNT_TRACKING_DESCRIPTION)) {
         SettingsSegmented(
-            choices = listOf("AUTO" to "Auto", "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
-            selected = settings.trackingProvider,
-            onSelect = { value -> onSettingsChange { it.copy(trackingProvider = value) } },
+            choices = listOf("AUTO" to uiText(UiText.ACCOUNT_TRACKING_AUTO), "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
+            selected = selected,
+            onSelect = onSelect,
         )
     }
-    SettingsNote("Link AniList or MyAnimeList from Profile. The selected provider drives the library, list editing and profile stats; playback progress is sent to every linked account.")
 }
 
 @Composable
@@ -3256,31 +3258,27 @@ internal fun SettingsButton(text: String, enabled: Boolean = true, onClick: () -
 
 
 
+internal fun discordConnectionLabel(state: DiscordPresenceState, enabled: Boolean, language: UiLanguage): String = when {
+    !enabled -> UiText.ACCOUNT_PRESENCE_OFF.inLanguage(language)
+    state.status == DiscordPresenceStatus.Connected && state.accountName != null ->
+        String.format(java.util.Locale.ROOT, UiText.ACCOUNT_CONNECTED_AS.inLanguage(language), state.accountName)
+    state.status == DiscordPresenceStatus.Connected -> UiText.ACCOUNT_CONNECTED_DISCORD.inLanguage(language)
+    state.status == DiscordPresenceStatus.Connecting -> UiText.ACCOUNT_CONNECTING_DISCORD.inLanguage(language)
+    else -> UiText.ACCOUNT_DISCORD_UNAVAILABLE.inLanguage(language)
+}
+
 @Composable
-private fun DiscordConnectionRow(
+internal fun DiscordConnectionRow(
     state: DiscordPresenceState,
     enabled: Boolean,
     onConnect: () -> Unit,
 ) {
-    val dot: Color
-    val label: String
-    when {
-        !enabled -> {
-            dot = AniLifeColors.MutedForeground
-            label = "Presence is off"
-        }
-        state.status == DiscordPresenceStatus.Connected -> {
-            dot = AniLifeColors.Success
-            label = state.accountName?.let { "Connected as $it" } ?: "Connected to Discord"
-        }
-        state.status == DiscordPresenceStatus.Connecting -> {
-            dot = AniLifeColors.Warning
-            label = "Connecting to Discord…"
-        }
-        else -> {
-            dot = AniLifeColors.Destructive
-            label = "Discord isn't running"
-        }
+    val label = discordConnectionLabel(state, enabled, me.enivzoy.anilife.app.ui.LocalUiLanguage.current)
+    val dot = when {
+        !enabled -> AniLifeColors.MutedForeground
+        state.status == DiscordPresenceStatus.Connected -> AniLifeColors.Success
+        state.status == DiscordPresenceStatus.Connecting -> AniLifeColors.Warning
+        else -> AniLifeColors.Destructive
     }
 
     Row(
@@ -3295,7 +3293,7 @@ private fun DiscordConnectionRow(
         Spacer(Modifier.width(8.dp))
         Text(label, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
         Spacer(Modifier.weight(1f))
-        SettingsButton(if (state.status == DiscordPresenceStatus.Connected) "Reconnect" else "Connect") {
+        SettingsButton(uiText(if (state.status == DiscordPresenceStatus.Connected) UiText.ACCOUNT_RECONNECT else UiText.ACCOUNT_CONNECT)) {
             onConnect()
         }
     }
