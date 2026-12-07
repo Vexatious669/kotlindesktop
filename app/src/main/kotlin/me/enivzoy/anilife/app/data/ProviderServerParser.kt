@@ -1,5 +1,7 @@
 package me.enivzoy.anilife.app.data
 
+import java.net.URI
+
 // components built before the language fields simply omit them
 internal object ProviderServerParser {
     fun parse(value: Any?, providerName: String, requestedDub: Boolean): List<AnimeVideoSource> {
@@ -43,11 +45,30 @@ internal object ProviderServerParser {
                 quality = stream["quality"] as? String,
                 url = url,
                 headers = headers,
+                subtitles = parseSubtitles(server["subtitles"], url, headers),
                 language = language.orEmpty(),
                 isAdult = adult,
                 audioKind = normalizedAudioKind,
             )
         }
+    }
+
+    private fun parseSubtitles(value: Any?, streamUrl: String, headers: Map<String, String>): List<AnimeSubtitleSource> {
+        val entries = value as? List<*> ?: return emptyList()
+        return entries.take(64).mapNotNull { entry ->
+            val subtitle = entry as? Map<*, *> ?: return@mapNotNull null
+            val url = (subtitle["url"] as? String)?.trim()?.takeIf(String::isNotEmpty) ?: return@mapNotNull null
+            val uri = try { URI(url) } catch (_: java.net.URISyntaxException) { return@mapNotNull null }
+            val networkUrl = (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) && !uri.host.isNullOrBlank() && uri.userInfo == null
+            if (!networkUrl || !subtitleOriginAllowed(streamUrl, url, headers)) {
+                ProviderLog.warn("Ignored subtitle with an unsafe URL or a different origin from a stream with playback headers")
+                return@mapNotNull null
+            }
+            val language = (subtitle["language"] as? String)?.trim().orEmpty().take(80)
+            val label = (subtitle["label"] as? String)?.trim()?.takeIf(String::isNotEmpty)?.take(120)
+                ?: language.ifBlank { "Subtitle" }
+            AnimeSubtitleSource(url, label, language)
+        }.distinctBy(AnimeSubtitleSource::url)
     }
 
     private fun languageField(value: Any?): String? = when (value) {

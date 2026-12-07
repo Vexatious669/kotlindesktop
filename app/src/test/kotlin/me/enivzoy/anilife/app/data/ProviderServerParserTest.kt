@@ -132,6 +132,47 @@ class ProviderServerParserTest {
     }
 
     @Test
+    fun parsesProviderSubtitleRecordsAndKeepsLanguages() {
+        val values = server() + ("subtitles" to listOf(
+            mapOf("url" to "https://cdn.example/en.vtt", "label" to "English", "language" to "en"),
+            mapOf("url" to "https://cdn.example/fr.vtt", "label" to "French", "language" to "fr"),
+            mapOf("url" to "https://cdn.example/en.vtt", "label" to "Duplicate", "language" to "en"),
+        ))
+        val subtitles = ProviderServerParser.parse(values, "Provider", false).single().subtitles
+        assertEquals(listOf("English", "French"), subtitles.map { it.label })
+        assertEquals(listOf("en", "fr"), subtitles.map { it.language })
+    }
+
+    @Test
+    fun preventsUnsafeSubtitleUrlsAndCrossOriginHeaderLeaks() {
+        val entries = listOf(
+            mapOf("url" to "https://other.example/en.vtt", "label" to "English", "language" to "en"),
+            mapOf("url" to "file:///private.srt", "label" to "File", "language" to "en"),
+            mapOf("url" to "https://user:pass@cdn.example/en.vtt", "label" to "Credentials", "language" to "en"),
+            mapOf("url" to "https://cdn.example/ok.vtt", "label" to "Safe", "language" to "en"),
+        )
+        val withHeaders = server() + ("subtitles" to entries)
+        assertEquals(listOf("Safe"), ProviderServerParser.parse(withHeaders, "Provider", false).single().subtitles.map { it.label })
+        val withoutHeaders = withHeaders + ("headers" to emptyList<Any>())
+        assertEquals(listOf("English", "Safe"), ProviderServerParser.parse(withoutHeaders, "Provider", false).single().subtitles.map { it.label })
+    }
+
+    @Test
+    fun boundsSubtitleRecordsAndDoesNotRequireTheField() {
+        val entries = (1..80).map { mapOf("url" to "https://cdn.example/$it.vtt", "label" to "Subtitle $it", "language" to "en") }
+        assertEquals(64, ProviderServerParser.parse(server() + ("subtitles" to entries), "Provider", false).single().subtitles.size)
+        assertTrue(ProviderServerParser.parse(server(), "Provider", false).single().subtitles.isEmpty())
+    }
+
+    @Test
+    fun mergedSourcesCannotBypassTheHeaderOriginGuard() {
+        val subtitle = AnimeSubtitleSource("https://other.example/en.vtt", "English", "en")
+        val source = ProviderServerParser.parse(server(), "Provider", false).single()
+        val merged = mergeVideoSources(listOf(source.copy(subtitles = listOf(subtitle)), source))
+        assertTrue(merged.single().subtitles.isEmpty())
+    }
+
+    @Test
     fun rejectsRecordsWithoutAUsableStream() {
         val sources = ProviderServerParser.parse(
             value = mapOf("name" to "Broken", "dub" to true, "headers" to emptyList<Any>(), "streams" to listOf(mapOf("quality" to "1080p"))),

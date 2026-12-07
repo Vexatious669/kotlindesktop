@@ -140,7 +140,7 @@ Some older modules name the `provider-info` record `info` instead. The host read
 | `media-stream.quality` | `option<string>` | Optional label like `"1080p"`. |
 | `media-stream.format` | `string` | `"hls"`, `"dash"`, or `"mp4"` (the app guesses from the URL if unrecognized). |
 
-Extra fields present in older or bundled modules (`subtitles`, `skip-intro`, `thumbnails`) are ignored by the desktop app. Returning `Err("...")`, trapping, or timing out all result in an empty server list in the UI, so use `host::log` while debugging instead of relying on `Err` strings showing up.
+Older or extended components may include `server.subtitles`, a list of records with string fields `url`, `label` and `language`. Desktop displays up to 64 HTTP(S) subtitle URLs. If playback headers are supplied, the initial subtitle URL must share the stream's origin; cross-origin URLs are excluded. Redirect behavior is controlled by the playback backend. Components without this field continue to work. `skip-intro` and `thumbnails` remain ignored. Returning `Err("...")`, trapping, or timing out all result in an empty server list in the UI, so use `host::log` while debugging instead of relying on `Err` strings showing up.
 
 ## Host API
 
