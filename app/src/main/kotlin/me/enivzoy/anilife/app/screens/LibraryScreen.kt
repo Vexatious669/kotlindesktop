@@ -63,6 +63,8 @@ import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.EmptyPanel
 import me.enivzoy.anilife.app.data.isUpscaled
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 
 @Composable
 fun LibraryScreen(
@@ -110,7 +112,7 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LocalLibrary(
+internal fun LocalLibrary(
     entries: List<me.enivzoy.anilife.core.model.AnimeCard>,
     upscaledIds: Set<Long>,
     onOpen: (Long) -> Unit,
@@ -121,8 +123,8 @@ private fun LocalLibrary(
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             EmptyPanel(
                 icon = Icons.Rounded.VideoLibrary,
-                title = if (caveMode) "Your Cave library is empty" else "Your AniList library is ready",
-                message = if (caveMode) "Save titles from their details page to see them here." else "Connect AniList to see your account list here, or save anime locally from its detail page.",
+                title = uiText(if (caveMode) UiText.LIBRARY_CAVE_EMPTY else UiText.LIBRARY_LOCAL_EMPTY),
+                message = uiText(if (caveMode) UiText.LIBRARY_CAVE_EMPTY_HELP else UiText.LIBRARY_LOCAL_EMPTY_HELP),
                 action = {
                     Button(
                         onClick = onBrowse,
@@ -131,7 +133,7 @@ private fun LocalLibrary(
                             contentColor = AniLifeColors.PrimaryForeground,
                         ),
                     ) {
-                        Text("Explore anime", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.LIBRARY_EXPLORE), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     }
                 },
             )
@@ -142,10 +144,15 @@ private fun LocalLibrary(
             Column(
                 Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 30.dp, bottom = 16.dp),
             ) {
-                Text("Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(uiText(UiText.LIBRARY), color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
+                val summaryKey = if (caveMode) {
+                    if (entries.size == 1) UiText.LIBRARY_SAVED_ONE else UiText.LIBRARY_SAVED_MANY
+                } else {
+                    if (entries.size == 1) UiText.LIBRARY_LOCAL_ONE else UiText.LIBRARY_LOCAL_MANY
+                }
                 Text(
-                    text = if (caveMode) "${entries.size} saved title${if (entries.size == 1) "" else "s"}" else "${entries.size} local save${if (entries.size == 1) "" else "s"} · connect AniList or MyAnimeList to use your account list",
+                    text = uiText(summaryKey, entries.size),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 14.sp,
                 )
@@ -175,7 +182,7 @@ private fun LocalLibrary(
 }
 
 @Composable
-private fun AccountLibrary(
+internal fun AccountLibrary(
     entries: List<TrackingEntry>,
     identity: TrackingIdentity,
     syncMessage: String?,
@@ -199,9 +206,9 @@ private fun AccountLibrary(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${identity.provider.label} Library", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(uiText(UiText.LIBRARY_ACCOUNT_TITLE, identity.provider.label), color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "${identity.name} · ${filteredEntries.size} of ${entries.size} titles · synced with ${identity.provider.label}",
+                        uiText(UiText.LIBRARY_ACCOUNT_SUMMARY, identity.name, filteredEntries.size, entries.size, identity.provider.label),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                     )
@@ -215,7 +222,7 @@ private fun AccountLibrary(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 StatusChip(
-                    label = "All",
+                    label = uiText(UiText.ALL),
                     selected = statusFilter == null,
                     onClick = { statusFilter = null },
                 )
@@ -223,7 +230,7 @@ private fun AccountLibrary(
                     val count = entries.count { it.status == status }
                     if (count > 0) {
                         StatusChip(
-                            label = "${status.label} ($count)",
+                            label = "${uiText(libraryStatusKey(status))} ($count)",
                             selected = statusFilter == status,
                             onClick = { statusFilter = status },
                         )
@@ -236,8 +243,8 @@ private fun AccountLibrary(
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyPanel(
                     icon = Icons.Rounded.VideoLibrary,
-                    title = "Your ${identity.provider.label} list is empty",
-                    message = "Add anime from its detail page or review local saves in Accounts.",
+                    title = uiText(UiText.LIBRARY_ACCOUNT_EMPTY, identity.provider.label),
+                    message = uiText(UiText.LIBRARY_ACCOUNT_EMPTY_HELP),
                     action = {
                         Button(
                             onClick = onBrowse,
@@ -245,7 +252,7 @@ private fun AccountLibrary(
                                 containerColor = AniLifeColors.Primary,
                                 contentColor = AniLifeColors.PrimaryForeground,
                             ),
-                        ) { Text("Explore anime") }
+                        ) { Text(uiText(UiText.LIBRARY_EXPLORE)) }
                     },
                 )
             }
@@ -337,6 +344,15 @@ private fun AccountLibrary(
             }
         }
     }
+}
+
+internal fun libraryStatusKey(status: AniListListStatus): UiText = when (status) {
+    AniListListStatus.CURRENT -> UiText.LIBRARY_WATCHING
+    AniListListStatus.PLANNING -> UiText.LIBRARY_PLANNING
+    AniListListStatus.COMPLETED -> UiText.LIBRARY_COMPLETED
+    AniListListStatus.PAUSED -> UiText.LIBRARY_PAUSED
+    AniListListStatus.DROPPED -> UiText.LIBRARY_DROPPED
+    AniListListStatus.REPEATING -> UiText.LIBRARY_REWATCHING
 }
 
 @Composable
