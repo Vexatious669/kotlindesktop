@@ -80,6 +80,14 @@ internal enum class UiText(val english: String, val chinese: String) {
     TRY_SEARCH("Try a different spelling, or clear the genre filter.", "请尝试其他拼写，或清除类型筛选。"),
     SEARCH_ANIME("Search anime…", "搜索动画…"),
     CLEAR_SEARCH("Clear search", "清除搜索"),
+    TITLE_LANGUAGE("Anime title display", "动画标题显示"),
+    TITLE_LANGUAGE_DESCRIPTION(
+        "Choose the AniList title style independently of the interface language. A different title may be used if the preferred one is unavailable.",
+        "选择 AniList 标题的显示方式，与界面语言无关。如果首选标题不可用，将使用其他标题。",
+    ),
+    TITLE_ENGLISH("English", "英语"),
+    TITLE_ROMAJI("Romaji", "罗马字"),
+    TITLE_NATIVE("Native", "原文"),
     INTERFACE_LANGUAGE("Interface language (preview)", "界面语言（预览）"),
     LANGUAGE_DESCRIPTION(
         "Navigation, homepage headings and parts of browsing and settings are translated. Other text remains in English. Chinese preview enables local diagnostic logging.",
