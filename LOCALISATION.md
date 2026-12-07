@@ -31,7 +31,7 @@ Formatted keys use Java `String.format` syntax with `Locale.ROOT`: `%s` is an ar
 | Accounts and profile | `AniListAccountSettings.kt`, `MyAnimeListScreen.kt`, `ProfileScreen.kt`, `AniListEntryEditor.kt`, `AniListEntryEditorSurface.kt` | The shared list editor and removal confirmation are translated. Account connection, sync and profile text need review and translation. Preserve credentials and remote data. |
 | Settings | `SettingsScreen.kt` | Navigation, language/title preferences and server sections are partly translated; most options, backup, recap and appearance dialogs remain. |
 | Setup and updates | `SetupScreen.kt`, `UpdateDialog.kt` | Setup progress, recovery, update and log-sharing prompts require review. |
-| Shared surfaces | `CommandPalette.kt`, `app\ui`, native file dialogs | Command palette navigation, search states and prompt are translated; shared card metadata, other common components, accessibility descriptions, menus and platform-generated text need further review. |
+| Shared surfaces | `CommandPalette.kt`, `app\ui`, native file dialogs | Command palette navigation, search states and prompt, and the shared error-panel heading and retry action are translated. Caller-provided error details, shared card metadata, other common components, accessibility descriptions, menus and platform-generated text need further review. |
 | Cave | `CaveDownloadsScreen.kt` and other Cave UI | Requires a separate audit of user-visible text and data boundaries. |
 
 ## Verification

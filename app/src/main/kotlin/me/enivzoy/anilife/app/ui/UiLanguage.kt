@@ -102,6 +102,8 @@ internal enum class UiText(val english: String, val chinese: String) {
     // Shared controls, including browser grids and inspectors.
     CANCEL("Cancel", "取消"),
     REFRESH("Refresh", "刷新"),
+    ERROR_ANILIST("Couldn't reach AniList", "无法连接 AniList"),
+    ERROR_TRY_AGAIN("Try again", "重试"),
     PREVIOUS("Previous", "上一页"),
     NEXT("Next", "下一页"),
     GRID_COLUMN("%s column", "%s 列"),
