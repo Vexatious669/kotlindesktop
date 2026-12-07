@@ -11,7 +11,9 @@ import me.enivzoy.anilife.app.data.buildDiscordPresenceActivity
 import me.enivzoy.anilife.app.fitWindowBoundsToWorkArea
 import me.enivzoy.anilife.app.ui.LoadState
 import me.enivzoy.anilife.app.ui.ThemeCss
+import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.cardMeta
+import me.enivzoy.anilife.app.ui.cardCountdown
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.parseAnimeColor
 import me.enivzoy.anilife.core.model.AnimeCard
@@ -132,7 +134,15 @@ class UiAndPlayerEdgeCaseTest {
 
         val card = AnimeCard(id = 1, title = "Show", format = "TV_SHORT", year = 2026, episodes = 12)
         assertEquals("TV Short · 2026 · 12 eps", cardMeta(card))
+        assertEquals("电视短片 · 2026 · 12 集", cardMeta(card, UiLanguage.SIMPLIFIED_CHINESE))
+        assertEquals("New Format · 2026 · 12 集", cardMeta(card.copy(format = "New Format"), UiLanguage.SIMPLIFIED_CHINESE))
         assertEquals("", cardMeta(AnimeCard(id = 2, title = "Empty")))
+        assertEquals("now", cardCountdown(59, 0, UiLanguage.ENGLISH))
+        assertEquals("现在", cardCountdown(59, 0, UiLanguage.SIMPLIFIED_CHINESE))
+        assertEquals("1分钟后", cardCountdown(60, 0, UiLanguage.SIMPLIFIED_CHINESE))
+        assertEquals("1小时0分钟后", cardCountdown(3600, 0, UiLanguage.SIMPLIFIED_CHINESE))
+        assertEquals("1天1小时后", cardCountdown(90000, 0, UiLanguage.SIMPLIFIED_CHINESE))
+        assertEquals("in 1d 1h", cardCountdown(90000, 0, UiLanguage.ENGLISH))
 
         assertEquals(LoadState.Ready(42), loadState { 42 })
         assertEquals(LoadState.Failed("Something went wrong."), loadState<Int> { throw RuntimeException(" ") })

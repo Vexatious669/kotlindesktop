@@ -84,6 +84,7 @@ import me.enivzoy.anilife.app.screens.PlayerScreen
 import me.enivzoy.anilife.app.screens.ProvidersScreen
 import me.enivzoy.anilife.app.screens.ScheduleScreen
 import me.enivzoy.anilife.app.screens.SettingsScreen
+import me.enivzoy.anilife.app.screens.UpdateCheckStatus
 import me.enivzoy.anilife.app.screens.UpdateDialog
 import me.enivzoy.anilife.app.screens.ProfileScreen
 import me.enivzoy.anilife.app.screens.NotificationsScreen
@@ -340,7 +341,7 @@ private fun AniLifeAppContent(
     var isPipMode by remember { mutableStateOf(false) }
     val playerResolveGeneration = remember { java.util.concurrent.atomic.AtomicLong() }
     val clipboard = LocalClipboardManager.current
-    var updateCheckStatus by remember { mutableStateOf<String?>(null) }
+    var updateCheckStatus by remember { mutableStateOf<UpdateCheckStatus?>(null) }
     var checkingForUpdates by remember { mutableStateOf(false) }
     var updateState by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     var showProviderPrompt by remember { mutableStateOf(false) }
@@ -349,24 +350,24 @@ private fun AniLifeAppContent(
     suspend fun checkForUpdates(showUpToDate: Boolean) {
         if (checkingForUpdates) return
         checkingForUpdates = true
-        updateCheckStatus = if (showUpToDate) "Checking for updates…" else null
+        updateCheckStatus = if (showUpToDate) UpdateCheckStatus.Checking else null
         shareNotice = false
         updater.clear()
         try {
             val currentVersion = Updater.currentVersion()
             val update = updater.check(currentVersion, settings.updateChannel)
             updateCheckStatus = if (update == null && showUpToDate) {
-                "AniLife $currentVersion is up to date."
+                UpdateCheckStatus.UpToDate(currentVersion)
             } else {
                 null
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            val detail = failure.message?.takeIf(String::isNotBlank) ?: "Unknown error"
-            updateCheckStatus = "Update check failed: $detail"
+            val detail = failure.message?.takeIf(String::isNotBlank)
+            updateCheckStatus = UpdateCheckStatus.Failed(detail)
             updaterLogger.error {
-                "update check failed ${failure::class.java.simpleName}: ${redactForLog(detail)}"
+                "update check failed ${failure::class.java.simpleName}: ${redactForLog(detail ?: "Unknown error")}"
             }
         } finally {
             checkingForUpdates = false

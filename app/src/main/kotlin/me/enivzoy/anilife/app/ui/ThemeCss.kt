@@ -17,7 +17,14 @@ object ThemeCss {
 
     data class Token(val name: String, val label: String, val default: String)
 
-    data class Issue(val line: Int, val message: String)
+    enum class IssueKind { MISSING_VALUE, INVALID_COLOR }
+
+    data class Issue(val line: Int, val kind: IssueKind, val value: String) {
+        val message: String get() = when (kind) {
+            IssueKind.MISSING_VALUE -> "Missing value for --$value"
+            IssueKind.INVALID_COLOR -> "Invalid color \"$value\""
+        }
+    }
 
     data class Parsed(val colors: Map<String, Long>, val issues: List<Issue>) {
         val valid: Boolean get() = issues.isEmpty()
@@ -186,12 +193,12 @@ object ThemeCss {
             val value = line.substring(colon + 1).trim().removeSuffix(";").trim()
             if (name.isEmpty()) return@forEachIndexed
             if (value.isEmpty()) {
-                issues += Issue(index + 1, "Missing value for --$name")
+                issues += Issue(index + 1, IssueKind.MISSING_VALUE, name)
                 return@forEachIndexed
             }
             val color = parseColor(value)
             if (color == null) {
-                issues += Issue(index + 1, "Invalid color \"$value\"")
+                issues += Issue(index + 1, IssueKind.INVALID_COLOR, value)
                 return@forEachIndexed
             }
             colors[name] = color

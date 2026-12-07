@@ -58,6 +58,7 @@ import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
 import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.liquidGlass
@@ -250,7 +251,7 @@ internal fun PaletteBody(
                                         maxLines = 1,
                                     )
                                     Text(
-                                        cardMeta(anime),
+                                        cardMeta(anime, LocalUiLanguage.current),
                                         color = AniLifeColors.MutedForeground,
                                         fontSize = 12.sp,
                                         maxLines = 1,

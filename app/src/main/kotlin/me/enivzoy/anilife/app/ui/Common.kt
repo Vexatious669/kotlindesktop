@@ -182,7 +182,7 @@ fun AdultTag(modifier: Modifier = Modifier) {
 @Composable
 fun NextAiringTag(nextAiring: NextAiring, modifier: Modifier = Modifier) {
     Chip(
-        text = "Ep ${nextAiring.episode} ${countdown(nextAiring.airingAt)}",
+        text = uiText(UiText.CARD_AIRING, nextAiring.episode, cardCountdown(nextAiring.airingAt, System.currentTimeMillis() / 1000, LocalUiLanguage.current)),
         modifier = modifier,
         container = AniLifeColors.Chip,
         content = AniLifeColors.Score,
@@ -200,11 +200,32 @@ fun UpscaledTag(modifier: Modifier = Modifier) {
 }
 
  
-fun cardMeta(anime: AnimeCard): String = listOfNotNull(
-    formatLabel(anime.format),
-    anime.year?.toString(),
-    anime.episodes?.let { "$it eps" },
-).joinToString(" · ")
+fun cardMeta(anime: AnimeCard, language: UiLanguage = UiLanguage.ENGLISH): String {
+    val format = when (anime.format) {
+        "TV_SHORT" -> UiText.SCHEDULE_TV_SHORT.inLanguage(language)
+        "MOVIE" -> UiText.SCHEDULE_MOVIE.inLanguage(language)
+        "SPECIAL" -> UiText.SCHEDULE_SPECIAL.inLanguage(language)
+        "MUSIC" -> UiText.PROFILE_MUSIC_FORMAT.inLanguage(language)
+        else -> formatLabel(anime.format)
+    }
+    return listOfNotNull(
+        format,
+        anime.year?.toString(),
+        anime.episodes?.let { String.format(java.util.Locale.ROOT, UiText.SCHEDULE_EPISODE_COUNT.inLanguage(language), it) },
+    ).joinToString(" · ")
+}
+
+internal fun cardCountdown(airingAt: Long, now: Long, language: UiLanguage): String {
+    if (language == UiLanguage.ENGLISH) return countdown(airingAt, now)
+    val delta = (airingAt - now).coerceAtLeast(0)
+    if (delta < 60) return UiText.CARD_AIRING_NOW.inLanguage(language)
+    val duration = when {
+        delta >= 86_400 -> String.format(java.util.Locale.ROOT, UiText.SCHEDULE_DURATION_DAYS.inLanguage(language), delta / 86_400, delta % 86_400 / 3_600)
+        delta >= 3_600 -> String.format(java.util.Locale.ROOT, UiText.SCHEDULE_DURATION_HOURS.inLanguage(language), delta / 3_600, delta % 3_600 / 60)
+        else -> String.format(java.util.Locale.ROOT, UiText.SCHEDULE_DURATION_MINUTES.inLanguage(language), delta / 60)
+    }
+    return String.format(java.util.Locale.ROOT, UiText.SCHEDULE_IN.inLanguage(language), duration)
+}
 
  
 fun parseAnimeColor(value: String?, fallback: Color = AniLifeColors.CardHover): Color {

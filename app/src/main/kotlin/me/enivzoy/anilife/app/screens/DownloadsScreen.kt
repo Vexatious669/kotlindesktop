@@ -1258,7 +1258,7 @@ private fun MatchRow(folder: DetectedFolder, selectedIndex: Int, onSelect: (Int)
             Text(folder.name, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(selected.title, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                uiText(UiText.DOWNLOAD_SCAN_MATCH, folder.episodes.size, cardMeta(selected), "%.0f".format(folder.confidence * 100)),
+                uiText(UiText.DOWNLOAD_SCAN_MATCH, folder.episodes.size, cardMeta(selected, LocalUiLanguage.current), "%.0f".format(folder.confidence * 100)),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 1,

@@ -10,12 +10,14 @@ import java.util.UUID
 private val recapLogger = KotlinLogging.logger {}
 
 internal data class RecapSummary(val count: Int, val bytes: Long) {
-    fun label(): String = when {
-        count == 0 -> "No generated recaps."
-        bytes >= 1024L * 1024L * 1024L -> "$count recap${if (count == 1) "" else "s"} · %.1f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
-        bytes >= 1024L * 1024L -> "$count recap${if (count == 1) "" else "s"} · %.1f MB".format(bytes / (1024.0 * 1024.0))
-        else -> "$count recap${if (count == 1) "" else "s"} · ${bytes / 1024L} KB"
+    fun sizeLabel(): String = when {
+        bytes >= 1024L * 1024L * 1024L -> "%.1f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+        bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+        else -> "${bytes / 1024L} KB"
     }
+
+    fun label(): String = if (count == 0) "No generated recaps."
+    else "$count recap${if (count == 1) "" else "s"} · ${sizeLabel()}"
 }
 
 internal data class RecapClearResult(val count: Int, val bytes: Long, val failed: Int = 0)

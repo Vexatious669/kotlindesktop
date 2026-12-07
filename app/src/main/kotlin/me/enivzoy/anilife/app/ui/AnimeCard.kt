@@ -112,7 +112,7 @@ fun AnimePosterCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = cardMeta(anime),
+                text = cardMeta(anime, LocalUiLanguage.current),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 16.sp,
