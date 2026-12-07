@@ -242,7 +242,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     SETTING_MPV_BUFFER("Extended mpv buffering", "扩展 mpv 缓冲"),
     SETTING_MPV_BUFFER_HELP("Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.", "使用更大的视频流缓存和自动重连。内存较小的设备请关闭。"),
     SHORTCUT_HEADING("Keyboard Shortcuts", "键盘快捷键"),
-    SHORTCUT_HELP("Pick an action and press a key. A key already in use swaps its binding.", "选择一个操作并按键。若按键已被使用，则交换绑定。"),
+    SHORTCUT_HELP("Pick an action and press a single key. A key already in use swaps its binding. Escape cancels; Tab, modifier keys and Ctrl, Alt or Meta combinations cannot be bound.", "选择一个操作并按单个键。若按键已被使用，则交换绑定。按 Esc 取消；不能绑定 Tab、修饰键或 Ctrl、Alt、Meta 组合键。"),
     SHORTCUT_RESTORE("Restore Default Shortcuts", "恢复默认快捷键"),
     SHORTCUT_LISTENING("Listening...", "等待按键……"),
     SHORTCUT_CHANGE("Change", "更改"),

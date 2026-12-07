@@ -68,15 +68,25 @@ private val PlayerKeyLabels: Map<Key, String> = mapOf(
     Key.Backspace to "Backspace",
 )
 
-private fun Long.isBindablePlayerKeyCode(): Boolean = this != Key.Unknown.keyCode && this in KnownPlayerKeyCodes
+private val ReservedPlayerKeys = setOf(
+    Key.Unknown, Key.Escape, Key.Tab, Key.CtrlLeft, Key.CtrlRight, Key.AltLeft, Key.AltRight,
+    Key.MetaLeft, Key.MetaRight, Key.ShiftLeft, Key.ShiftRight,
+)
 
-private fun Key.isBindablePlayerKey(): Boolean = keyCode.isBindablePlayerKeyCode()
+private fun Long.isBindablePlayerKeyCode(): Boolean = this in KnownPlayerKeyCodes && Key(this) !in ReservedPlayerKeys
+
+internal fun Key.isBindablePlayerKey(): Boolean = keyCode.isBindablePlayerKeyCode()
 
 fun Map<PlayerAction, Key>.withPlayerDefaults(): Map<PlayerAction, Key> {
     val normalized = linkedMapOf<PlayerAction, Key>()
     PlayerAction.entries.forEach { action ->
-        val candidate = this[action]?.takeIf { it.isBindablePlayerKey() } ?: DefaultPlayerKeyBindings.getValue(action)
-        if (normalized.values.none { it == candidate }) normalized[action] = candidate
+        val candidate = this[action]?.takeIf { it.isBindablePlayerKey() }
+        if (candidate != null && candidate !in normalized.values) normalized[action] = candidate
+    }
+    PlayerAction.entries.filterNot { it in normalized }.forEach { action ->
+        val preferred = DefaultPlayerKeyBindings.getValue(action)
+        normalized[action] = preferred.takeIf { it !in normalized.values }
+            ?: DefaultPlayerKeyBindings.values.first { it !in normalized.values }
     }
     return normalized
 }

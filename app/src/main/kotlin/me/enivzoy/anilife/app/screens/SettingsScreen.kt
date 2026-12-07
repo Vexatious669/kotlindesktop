@@ -93,6 +93,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -144,6 +147,7 @@ import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
 import me.enivzoy.anilife.app.data.PlayerAction
+import me.enivzoy.anilife.app.data.isBindablePlayerKey
 import me.enivzoy.anilife.app.data.rebindPlayerKey
 import me.enivzoy.anilife.app.data.ANILIFE_ICON_URL
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -232,6 +236,9 @@ internal fun SettingsScreen(
             if (event.key == Key.Escape) {
                 listeningForAction = null
                 shortcutMessage = null
+                return@onPreviewKeyEvent true
+            }
+            if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || !event.key.isBindablePlayerKey()) {
                 return@onPreviewKeyEvent true
             }
             val rebind = rebindPlayerKey(settings.keyBindings, target, event.key)

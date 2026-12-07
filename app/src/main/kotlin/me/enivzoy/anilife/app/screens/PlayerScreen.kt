@@ -141,7 +141,7 @@ fun PlayerScreen(
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
     privatePlayback: Boolean = false,
-    onSettingsChange: (AppSettings) -> Unit = {},
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit = {},
     isFullscreen: Boolean = true,
     isPipMode: Boolean = false,
     onTogglePip: () -> Unit = {},
@@ -733,9 +733,15 @@ fun PlayerScreen(
 
     val focusRequester = remember { FocusRequester() }
     var playerSurfaceFocused by remember { mutableStateOf(true) }
+    var playerHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(focusRequester) {
         withFrameNanos { }
         focusRequester.requestFocus()
+    }
+    LaunchedEffect(controlsVisible, isPipMode) {
+        if (!isPipMode && !controlsVisible && playerHasFocus && !playerSurfaceFocused) {
+            focusRequester.requestFocus()
+        }
     }
     val bindingsState = rememberUpdatedState(settings.keyBindings)
     val shortcutState = rememberUpdatedState(
@@ -749,14 +755,7 @@ fun PlayerScreen(
             },
             onSeekRelative = { delta -> requestSeek(delta) },
             onVolumeChange = { delta ->
-                val action = if (delta > 0) PlayerAction.VOLUME_UP else PlayerAction.VOLUME_DOWN
-                val next = (settings.volume + delta).coerceIn(0, 100)
-                if (engine != null) {
-                    engine.runPlayerAction(action)
-                    if (next == settings.volume) engine.setVolume(next)
-                } else {
-                    onSettingsChange(settings.copy(volume = next))
-                }
+                onSettingsChange { current -> current.copy(volume = (current.volume + delta).coerceIn(0, 100)) }
             },
             onToggleMute = {
                 if (engine != null) engine.runPlayerAction(PlayerAction.MUTE)
@@ -764,13 +763,7 @@ fun PlayerScreen(
             onToggleFullscreen = onToggleFullscreen,
             onTogglePip = onTogglePip,
             onSpeedChange = { delta ->
-                val action = if (delta > 0) PlayerAction.SPEED_UP else PlayerAction.SPEED_DOWN
-                val next = (playbackSpeed + delta).coerceIn(0.25f, 3f)
-                if (engine != null) {
-                    engine.runPlayerAction(action)
-                    if (next == playbackSpeed) engine.setSpeed(next.toDouble())
-                }
-                playbackSpeed = next
+                playbackSpeed = (playbackSpeed + delta).coerceIn(0.25f, 3f)
             },
             onSubtitleDelay = { delta ->
                 val action = if (delta > 0) PlayerAction.SUBTITLE_DELAY_LATER else PlayerAction.SUBTITLE_DELAY_EARLIER
@@ -836,8 +829,8 @@ fun PlayerScreen(
             onTogglePause = { shortcutState.value.onTogglePause() },
             onSeek = { shortcutState.value.onSeekRelative(it) },
             onClose = onClosePip,
-            onPreviewKeyEvent = { event ->
-                handlePlayerShortcut(event, shortcutState.value, bindingsState.value)
+            onPreviewKeyEvent = { event, controlFocused ->
+                handlePlayerShortcut(event, shortcutState.value, bindingsState.value, controlFocused)
             },
         )
     }
@@ -857,8 +850,11 @@ fun PlayerScreen(
                 }
             }
             .focusRequester(focusRequester)
+            .onFocusChanged {
+                playerSurfaceFocused = it.isFocused
+                playerHasFocus = it.hasFocus
+            }
             .focusable()
-            .onFocusChanged { playerSurfaceFocused = it.isFocused }
             // The mouse moving anywhere over the picture brings the chrome back. Desktop reports
             // movement as a Move event, which the pointer block below would otherwise miss.
             .onPointerEvent(PointerEventType.Move) {
@@ -883,7 +879,7 @@ fun PlayerScreen(
             }
         },
     ) {
-        if (!isPipMode) videoSurface(Modifier.fillMaxSize())
+        if (!isPipMode) videoSurface(Modifier.fillMaxSize().clickable { focusRequester.requestFocus() })
         var localPlaybackNotice by remember(playbackNotice) { mutableStateOf(playbackNotice) }
         LaunchedEffect(playbackNotice) {
             if (playbackNotice != null) {
@@ -987,7 +983,7 @@ fun PlayerScreen(
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))
                 Slider(
                     value = settings.volume.toFloat(),
-                    onValueChange = { onSettingsChange(settings.copy(volume = it.toInt())) },
+                    onValueChange = { value -> onSettingsChange { it.copy(volume = value.toInt()) } },
                     valueRange = 0f..100f,
                     modifier = Modifier.width(112.dp),
                 )
@@ -1047,19 +1043,19 @@ fun PlayerScreen(
             currentEpisode = episode,
             posterUrl = detail?.cover,
             volume = settings.volume.toFloat(),
-            onVolumeChange = { onSettingsChange(settings.copy(volume = it.toInt())) },
+            onVolumeChange = { value -> onSettingsChange { it.copy(volume = value.toInt()) } },
             speed = playbackSpeed,
             onSpeedChange = { playbackSpeed = it },
             screenSize = settings.contentScale,
-            onScreenSizeChange = { onSettingsChange(settings.copy(contentScale = it)) },
+            onScreenSizeChange = { value -> onSettingsChange { it.copy(contentScale = value) } },
             resolution = settings.preferredResolution,
             onResolutionChange = { value ->
-                onSettingsChange(settings.copy(preferredResolution = value))
+                onSettingsChange { it.copy(preferredResolution = value) }
                 if (searchJob?.isActive == true) cancelSearch()
                 onResolutionChange(value, positionSeconds)
             },
             autoplayNext = settings.autoplayNextEpisode,
-            onAutoplayNextChange = { onSettingsChange(settings.copy(autoplayNextEpisode = it)) },
+            onAutoplayNextChange = { value -> onSettingsChange { it.copy(autoplayNextEpisode = value) } },
             onAudioChoice = { choice ->
                 val trackId = choice.embeddedTrackId
                 val source = choice.source

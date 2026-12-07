@@ -1436,7 +1436,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                             settings = settings,
                             continueStore = continueStore,
                             privatePlayback = privatePlayback,
-                            onSettingsChange = { updated -> updateSettings { updated } },
+                            onSettingsChange = ::updateSettings,
                             isFullscreen = playerFullscreen,
                             isPipMode = isPipMode,
                             onTogglePip = { isPipMode = !isPipMode },

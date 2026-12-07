@@ -41,6 +41,30 @@ class PlayerKeyBindingsTest {
     }
 
     @Test
+    fun duplicateAndReservedBindingsRecoverEveryActionAndRoundTrip() {
+        val broken = mapOf(
+            PlayerAction.PLAY_PAUSE to Key.M,
+            PlayerAction.MUTE to Key.M,
+            PlayerAction.FULLSCREEN to Key.Escape,
+            PlayerAction.SPEED_UP to Key.CtrlLeft,
+        )
+        val fixed = broken.withPlayerDefaults()
+        assertEquals(PlayerAction.entries.size, fixed.size)
+        assertEquals(fixed.size, fixed.values.toSet().size)
+        assertEquals(Key.M, fixed[PlayerAction.PLAY_PAUSE])
+        assertEquals(fixed, parsePlayerKeyBindings(serializePlayerKeyBindings(fixed)))
+        PlayerAction.entries.forEach { action -> assertEquals(action, fixed.playerActionFor(fixed.getValue(action))) }
+    }
+
+    @Test
+    fun reservedKeysCannotBeBound() {
+        for (key in listOf(Key.Escape, Key.Tab, Key.CtrlLeft, Key.AltRight, Key.ShiftLeft, Key.MetaLeft)) {
+            val result = rebindPlayerKey(DefaultPlayerKeyBindings, PlayerAction.MUTE, key)
+            assertEquals(DefaultPlayerKeyBindings, result.bindings)
+        }
+    }
+
+    @Test
     fun anUnassignedKeyKeepsTheDefaultBinding() {
         val result = rebindPlayerKey(DefaultPlayerKeyBindings, PlayerAction.MUTE, Key.Unknown)
 

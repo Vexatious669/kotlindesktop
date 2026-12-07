@@ -133,6 +133,11 @@ You need JDK 21. Gradle downloads everything else.
 | F | Fullscreen |
 | Z, X | Subtitle delay, earlier or later |
 | [ and ] | Playback speed |
+| I | Picture in picture |
+| A, D | Previous or next frame |
+| S | Save screenshot |
+
+Change bindings under **Settings > Player**. Bindings use single keys; Escape cancels editing, and Tab, modifier keys or Ctrl, Alt and Meta combinations cannot be assigned. When a player control has keyboard focus, Space, Enter, Tab and arrow keys operate or navigate controls; click the video to return focus to playback shortcuts. Picture-in-picture shortcuts work while its window is focused.
 
 ## Layout
 

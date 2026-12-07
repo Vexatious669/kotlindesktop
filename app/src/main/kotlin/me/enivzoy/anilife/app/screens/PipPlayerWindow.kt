@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -55,9 +57,11 @@ internal fun PipPlayerWindow(
     onTogglePause: () -> Unit,
     onSeek: (Double) -> Unit,
     onClose: () -> Unit,
-    onPreviewKeyEvent: (KeyEvent) -> Boolean,
+    onPreviewKeyEvent: (KeyEvent, Boolean) -> Boolean,
 ) {
     var showControls by remember { mutableStateOf(false) }
+    var surfaceFocused by remember { mutableStateOf(true) }
+    var hasFocus by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val state = rememberWindowState(
         size = DpSize(400.dp, 225.dp),
@@ -70,23 +74,30 @@ internal fun PipPlayerWindow(
         undecorated = true,
         resizable = true,
         transparent = true,
-        onPreviewKeyEvent = onPreviewKeyEvent,
+        onPreviewKeyEvent = { event -> onPreviewKeyEvent(event, !surfaceFocused) },
     ) {
         LaunchedEffect(Unit) {
             window.toFront()
             focusRequester.requestFocus()
+        }
+        LaunchedEffect(showControls) {
+            if (!showControls && hasFocus && !surfaceFocused) focusRequester.requestFocus()
         }
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = AniLifeColors.Background,
             modifier = Modifier.fillMaxSize()
                 .focusRequester(focusRequester)
+                .onFocusChanged {
+                    surfaceFocused = it.isFocused
+                    hasFocus = it.hasFocus
+                }
                 .focusable()
                 .onPointerEvent(PointerEventType.Enter) { showControls = true }
                 .onPointerEvent(PointerEventType.Exit) { showControls = false },
         ) {
             Box(Modifier.fillMaxSize()) {
-                videoSurface(Modifier.fillMaxSize())
+                videoSurface(Modifier.fillMaxSize().clickable { focusRequester.requestFocus() })
                 // invisible drag handle keeps the video unobstructed and mpv out of the move gesture
                 WindowDraggableArea(
                     modifier = Modifier.align(Alignment.TopCenter)
