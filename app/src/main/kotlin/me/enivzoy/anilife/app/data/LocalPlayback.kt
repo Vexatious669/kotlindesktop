@@ -149,11 +149,11 @@ object LocalPlayback {
     }
 
     private fun ranked(entries: List<LocalEpisode>, audio: String?): List<LocalEpisode> =
-        entries.sortedWith(
-            compareBy(
-                { if (it.isUpscaled()) 0 else 1 },
-                { if (audio != null && it.audio.equals(audio, ignoreCase = true)) 0 else 1 },
-                { it.path.fileName?.toString()?.lowercase().orEmpty() },
-            ),
-        )
+        entries.filter { audio == null || it.audio.equals(audio, ignoreCase = true) }
+            .sortedWith(
+                compareBy(
+                    { if (it.isUpscaled()) 0 else 1 },
+                    { it.path.fileName?.toString()?.lowercase().orEmpty() },
+                ),
+            )
 }

@@ -34,6 +34,19 @@ class ServerPriorityTest {
 	}
 
 	@Test
+	fun requestedAudioWinsOverHigherPriorityOppositeAudioWithoutEnablingDisabledServers() {
+		val sub = source("sub", "server", "1080p", "sub", audio = "Sub")
+		val dub = source("dub", "server", "720p", "dub", audio = "Dub")
+		for ((wanted, first, second) in listOf(Triple(true, sub, dub), Triple(false, dub, sub))) {
+			val priorities = listOf(ServerPreference(first.provider, first.server), ServerPreference(second.provider, second.server))
+			val enabled = prioritizeServers(listOf(first, second), priorities)
+			assertEquals(second, enabled.filter { matchesRequestedAudio(it, wanted) }.first())
+			val disabled = priorities.map { if (it.provider == second.provider) it.copy(enabled = false) else it }
+			assertEquals(emptyList(), prioritizeServers(listOf(first, second), disabled).filter { matchesRequestedAudio(it, wanted) })
+		}
+	}
+
+	@Test
 	fun automaticDownloadsHonorPriorityAndExclusionsButExplicitServerWins() {
 		val first = source("hop", "Vid", "1080p", "a")
 		val second = source("sun", "vault", "1080p", "b")

@@ -161,6 +161,28 @@ class SmartProviderSelectorTest {
     }
 
     @Test
+    fun oppositeAudioDoesNotEndSearchOrStartEarlyPlayback() = runBlocking {
+        val root = Files.createTempDirectory("AniLife-selector-audio")
+        try {
+            for (dub in listOf(false, true)) {
+                val store = SeriesProviderPerformanceStore(root.resolve("$dub.properties").toFile())
+                val emitted = mutableListOf<AnimeVideoSource>()
+                val requested = if (dub) "Dub" else "Sub"
+                val opposite = if (dub) "Sub" else "Dub"
+                val result = SmartProviderSelector(store, maxParallel = 1).select(
+                    "1", listOf("opposite", "matching"), false, ProviderSelectionMode.PLAYBACK,
+                    acceptSource = { matchesRequestedAudio(it, dub) },
+                    onSource = { emitted += it },
+                ) { provider -> listOf(source(provider).copy(audio = if (provider == "matching") requested else opposite)) }
+                assertEquals(listOf("matching"), emitted.map { it.provider })
+                assertEquals(2, result.size)
+            }
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun cancellationStopsChildrenWithoutRecordingFailure() = runBlocking {
         val root = Files.createTempDirectory("AniLife-selector-cancel")
         try {

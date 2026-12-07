@@ -182,8 +182,9 @@ fun PlayerScreen(
         ((durationMinutes ?: 24).coerceAtLeast(1) * 60).toDouble()
     }
     val playableAlternatives = remember(alternatives) { alternatives.filter(::isLikelyPlayableStream) }
-    val selectedSource = remember(playableAlternatives, url) {
-        playableAlternatives.firstOrNull { it.url == url } ?: playableAlternatives.firstOrNull()
+    val selectedSource = remember(playableAlternatives, url, audioTrack) {
+        playableAlternatives.firstOrNull { it.url == url && it.audio.equals(audioTrack, true) }
+            ?: playableAlternatives.firstOrNull { it.url == url }
     }
 
     val aniskip = remember { AniSkipClient() }
@@ -351,8 +352,8 @@ fun PlayerScreen(
                 playbackBufferSize = settings.playbackBufferSize,
                 gpuAcceleration = settings.gpuAcceleration,
                 experimentalBuffering = settings.expMpvBuffering,
-                preferredAudioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
-                preferredAudioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
+                preferredAudioLanguage = if (prankActive) null else selectedSource?.playbackAudioLanguage,
+                preferredAudioIsDub = if (prankActive) false else (selectedSource?.audio ?: audioTrack).equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
                 onSourceFailure = if (prankActive) { _, _ -> } else { failedUrl, reason -> currentSourceFailure.value(failedUrl, reason) },
@@ -367,8 +368,8 @@ fun PlayerScreen(
             url = targetUrl,
             headers = if (prankActive) emptyMap() else headers,
             subtitles = if (prankActive) emptyList() else selectedSource?.subtitles.orEmpty(),
-            audioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
-            audioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
+            audioLanguage = if (prankActive) null else selectedSource?.playbackAudioLanguage,
+            audioIsDub = if (prankActive) false else (selectedSource?.audio ?: audioTrack).equals("Dub", true),
             label = if (prankActive) null else selectedSource?.let { source ->
                 listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · ")
             },
@@ -1070,7 +1071,8 @@ fun PlayerScreen(
                     openPanel = null
                     if (engine?.currentLoadedUrl == source.url) {
                         if (searchJob?.isActive == true) cancelSearch()
-                        engine.selectAudioForSource(source.audioLanguage, source.audio.equals("Dub", true))
+                        engine.selectAudioForSource(source.playbackAudioLanguage, source.audio.equals("Dub", true))
+                        chooseSource(source)
                     } else {
                         chooseSource(source)
                     }

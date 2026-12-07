@@ -647,7 +647,7 @@ private fun AniLifeAppContent(
             animeId = anime.id,
             title = if (isSillyMode) null else anime.title,
             episode = episode,
-            audio = audio,
+            audio = playbackAudio(audio, settings.audio),
         )
         if (local != null) {
             if (generation != playerResolveGeneration.get()) return
@@ -734,19 +734,21 @@ private fun AniLifeAppContent(
         if (currentAfterResolve.episode != episode || currentAfterResolve.detail?.id != anime.id) return
         val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
         val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority)
+        val matching = enabled.filter { me.enivzoy.anilife.app.data.matchesRequestedAudio(it, onlineAudio.equals("dub", true)) }
         val alreadyPlaying = currentAfterResolve.url
         val preferredResolution = settingsStore.settings.value.preferredResolution
         val selected = if (preferredResolution == "auto") {
-            enabled.firstOrNull { it.url == alreadyPlaying } ?: enabled.firstOrNull()
+            matching.firstOrNull { it.url == alreadyPlaying } ?: matching.firstOrNull()
         } else {
-            pickPlaybackSource(enabled, preferredResolution)
-                ?: enabled.firstOrNull { it.url == alreadyPlaying }
-                ?: enabled.firstOrNull()
+            pickPlaybackSource(matching, preferredResolution)
+                ?: matching.firstOrNull { it.url == alreadyPlaying }
+                ?: matching.firstOrNull()
         }
         if (selected == null) {
             me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$episode resolved=${resolved.size}")
             logger.warn { "stream resolution found no enabled servers; episode=$episode audio=$audio elapsedMs=$elapsedMs" }
             val message = when {
+                enabled.isNotEmpty() -> "No $onlineAudio streams were returned. Try another episode or audio track."
                 resolved.isNotEmpty() -> "All available servers are disabled in Settings > Servers."
                 !animeVideoProviders.hasProviders() ->
                     if (isSillyMode) {
@@ -848,7 +850,8 @@ private fun AniLifeAppContent(
                     sources,
                     if (isSillyMode) settingsStore.settings.value.caveServerPriority else settingsStore.settings.value.serverPriority,
                 )
-                val selected = pickPlaybackSource(enabled, preferred)
+                val matching = enabled.filter { me.enivzoy.anilife.app.data.matchesRequestedAudio(it, audio.equals("dub", true)) }
+                val selected = pickPlaybackSource(matching, preferred)
                 val now = screen as? Screen.Player ?: return@launch
                 if (now.detail?.id != anime.id || now.episode != episode) return@launch
                 if (selected == null) {
@@ -1285,7 +1288,10 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                         continueStore = continueStore,
                         onBack = ::goBack,
                         onPlay = { title, url, headers, alternatives, episode, episodeTitle, episodes, episodeTitles, episodeThumbnails ->
-                            val playbackAudio = alternatives.firstOrNull { it.url == url }?.audio ?: "Sub"
+                            val localEntries = if (isSillyMode) caveDownloads.episodes.value else repository.localEpisodes.value
+                            val localAudio = localEntries.firstOrNull { LocalPlayback.matchesLocation(it, url) }?.audio
+                            val playbackAudio = alternatives.firstOrNull { it.url == url }?.audio
+                                ?: localAudio?.let { playbackAudio(it, settings.audio) } ?: settings.audio
                             playerLookupLanguages["$isSillyMode:${target.detail.id}:$episode:${playbackAudio.lowercase()}"] =
                                 (audioPreferences.get(target.detail.id) ?: settings.preferredAudioLanguage) to settings.preferredAudioLanguage
                             alternatives.firstOrNull { it.url == url }?.audioLanguage?.code?.let {
@@ -1297,7 +1303,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                                     url = url,
                                     headers = headers,
                                     alternatives = alternatives,
-                                    audioTrack = alternatives.firstOrNull { it.url == url }?.audio ?: "Sub",
+                                    audioTrack = playbackAudio,
                                     detail = target.detail,
                                     episode = episode,
                                     episodeTitle = episodeTitle,
@@ -1319,7 +1325,7 @@ onWatch = { detail, episode, serverSelectionEnabled ->
                             val key = "${anime.id}:$episodeNumber"
                             if (key in mergedAudioKeys.value) return@LaunchedEffect
                             val current = screen as? Screen.Player ?: return@LaunchedEffect
-                            val currentAudio = current.alternatives.firstOrNull { it.url == current.url }?.audio ?: current.audioTrack
+                            val currentAudio = current.audioTrack
                             if (current.alternatives.any { it.audio.equals("Dub", true) } &&
                                 current.alternatives.any { it.audio.equals("Sub", true) }
                             ) {

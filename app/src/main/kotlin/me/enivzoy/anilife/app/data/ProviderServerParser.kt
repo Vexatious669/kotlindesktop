@@ -14,6 +14,7 @@ internal object ProviderServerParser {
         val dub = when (normalizedAudioKind) {
             "original" -> false
             "dub" -> true
+            "multi" -> requestedDub
             else -> server["dub"] as? Boolean ?: requestedDub
         }
         val serverLanguage = normalizedLanguage(languageField(server["language"]) ?: languageField(server["languages"]))

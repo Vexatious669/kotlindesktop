@@ -83,6 +83,14 @@ class SourceMergeTest {
     }
 
     @Test
+    fun languagePreferenceIsAppliedAfterQualityBasedMerging() {
+        val english = source("https://cdn.example/en.m3u8", quality = "720p", language = "en")
+        val japanese = source("https://cdn.example/ja.m3u8", quality = "1080p", language = "ja")
+        val result = prioritizeAudioLanguage(mergeVideoSources(listOf(english, japanese)), "en", null)
+        assertEquals(listOf(english, japanese), result)
+    }
+
+    @Test
     fun aLowerQualityDuplicateStillContributesItsLanguage() {
         val merged = mergeVideoSources(
             listOf(

@@ -343,19 +343,20 @@ fun AnimeWatchScreen(
                 fallbackLanguage = fallbackLanguage,
             )
             val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
+            val matching = enabled.filter { me.enivzoy.anilife.app.data.matchesRequestedAudio(it, dub) }
             sources = enabled
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-            if (enabled.isEmpty()) {
+            if (enabled.isEmpty() || (matching.isEmpty() && playWhenResolved == activeEpisode)) {
                 me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$activeEpisode resolved=${resolved.size}")
                 logger.warn { "stream resolution found no enabled servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
                 playWhenResolved = null
-                error = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
+                error = if (enabled.isEmpty() && resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
             } else {
                 logger.info { "stream resolved episode=$activeEpisode audio=$dub servers=${resolved.size} elapsedMs=$elapsedMs" }
                 error = null
                 if (playWhenResolved == activeEpisode) {
                     playWhenResolved = null
-                    playSource(activeEpisode, enabled.first(), enabled)
+                    playSource(activeEpisode, matching.first(), enabled)
                 }
             }
         } catch (cancelled: CancellationException) {

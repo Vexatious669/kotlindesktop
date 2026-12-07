@@ -60,6 +60,11 @@ data class AnimeVideoSource(
 ) {
     val label: String get() = listOfNotNull(provider, server, quality, format.uppercase()).joinToString(" · ")
     val audioLanguage: AudioLanguage get() = AudioLanguages.forSource(language, audio)
+    val playbackAudioLanguage: AudioLanguage?
+        get() = audioLanguage.takeUnless {
+            audioKind.equals("multi", true) &&
+                ((audio.equals("dub", true) && it.code == "ja") || (!audio.equals("dub", true) && it.code != "ja"))
+        }
     val resolvedLanguage: String get() = AudioLanguages.displayName(audioLanguage)
     val audioKindLabel: String
         get() = when (audioKind?.lowercase()) {
@@ -113,6 +118,9 @@ internal fun isPlayableStreamUrl(url: String): Boolean {
 
 internal fun isLikelyPlayableStream(source: AnimeVideoSource): Boolean =
     isPlayableStreamUrl(source.url)
+
+internal fun matchesRequestedAudio(source: AnimeVideoSource, dub: Boolean): Boolean =
+    source.audioKind.equals("multi", true) || source.audio.equals(if (dub) "dub" else "sub", true)
 
 internal fun nextPlayableSource(
     sources: List<AnimeVideoSource>,
@@ -310,14 +318,14 @@ class AnimeVideoProviders(
         onRemaining: (Int) -> Unit = {},
         onProviderFailures: (Int) -> Unit = {},
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
-        val cacheKey = "$anilistId|$episode|$dub|$adult|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
+        val cacheKey = "$anilistId|$episode|$dub|$adult|$mode|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         val mutex = requestMutexes.computeIfAbsent("$anilistId|$episode|$dub|$adult|${malId ?: 0}") { Mutex() }
         mutex.withLock {
             if (refresh) sourceCache.remove(cacheKey)
             val cached = sourceCache[cacheKey]
             val fresh = cached?.takeIf { it.expiresAt > System.currentTimeMillis() }
             val cachedEnabled = fresh?.sources?.any { source ->
-                serverPreferences().none { !it.enabled && it.matches(source) }
+                matchesRequestedAudio(source, dub) && serverPreferences().none { !it.enabled && it.matches(source) }
             } == true
             if (!refresh && !findMore && fresh != null && cachedEnabled) return@withLock fresh.sources
             val continueSearch = findMore || (fresh != null && !cachedEnabled)
@@ -346,7 +354,8 @@ class AnimeVideoProviders(
                     onProgress = onProgress,
                     onSource = onPlayable,
                     acceptSource = { source ->
-                        isLikelyPlayableStream(source) && serverPreferences().none { !it.enabled && it.matches(source) }
+                        isLikelyPlayableStream(source) && matchesRequestedAudio(source, dub) &&
+                            serverPreferences().none { !it.enabled && it.matches(source) }
                     },
                     onAttempt = { attempted += it.lowercase(); completed++ },
                     onFailure = { failed++ },
@@ -379,8 +388,11 @@ class AnimeVideoProviders(
                 throw IllegalStateException("The provider search failed. Check your connection and try again.")
             }
             onProviderFailures(failed)
-            val combined = mergeVideoSources(prioritizeAudioLanguage(previousSources + selected, language, fallbackLanguage))
-                .filter(::isLikelyPlayableStream)
+            val combined = prioritizeAudioLanguage(
+                mergeVideoSources(previousSources + selected).filter {
+                    isLikelyPlayableStream(it) && (mode != ProviderSelectionMode.DOWNLOAD || matchesRequestedAudio(it, dub))
+                }, language, fallbackLanguage,
+            )
             onRemaining(names.count { (adult || !isNsfwProviderName(it)) && it.lowercase() !in attempted })
             onSourcesDiscovered(combined)
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L

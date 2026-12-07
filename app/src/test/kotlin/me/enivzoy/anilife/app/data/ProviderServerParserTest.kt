@@ -97,6 +97,18 @@ class ProviderServerParserTest {
     }
 
     @Test
+    fun multiAudioUsesRequestedVariantRatherThanTheServerDubFlag() {
+        val dub = ProviderServerParser.parse(server(language = "ja", dub = false, audioKind = "multi"), "Provider", true).single()
+        val sub = ProviderServerParser.parse(server(language = "en", dub = true, audioKind = "multi"), "Provider", false).single()
+        assertEquals("Dub", dub.audio)
+        assertEquals("Sub", sub.audio)
+        assertEquals(null, dub.playbackAudioLanguage)
+        assertEquals(null, sub.playbackAudioLanguage)
+        assertTrue(matchesRequestedAudio(dub, true))
+        assertTrue(matchesRequestedAudio(sub, false))
+    }
+
+    @Test
     fun titlePagesAreNotEmittedAsStreams() {
         val sources = ProviderServerParser.parse(
             server(
