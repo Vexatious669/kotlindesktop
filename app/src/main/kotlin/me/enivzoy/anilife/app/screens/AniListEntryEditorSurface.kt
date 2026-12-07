@@ -45,7 +45,9 @@ import me.enivzoy.anilife.app.data.AniListListEntry
 import me.enivzoy.anilife.app.data.AniListListStatus
 import me.enivzoy.anilife.app.data.AniListScoreFormat
 import me.enivzoy.anilife.app.ui.AniLifeColors
+import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.appEnter
+import me.enivzoy.anilife.app.ui.uiText
 
 internal data class EditorEntry(
     val title: String,
@@ -102,13 +104,13 @@ internal fun EntryEditorSurface(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (total == null) "$providerLabel entry" else "$total episodes on $providerLabel",
+                    if (total == null) uiText(UiText.EDITOR_ENTRY, providerLabel) else uiText(UiText.EDITOR_EPISODES_ON, total, providerLabel),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                 )
             }
             IconButton(onClick = onClose) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = AniLifeColors.MutedForeground)
+                Icon(Icons.Rounded.Close, contentDescription = uiText(UiText.CLOSE), tint = AniLifeColors.MutedForeground)
             }
         }
 
@@ -117,7 +119,7 @@ internal fun EntryEditorSurface(
                 .padding(horizontal = 24.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            EditorLabel("Status")
+            EditorLabel(uiText(UiText.EDITOR_STATUS))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AniListListStatus.entries.chunked(3).forEach { row ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -126,7 +128,7 @@ internal fun EntryEditorSurface(
                                 selected = status == option,
                                 onClick = { onStatusChange(option) },
                                 enabled = !busy,
-                                label = { Text(option.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                label = { Text(uiText(libraryStatusKey(option)), fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
                                 shape = RoundedCornerShape(9.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     containerColor = AniLifeColors.Secondary,
@@ -150,7 +152,7 @@ internal fun EntryEditorSurface(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EditorLabel("Episodes watched")
+                EditorLabel(uiText(UiText.EDITOR_WATCHED))
                 OutlinedTextField(
                     value = progressText,
                     onValueChange = { text -> onProgressChange(text.filter(Char::isDigit).take(6)) },
@@ -165,7 +167,7 @@ internal fun EntryEditorSurface(
                 )
                 if (!progressValid) {
                     Text(
-                        "Enter a number between 0 and ${total ?: "the episode count"}.",
+                        if (total == null) uiText(UiText.EDITOR_PROGRESS_UNKNOWN) else uiText(UiText.EDITOR_PROGRESS_LIMIT, total),
                         color = AniLifeColors.Destructive,
                         fontSize = 11.sp,
                     )
@@ -174,7 +176,7 @@ internal fun EntryEditorSurface(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    EditorLabel("Score")
+                    EditorLabel(uiText(UiText.EDITOR_SCORE))
                     Spacer(Modifier.weight(1f))
                     Text(
                         "${formatEditorScore(score, scale)} / ${formatEditorScore(scale.maximum, scale)}",
@@ -197,7 +199,7 @@ internal fun EntryEditorSurface(
                 )
                 if (scale.step < 1.0) {
                     Text(
-                        "Use the slider or type a score with one decimal.",
+                        uiText(UiText.EDITOR_SCORE_HELP),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 11.sp,
                     )
@@ -210,7 +212,7 @@ internal fun EntryEditorSurface(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextButton(onClick = onDeleteRequest, enabled = !busy) {
-                Text("Remove from List", color = AniLifeColors.Destructive, fontSize = 13.sp)
+                Text(uiText(UiText.EDITOR_REMOVE_FROM_LIST), color = AniLifeColors.Destructive, fontSize = 13.sp)
             }
             Spacer(Modifier.weight(1f))
             if (busy) {
@@ -228,7 +230,7 @@ internal fun EntryEditorSurface(
                     disabledContentColor = AniLifeColors.MutedForeground,
                 ),
             ) {
-                Text("Save", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp))
+                Text(uiText(UiText.EDITOR_SAVE), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp))
             }
         }
     }
