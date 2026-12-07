@@ -122,6 +122,8 @@ class UiLanguageTest {
 		assertEquals("查看 100% Anime", String.format(Locale.ROOT, UiText.PROVIDER_INSPECT.chinese, title))
 		assertEquals("3 列", String.format(Locale.ROOT, UiText.GRID_COLUMNS.chinese, 3))
 		assertEquals("3 columns", String.format(Locale.ROOT, UiText.GRID_COLUMNS.english, 3))
+		assertEquals("查看首选服务器 100% Anime", String.format(Locale.ROOT, UiText.SERVER_INSPECT_RANK.chinese, "首选", title))
+		assertEquals("服务器发现失败：100% Anime", String.format(Locale.ROOT, UiText.SERVER_DISCOVERY_FAILED.chinese, title))
 	}
 
 	@Test
