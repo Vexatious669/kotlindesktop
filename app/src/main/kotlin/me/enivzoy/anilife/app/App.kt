@@ -250,7 +250,11 @@ private fun AniLifeAppContent(
     val mediaProviders = remember { ProviderCatalog() }
     val discordPresence = remember { DiscordPresenceManager() }
     val releaseNotifier = remember(repository) { ReleaseNotifier(repository) }
-    val updater = remember { Updater() }
+    // Temporary fork-only update test; do not merge this change into the production branch.
+    val updater = remember {
+        val testManifest = "https://github.com/Vexatious669/kotlindesktop/releases/download/test-update-relaunch-v2/latest.json"
+        Updater(manifestUrl = testManifest, fallbackManifestUrl = testManifest, releasesUrl = "")
+    }
     val availableUpdate by updater.update.collectAsState()
     val scope = rememberCoroutineScope()
     val downloadScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.Default) }
