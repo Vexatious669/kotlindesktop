@@ -13,6 +13,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import me.enivzoy.anilife.app.data.AppSettingsStore
 import me.enivzoy.anilife.app.data.HomeSection
+import me.enivzoy.anilife.core.model.GENRES
 import java.util.Locale
 
 class UiLanguageTest {
@@ -111,6 +112,16 @@ class UiLanguageTest {
 			assertEquals(section.label, key.inLanguage(UiLanguage.ENGLISH))
 			assertTrue(key.inLanguage(UiLanguage.SIMPLIFIED_CHINESE).isNotBlank())
 		}
+	}
+
+	@Test
+	fun genreLabelsPreserveFilterIdentifiersAndUnknownValues() {
+		GENRES.forEach { genre ->
+			assertEquals(genre, genreText(genre, UiLanguage.ENGLISH))
+			assertTrue(genreText(genre, UiLanguage.SIMPLIFIED_CHINESE) != genre, genre)
+		}
+		assertEquals("科幻", genreText("Sci-Fi", UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("New genre %s", genreText("New genre %s", UiLanguage.SIMPLIFIED_CHINESE))
 	}
 
 	@Test

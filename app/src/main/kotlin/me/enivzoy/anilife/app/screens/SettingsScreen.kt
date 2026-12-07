@@ -150,6 +150,7 @@ import me.enivzoy.anilife.app.ui.ThemeEditor
 import me.enivzoy.anilife.app.ui.RemoteTheme
 import me.enivzoy.anilife.app.ui.RemoteThemeSource
 import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.caveIcon
@@ -248,7 +249,7 @@ internal fun SettingsScreen(
                     SettingsHeader(
                         title = if (query.isBlank()) uiText(page.titleKey) else uiText(UiText.SEARCH_RESULTS),
                         subtitle = if (query.isBlank()) {
-                            if (page == SettingsPage.Accounts) uiText(UiText.ACCOUNT_SUBTITLE) else page.subtitle
+                            uiText(page.subtitleKey)
                         } else {
                             "${results.size} setting${if (results.size == 1) "" else "s"} matching “${query.trim()}”"
                         },
@@ -355,7 +356,7 @@ internal fun SettingsScreen(
     }
 }
 
-private enum class SettingsPage(
+internal enum class SettingsPage(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
@@ -392,6 +393,23 @@ private enum class SettingsPage(
         Diagnostics -> UiText.DIAGNOSTICS
         App -> UiText.APP
         About -> UiText.ABOUT
+    }
+
+    val subtitleKey: UiText get() = when (this) {
+        Recommended -> UiText.SETTINGS_RECOMMENDED_DESCRIPTION
+        Player -> UiText.SETTINGS_PLAYER_DESCRIPTION
+        Cave -> UiText.SETTINGS_CAVE_DESCRIPTION
+        Subtitles -> UiText.SETTINGS_SUBTITLES_DESCRIPTION
+        Downloads -> UiText.SETTINGS_DOWNLOADS_DESCRIPTION
+        Servers -> UiText.SETTINGS_SERVERS_DESCRIPTION
+        Accounts -> UiText.ACCOUNT_SUBTITLE
+        Notifications -> UiText.SETTINGS_NOTIFICATIONS_DESCRIPTION
+        Content -> UiText.SETTINGS_CONTENT_DESCRIPTION
+        Appearance -> UiText.SETTINGS_APPEARANCE_DESCRIPTION
+        Data -> UiText.SETTINGS_DATA_DESCRIPTION
+        Diagnostics -> UiText.SETTINGS_DIAGNOSTICS_DESCRIPTION
+        App -> UiText.SETTINGS_APP_DESCRIPTION
+        About -> UiText.SETTINGS_ABOUT_DESCRIPTION
     }
 }
 
@@ -1784,26 +1802,26 @@ private fun CaveSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    SettingsNote("Incognito is still being tested. It cannot hide your activity from websites or remove existing files and logs. With it off, your accounts and Discord can show Cave activity.")
-    SettingsRow("Incognito", "Don't save watching progress, update your accounts, or show what you're watching on Discord. App logging pauses until restart.") {
+    SettingsNote(uiText(UiText.CAVE_INCOGNITO_WARNING))
+    SettingsRow(uiText(UiText.CAVE_INCOGNITO), uiText(UiText.CAVE_INCOGNITO_HELP)) {
         SettingsSwitch(settings.caveIncognito) { enabled -> onSettingsChange { it.copy(caveIncognito = enabled) } }
     }
-    SettingsRow("Disco mode", "Animate the Cave with disco colours.") {
+    SettingsRow(uiText(UiText.CAVE_DISCO), uiText(UiText.CAVE_DISCO_HELP)) {
         SettingsSwitch(settings.caveDiscoMode) { enabled -> onSettingsChange { it.copy(caveDiscoMode = enabled) } }
     }
-    SettingsRow("Music", "Play the Cave soundtrack independently of disco mode.") {
+    SettingsRow(uiText(UiText.CAVE_MUSIC), uiText(UiText.CAVE_MUSIC_HELP)) {
         SettingsSwitch(settings.caveMusic) { enabled -> onSettingsChange { it.copy(caveMusic = enabled) } }
     }
-    SettingsSection("Cave providers") {
-        SettingsNote("Cave uses the same provider modules as the rest of the app, so anything that plays outside the Cave plays here too. Leave the Cave to add or remove modules on the Providers page.")
+    SettingsSection(uiText(UiText.CAVE_PROVIDERS)) {
+        SettingsNote(uiText(UiText.CAVE_PROVIDERS_HELP))
     }
-    SettingsSection("Cave servers") {
-        SettingsNote("Servers appear when you open episodes. Move your favourites to the top, or turn off any you don't want to use.")
-        if (settings.caveServerPriority.isEmpty()) SettingsNote("No Cave servers discovered yet.")
+    SettingsSection(uiText(UiText.CAVE_SERVERS)) {
+        SettingsNote(uiText(UiText.CAVE_SERVERS_HELP))
+        if (settings.caveServerPriority.isEmpty()) SettingsNote(uiText(UiText.CAVE_SERVERS_EMPTY))
         settings.caveServerPriority.forEachIndexed { index, item ->
             val activeIndex = settings.caveServerPriority.filter { it.enabled }.indexOf(item)
-            val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
-            SettingsRow("${item.provider} / ${item.server}", "$rank · ${serverAudioSummary(item)}") {
+            val rank = if (!item.enabled) UiText.SERVER_DISABLED else listOf(UiText.SERVER_PRIMARY, UiText.SERVER_SECONDARY, UiText.SERVER_TERTIARY).getOrNull(activeIndex) ?: UiText.SERVER_ACTIVE
+            SettingsRow("${item.provider} / ${item.server}", "${uiText(rank)} · ${serverAudioSummary(item, LocalUiLanguage.current)}") {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SettingsSwitch(item.enabled) { enabled ->
                         onSettingsChange { current -> current.copy(caveServerPriority = current.caveServerPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = enabled) else it }) }
@@ -1830,15 +1848,15 @@ private fun CaveSettings(
     }
 }
 
-internal fun serverAudioSummary(preference: ServerPreference): String {
+internal fun serverAudioSummary(preference: ServerPreference, language: UiLanguage): String {
     val audio = when {
-        "sub" in preference.audioKinds && "dub" in preference.audioKinds -> "Sub + Dub"
-        "dub" in preference.audioKinds -> "Dub"
-        "sub" in preference.audioKinds -> "Sub"
-        else -> return "Audio not discovered yet"
+        "sub" in preference.audioKinds && "dub" in preference.audioKinds -> UiText.SERVER_SUB_DUB
+        "dub" in preference.audioKinds -> UiText.SERVER_DUB
+        "sub" in preference.audioKinds -> UiText.SERVER_SUB
+        else -> return UiText.CAVE_AUDIO_UNDISCOVERED.inLanguage(language)
     }
-    val languages = preference.languages.sorted().joinToString(", ").ifBlank { "language unknown" }
-    return "$audio · $languages"
+    val languages = preference.languages.sorted().joinToString(", ").ifBlank { UiText.CAVE_LANGUAGE_UNKNOWN.inLanguage(language) }
+    return "${audio.inLanguage(language)} · $languages"
 }
 
 @Composable
@@ -2020,14 +2038,14 @@ private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettin
             onSelect = { value -> onSettingsChange { it.copy(titleLanguage = value) } },
         )
     }
-    SettingsRow("Disco Disco", "party all night") {
+    SettingsRow(uiText(UiText.SETTINGS_DISCO_DISCO), uiText(UiText.SETTINGS_DISCO_HELP)) {
         SettingsSwitch(settings.showDiscoButton) { enabled ->
             onSettingsChange { it.copy(showDiscoButton = enabled) }
         }
     }
     SettingsRow(
-        "Strict Filter",
-        "Blocks Ecchi and 18+ content. Ignored when Disco Mode is active.",
+        uiText(UiText.SETTINGS_STRICT_FILTER),
+        uiText(UiText.SETTINGS_STRICT_FILTER_HELP),
     ) {
         SettingsSwitch(settings.strictFilter) { enabled ->
             onSettingsChange { it.copy(strictFilter = enabled) }
@@ -2798,14 +2816,10 @@ private fun DiagnosticsSettings(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val requiredByExperiment = settings.diagnosticsLocked
-    SettingsSection("Diagnostics") {
+    SettingsSection(uiText(UiText.DIAGNOSTICS)) {
         SettingsRow(
-            "Diagnostic logging",
-            if (requiredByExperiment) {
-                "Diagnostics are required while experimental features are enabled. Disable all experimental features to change this setting."
-            } else {
-                "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created."
-            },
+            uiText(UiText.DIAGNOSTIC_LOGGING),
+            uiText(if (requiredByExperiment) UiText.DIAGNOSTIC_REQUIRED else UiText.DIAGNOSTIC_HELP),
         ) {
             SettingsSwitch(
                 checked = settings.effectiveDiagnosticsEnabled,
@@ -2814,20 +2828,12 @@ private fun DiagnosticsSettings(
                 onSettingsChange { it.copy(diagnosticsEnabled = enabled) }
             }
         }
-        SettingsNote(
-            "Diagnostic logs stay on this device. AniLife does not upload them automatically. " +
-                "Review logs before sharing; tokens, authorization headers and credentials are not written to the diagnostic files.",
-        )
+        SettingsNote(uiText(UiText.DIAGNOSTIC_PRIVACY))
         if (requiredByExperiment) {
-            SettingsNote(
-                "Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. " +
-                    "Your saved preference is restored when the last experimental feature is disabled.",
-            )
+            SettingsNote(uiText(UiText.DIAGNOSTIC_UNLOCK))
         }
         if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
-            SettingsNote(
-                "Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.",
-            )
+            SettingsNote(uiText(UiText.DIAGNOSTIC_PAUSED))
         }
     }
 }

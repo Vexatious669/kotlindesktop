@@ -6,6 +6,7 @@ import kotlin.test.assertNull
 import me.enivzoy.anilife.app.data.ServerPreference
 import me.enivzoy.anilife.app.data.ServerPriorityMode
 import me.enivzoy.anilife.app.data.orderedServerPreferences
+import me.enivzoy.anilife.app.ui.UiLanguage
 
 class ServerSettingsLogicTest {
 	private val rows = listOf(
@@ -14,6 +15,23 @@ class ServerSettingsLogicTest {
 		ServerPreference("a", "A"),
 		ServerPreference("c", "D"),
 	)
+
+	@Test
+	fun caveAudioSummaryTranslatesGeneratedTextOnly() {
+		val both = ServerPreference("Provider", "Server", audioKinds = setOf("sub", "dub"), languages = setOf("English", "100%"))
+		assertEquals("Sub + Dub · 100%, English", serverAudioSummary(both, UiLanguage.ENGLISH))
+		assertEquals("字幕 + 配音 · 100%, English", serverAudioSummary(both, UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("配音 · 语言未知", serverAudioSummary(both.copy(audioKinds = setOf("dub"), languages = emptySet()), UiLanguage.SIMPLIFIED_CHINESE))
+		assertEquals("尚未发现音频", serverAudioSummary(ServerPreference(), UiLanguage.SIMPLIFIED_CHINESE))
+	}
+
+	@Test
+	fun settingsDescriptionsMatchEnglishAndHaveChineseTranslations() {
+		SettingsPage.entries.forEach { page ->
+			assertEquals(page.subtitle, page.subtitleKey.inLanguage(UiLanguage.ENGLISH), page.name)
+			assertEquals(false, page.subtitle == page.subtitleKey.inLanguage(UiLanguage.SIMPLIFIED_CHINESE), page.name)
+		}
+	}
 
 	@Test
 	fun browserSplitsBeforeFilteringAndKeepsDisabledRows() {

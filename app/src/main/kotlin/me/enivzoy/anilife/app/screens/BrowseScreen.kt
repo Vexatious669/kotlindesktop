@@ -64,6 +64,8 @@ import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.PosterSkeleton
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.genreText
 import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.core.model.AnimeCard
 import me.enivzoy.anilife.core.model.GENRES
@@ -127,10 +129,11 @@ fun BrowseScreen(
         }
     }
 
+    val language = LocalUiLanguage.current
     val label = when {
-        query.isNotBlank() && genre != null -> uiText(UiText.QUERY_IN_GENRE, query.trim(), genre!!)
+        query.isNotBlank() && genre != null -> uiText(UiText.QUERY_IN_GENRE, query.trim(), genreText(genre!!, language))
         query.isNotBlank() -> uiText(UiText.RESULTS_FOR, query.trim())
-        genre != null -> uiText(UiText.POPULAR_IN, genre!!)
+        genre != null -> uiText(UiText.POPULAR_IN, genreText(genre!!, language))
         else -> uiText(UiText.TRENDING_NOW)
     }
 
@@ -152,7 +155,7 @@ fun BrowseScreen(
             ) {
                 GenreChip(label = uiText(UiText.ALL), selected = genre == null) { genre = null }
                 GENRES.filter { it != "Hentai" }.forEach { item ->
-                    GenreChip(label = item, selected = genre == item) {
+                    GenreChip(label = genreText(item, language), selected = genre == item) {
                         genre = if (genre == item) null else item
                     }
                 }

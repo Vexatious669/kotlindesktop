@@ -54,6 +54,43 @@ internal enum class UiText(val english: String, val chinese: String) {
     SEARCH_SETTINGS("Search settings", "搜索设置"),
     SEARCH_RESULTS("Search results", "搜索结果"),
     EXPERIMENTAL("Experimental", "实验性功能"),
+    SETTINGS_RECOMMENDED_DESCRIPTION("Suggested settings and their trade-offs", "推荐设置及其取舍"),
+    SETTINGS_PLAYER_DESCRIPTION("Playback, skipping, and how the player looks", "播放、跳过和播放器外观"),
+    SETTINGS_CAVE_DESCRIPTION("Cave appearance and sound", "洞穴外观和声音"),
+    SETTINGS_SUBTITLES_DESCRIPTION("Captions, language, and text size", "字幕、语言和文字大小"),
+    SETTINGS_DOWNLOADS_DESCRIPTION("Where episodes are saved", "剧集保存位置"),
+    SETTINGS_SERVERS_DESCRIPTION("The video providers AniLife plays through", "AniLife 用于播放视频的提供商"),
+    SETTINGS_NOTIFICATIONS_DESCRIPTION("Release and episode alerts", "更新和剧集提醒"),
+    SETTINGS_CONTENT_DESCRIPTION("Titles and what the app opens with", "标题和应用启动内容"),
+    SETTINGS_APPEARANCE_DESCRIPTION("Theme and type", "主题和字体"),
+    SETTINGS_DATA_DESCRIPTION("Backups, MyAnimeList files, and storage", "备份、MyAnimeList 文件和存储"),
+    SETTINGS_DIAGNOSTICS_DESCRIPTION("Local logs and troubleshooting", "本地日志和故障排除"),
+    SETTINGS_APP_DESCRIPTION("Updates and startup", "更新和启动"),
+    SETTINGS_ABOUT_DESCRIPTION("Version, keyboard shortcuts, and the people behind it", "版本、键盘快捷键和幕后人员"),
+    CAVE_INCOGNITO_WARNING("Incognito is still being tested. It cannot hide your activity from websites or remove existing files and logs. With it off, your accounts and Discord can show Cave activity.", "无痕模式仍在测试中。它无法向网站隐藏你的活动，也不会删除现有文件和日志。关闭时，你的账户和 Discord 可能显示洞穴活动。"),
+    CAVE_INCOGNITO("Incognito", "无痕模式"),
+    CAVE_INCOGNITO_HELP("Don't save watching progress, update your accounts, or show what you're watching on Discord. App logging pauses until restart.", "不保存观看进度、不更新账户，也不在 Discord 显示观看内容。应用日志暂停，直至重新启动。"),
+    CAVE_DISCO("Disco mode", "迪斯科模式"),
+    CAVE_DISCO_HELP("Animate the Cave with disco colours.", "在洞穴中显示迪斯科色彩动画。"),
+    CAVE_MUSIC("Music", "音乐"),
+    CAVE_MUSIC_HELP("Play the Cave soundtrack independently of disco mode.", "独立于迪斯科模式播放洞穴背景音乐。"),
+    CAVE_PROVIDERS("Cave providers", "洞穴提供商"),
+    CAVE_PROVIDERS_HELP("Cave uses the same provider modules as the rest of the app, so anything that plays outside the Cave plays here too. Leave the Cave to add or remove modules on the Providers page.", "洞穴与应用其他部分使用相同的提供商模块，因此在洞穴外可播放的内容在此也可播放。请离开洞穴，在提供商页面添加或移除模块。"),
+    CAVE_SERVERS("Cave servers", "洞穴服务器"),
+    CAVE_SERVERS_HELP("Servers appear when you open episodes. Move your favourites to the top, or turn off any you don't want to use.", "打开剧集时会发现服务器。将喜欢的服务器移到顶部，或关闭不想使用的服务器。"),
+    CAVE_SERVERS_EMPTY("No Cave servers discovered yet.", "尚未发现洞穴服务器。"),
+    CAVE_AUDIO_UNDISCOVERED("Audio not discovered yet", "尚未发现音频"),
+    CAVE_LANGUAGE_UNKNOWN("language unknown", "语言未知"),
+    SETTINGS_DISCO_DISCO("Disco Disco", "迪斯科迪斯科"),
+    SETTINGS_DISCO_HELP("party all night", "尽情狂欢一整夜"),
+    SETTINGS_STRICT_FILTER("Strict Filter", "严格筛选"),
+    SETTINGS_STRICT_FILTER_HELP("Blocks Ecchi and 18+ content. Ignored when Disco Mode is active.", "屏蔽 Ecchi 和 18+ 内容。启用迪斯科模式时不生效。"),
+    DIAGNOSTIC_LOGGING("Diagnostic logging", "诊断日志"),
+    DIAGNOSTIC_REQUIRED("Diagnostics are required while experimental features are enabled. Disable all experimental features to change this setting.", "启用实验性功能时必须记录诊断日志。请关闭所有实验性功能以更改此设置。"),
+    DIAGNOSTIC_HELP("Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created.", "记录应用、提供商、服务器、更新程序和 Discord 的诊断信息以排除故障。关闭后现有日志仍会保留；分享前请检查其中的私人信息。JVM 仍可能生成崩溃转储。"),
+    DIAGNOSTIC_PRIVACY("Diagnostic logs stay on this device. AniLife does not upload them automatically. Review logs before sharing; tokens, authorization headers and credentials are not written to the diagnostic files.", "诊断日志保留在此设备上，AniLife 不会自动上传。分享前请检查日志；令牌、授权标头和凭据不会写入诊断文件。"),
+    DIAGNOSTIC_UNLOCK("Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. Your saved preference is restored when the last experimental feature is disabled.", "关闭“应用 > 实验性功能”中所有主动启用的实验性功能，即可重新解锁此设置。关闭最后一项实验性功能时，将恢复你保存的偏好。"),
+    DIAGNOSTIC_PAUSED("Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.", "使用洞穴无痕模式后，本次会话的诊断日志已暂停。重新启动 AniLife 即可恢复诊断。"),
     // Command palette.
     PALETTE_PLACEHOLDER("Search anime or jump to a page…", "搜索动画或跳转到页面…"),
     PALETTE_PAGES("PAGES", "页面"),
@@ -83,6 +120,24 @@ internal enum class UiText(val english: String, val chinese: String) {
     // Browse and title-display preference.
     BROWSE_DESCRIPTION("Search AniList's catalogue of anime", "搜索 AniList 动画目录"),
     ALL("All", "全部"),
+    GENRE_ACTION("Action", "动作"),
+    GENRE_ADVENTURE("Adventure", "冒险"),
+    GENRE_COMEDY("Comedy", "喜剧"),
+    GENRE_DRAMA("Drama", "剧情"),
+    GENRE_ECCHI("Ecchi", "情色"),
+    GENRE_FANTASY("Fantasy", "奇幻"),
+    GENRE_HORROR("Horror", "恐怖"),
+    GENRE_MAHOU_SHOUJO("Mahou Shoujo", "魔法少女"),
+    GENRE_MECHA("Mecha", "机甲"),
+    GENRE_MUSIC("Music", "音乐"),
+    GENRE_MYSTERY("Mystery", "悬疑"),
+    GENRE_PSYCHOLOGICAL("Psychological", "心理"),
+    GENRE_ROMANCE("Romance", "爱情"),
+    GENRE_SCI_FI("Sci-Fi", "科幻"),
+    GENRE_SLICE_OF_LIFE("Slice of Life", "日常"),
+    GENRE_SPORTS("Sports", "运动"),
+    GENRE_SUPERNATURAL("Supernatural", "超自然"),
+    GENRE_THRILLER("Thriller", "惊悚"),
     QUERY_IN_GENRE("\"%s\" in %s", "%2\$s 中的“%1\$s”"),
     RESULTS_FOR("Results for \"%s\"", "“%s”的搜索结果"),
     POPULAR_IN("Popular in %s", "%s 中的热门作品"),
@@ -593,6 +648,31 @@ internal enum class UiText(val english: String, val chinese: String) {
         UiLanguage.ENGLISH -> english
         UiLanguage.SIMPLIFIED_CHINESE -> chinese
     }
+}
+
+internal fun genreText(genre: String, language: UiLanguage): String {
+    val key = when (genre) {
+        "Action" -> UiText.GENRE_ACTION
+        "Adventure" -> UiText.GENRE_ADVENTURE
+        "Comedy" -> UiText.GENRE_COMEDY
+        "Drama" -> UiText.GENRE_DRAMA
+        "Ecchi" -> UiText.GENRE_ECCHI
+        "Fantasy" -> UiText.GENRE_FANTASY
+        "Horror" -> UiText.GENRE_HORROR
+        "Mahou Shoujo" -> UiText.GENRE_MAHOU_SHOUJO
+        "Mecha" -> UiText.GENRE_MECHA
+        "Music" -> UiText.GENRE_MUSIC
+        "Mystery" -> UiText.GENRE_MYSTERY
+        "Psychological" -> UiText.GENRE_PSYCHOLOGICAL
+        "Romance" -> UiText.GENRE_ROMANCE
+        "Sci-Fi" -> UiText.GENRE_SCI_FI
+        "Slice of Life" -> UiText.GENRE_SLICE_OF_LIFE
+        "Sports" -> UiText.GENRE_SPORTS
+        "Supernatural" -> UiText.GENRE_SUPERNATURAL
+        "Thriller" -> UiText.GENRE_THRILLER
+        else -> return genre
+    }
+    return key.inLanguage(language)
 }
 
 @Composable
