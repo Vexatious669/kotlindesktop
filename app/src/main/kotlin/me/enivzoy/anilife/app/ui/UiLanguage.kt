@@ -22,7 +22,9 @@ internal fun effectiveUiLanguage(saved: UiLanguage, forceEnglish: Boolean = engl
 
 internal val LocalUiLanguage = staticCompositionLocalOf { UiLanguage.ENGLISH }
 
+// Catalogue guide and coverage: LOCALISATION.md. Keys are display text, not stored identifiers.
 internal enum class UiText(val english: String, val chinese: String) {
+    // Navigation and settings categories.
     SEARCH("Search (Ctrl+K)", "搜索 (Ctrl+K)"),
     HOME("Home", "首页"),
     BROWSE("Browse", "浏览"),
@@ -52,6 +54,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     SEARCH_SETTINGS("Search settings", "搜索设置"),
     SEARCH_RESULTS("Search results", "搜索结果"),
     EXPERIMENTAL("Experimental", "实验性功能"),
+    // Home sections and arrangement.
     CONTINUE_WATCHING("Continue watching", "继续观看"),
     BECAUSE_YOU_WATCHED("Because you watched...", "因为你观看了……"),
     BECAUSE_YOU_WATCHED_TITLE("Because you watched %s", "因为你观看了 %s"),
@@ -70,6 +73,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     MOVE_DOWN("Move %s down", "将 %s 下移"),
     RESET("Reset", "重置"),
     DONE("Done", "完成"),
+    // Browse and title-display preference.
     BROWSE_DESCRIPTION("Search AniList's catalogue of anime", "搜索 AniList 动画目录"),
     ALL("All", "全部"),
     QUERY_IN_GENRE("\"%s\" in %s", "%2\$s 中的“%1\$s”"),
@@ -88,6 +92,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     TITLE_ENGLISH("English", "英语"),
     TITLE_ROMAJI("Romaji", "罗马字"),
     TITLE_NATIVE("Native", "原文"),
+    // Shared controls, including browser grids and inspectors.
     CANCEL("Cancel", "取消"),
     REFRESH("Refresh", "刷新"),
     PREVIOUS("Previous", "上一页"),
@@ -96,6 +101,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     GRID_COLUMNS("%s columns", "%s 列"),
     GRID_ROW("%s row", "%s 行"),
     GRID_ROWS("%s rows", "%s 行"),
+    // Providers browser and inspector; INSPECTOR_* keys are also shared with servers.
     PROVIDER_SCREEN_DESCRIPTION("The video providers AniLife plays through.", "AniLife 用于播放视频的提供商。"),
     PROVIDER_DISABLED("Provider system is currently disabled by the developer. No extensions will load.", "开发者目前已禁用提供商系统，不会加载任何扩展。"),
     PROVIDER_CHECKING("Checking provider status…", "正在检查提供商状态……"),
@@ -135,6 +141,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     PROVIDER_REMOVE_CONFIRM("Remove this imported module?", "移除此已导入的模块？"),
     PROVIDER_CONFIRM_REMOVE("Confirm removal", "确认移除"),
     PROVIDER_REMOVE("Remove provider", "移除提供商"),
+    // Notification history controls (not persisted notification bodies).
     NOTICE_DESCRIPTION("New episodes of the titles you follow, and finished downloads", "关注作品的新剧集和已完成的下载"),
     NOTICE_AIRING("Airing", "播出"),
     NOTICE_MARK_ALL_READ("Mark all read", "全部标为已读"),
@@ -152,6 +159,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     NOTICE_OLDER("Over a month ago", "一个月以前"),
     NOTICE_HISTORY_ERROR("Could not update notification history. Please try again.", "无法更新通知历史记录，请重试。"),
     NOTICE_REFRESH_ERROR("Could not refresh notifications. Please try again.", "无法刷新通知，请重试。"),
+    // Server ordering, inspector and discovery.
     SERVER_PRIORITY("Server priority", "服务器优先级"),
     SERVER_MANUAL("Manual", "手动"),
     SERVER_AUTO_BOTH("Auto: Sub + Dub", "自动：字幕 + 配音"),
@@ -221,6 +229,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     SERVER_DISCOVERY_FAILED("Server discovery failed: %s", "服务器发现失败：%s"),
     SERVER_UNKNOWN_ERROR("unknown error", "未知错误"),
     SERVER_DISCOVERY_NOTE("Audio and languages are previously observed, not availability guarantees. Disabling a server does not stop a stream already playing.", "音频和语言是之前观察到的信息，不保证当前可用。禁用服务器不会停止正在播放的视频流。"),
+    // Player side panels and playback settings.
     PLAYER_NOW_PLAYING("NOW PLAYING", "正在播放"),
     PLAYER_SOURCES("Sources", "播放源"),
     PLAYER_AUDIO("Audio", "音频"),
@@ -258,6 +267,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     PLAYER_AUTO("Auto", "自动"),
     PLAYER_AUTOPLAY("Auto-play next episode", "自动播放下一集"),
     PLAYER_AUTOPLAY_HELP("Continue when this episode ends", "本集结束后继续播放"),
+    // Downloads home, direct URL, scan and series views; feedback keys are below upscale.
     DOWNLOAD_STORAGE("%s in downloads · %s free · %s", "下载占用 %1\$s · 剩余 %2\$s · %3\$s"),
     DOWNLOAD_CHANGE("Change", "更改"),
     DOWNLOAD_SEARCH("Search downloads", "搜索下载"),
@@ -316,6 +326,7 @@ internal enum class UiText(val english: String, val chinese: String) {
     DOWNLOAD_REMOVE_EPISODE("Remove episode", "移除剧集"),
     DOWNLOAD_CHOOSE_COVER("Choose an AniLife series cover", "选择 AniLife 系列封面"),
     DOWNLOAD_IMAGE_FILES("Image files (*.jpg, *.jpeg, *.png, *.webp, *.gif, *.bmp)", "图片文件 (*.jpg, *.jpeg, *.png, *.webp, *.gif, *.bmp)"),
+    // Upscale picker, modes and progress.
     UPSCALE_TITLE("Upscale to 4K", "画质提升至 4K"),
     UPSCALE_CHOOSE_HELP("Choose an anime, then its downloaded episodes.", "选择一部动画，然后选择其已下载的剧集。"),
     UPSCALE_CLOSE("Close upscale picker", "关闭画质提升选择器"),
@@ -354,6 +365,20 @@ internal enum class UiText(val english: String, val chinese: String) {
     UPSCALE_FRAME_SPEED("%s frames/s", "%s 帧/秒"),
     UPSCALE_STALLED("No process output for %ss. The current step may be slow or stalled; check the AniLife log or cancel and retry.", "进程已 %s 秒没有输出。当前步骤可能较慢或已卡住；请检查 AniLife 日志，或取消后重试。"),
     UPSCALE_RETRY("Retry", "重试"),
+    // Downloads folder dialogs and structured import/removal feedback.
+    DOWNLOAD_SELECT_MEDIA("Choose the folder containing your anime folders", "选择包含动画文件夹的文件夹"),
+    DOWNLOAD_SELECT_IMPORT("Import an AniLife portable library", "导入 AniLife 便携式媒体库"),
+    DOWNLOAD_SELECT_IMPORT_FOLDER("Choose the folder containing the anime folders", "选择包含动画文件夹的文件夹"),
+    DOWNLOAD_IMPORTED("Imported %s anime and %s local episodes.", "已导入 %1\$s 部动画和 %2\$s 个本地剧集。"),
+    DOWNLOAD_IMPORT_MISSING("%s listed episode file(s) were not found and were skipped:", "未找到列出的 %s 个剧集文件，已跳过："),
+    DOWNLOAD_IMPORT_MORE("… and %s more", "……以及另外 %s 项"),
+    DOWNLOAD_ADDED_ONE("Added %s local episode across %s matched anime.", "已为 %2\$s 部匹配的动画添加 %1\$s 个本地剧集。"),
+    DOWNLOAD_ADDED_MANY("Added %s local episodes across %s matched anime.", "已为 %2\$s 部匹配的动画添加 %1\$s 个本地剧集。"),
+    DOWNLOAD_REMOVED_ONE("Removed %s episode from the library.", "已从媒体库移除 %s 个剧集。"),
+    DOWNLOAD_REMOVED_MANY("Removed %s episodes from the library.", "已从媒体库移除 %s 个剧集。"),
+    DOWNLOAD_DELETED_EPISODE("Deleted episode %s.", "已删除第 %s 集。"),
+    DOWNLOAD_REMOVED_EXTERNAL("Removed episode %s from the library; the original file was kept.", "已从媒体库移除第 %s 集；原始文件已保留。"),
+    // Interface-language preview and recovery warning.
     INTERFACE_LANGUAGE("Interface language (preview)", "界面语言（预览）"),
     LANGUAGE_DESCRIPTION(
         "Navigation, homepage headings and parts of browsing, downloads, providers, servers, player panels, notifications and settings are translated. Other text remains in English. Chinese preview enables local diagnostic logging.",
