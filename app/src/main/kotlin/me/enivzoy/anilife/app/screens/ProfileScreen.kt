@@ -84,8 +84,10 @@ import me.enivzoy.anilife.app.data.trackingSettingFor
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.GlassButton
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.hoverScale
 import me.enivzoy.anilife.app.ui.liquidGlass
+import me.enivzoy.anilife.app.ui.uiText
 import java.awt.Desktop
 import java.net.URI
 import java.time.Instant
@@ -327,7 +329,7 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
 )
 
 @Composable
-private fun UnlinkedProfile(
+internal fun UnlinkedProfile(
     retryAvailable: Boolean,
     onRetry: () -> Unit,
     error: String?,
@@ -348,19 +350,19 @@ private fun UnlinkedProfile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Your profile", color = AniLifeColors.Foreground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(uiText(UiText.PROFILE_TITLE), color = AniLifeColors.Foreground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Link an AniList or MyAnimeList account to see your stats, history, and continue watching.",
+                uiText(UiText.PROFILE_LINK_HELP),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 textAlign = TextAlign.Center,
             )
-            if (retryAvailable) ProfileButton("Retry loading profile", onClick = onRetry, modifier = Modifier.fillMaxWidth())
-            ProfileButton("Link AniList", onClick = onAniList, modifier = Modifier.fillMaxWidth())
+            if (retryAvailable) ProfileButton(uiText(UiText.PROFILE_RETRY), onClick = onRetry, modifier = Modifier.fillMaxWidth())
+            ProfileButton(uiText(UiText.PROFILE_LINK_ANILIST), onClick = onAniList, modifier = Modifier.fillMaxWidth())
             if (showTokenField) {
                 Text(
-                    "After approving in your browser, paste the access token from the redirect URL.",
+                    uiText(UiText.PROFILE_TOKEN_HELP),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -370,18 +372,18 @@ private fun UnlinkedProfile(
                     value = token,
                     onValueChange = onTokenChange,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("AniList access token or redirect URL") },
+                    label = { Text(uiText(UiText.PROFILE_TOKEN_LABEL)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 ProfileButton(
-                    "Save token",
+                    uiText(UiText.PROFILE_SAVE_TOKEN),
                     onClick = onAniListToken,
                     enabled = token.isNotBlank() && !connecting,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            ProfileButton("Link MyAnimeList", onClick = onMal, enabled = !connecting, modifier = Modifier.fillMaxWidth())
+            ProfileButton(uiText(UiText.PROFILE_LINK_MAL), onClick = onMal, enabled = !connecting, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
     }
@@ -485,13 +487,13 @@ private fun ProfileHeader(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("View profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROFILE_VIEW), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, "Refresh profile", tint = AniLifeColors.MutedForeground)
+                        Icon(Icons.Rounded.Refresh, uiText(UiText.PROFILE_REFRESH), tint = AniLifeColors.MutedForeground)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, "Log out", tint = AniLifeColors.MutedForeground)
+                        Icon(Icons.AutoMirrored.Rounded.Logout, uiText(UiText.PROFILE_LOGOUT), tint = AniLifeColors.MutedForeground)
                     }
                 }
             }
@@ -506,7 +508,7 @@ private fun ProfileHeader(
 
 @Composable
 private fun ProviderBadge(data: UnifiedProfile) {
-    val joined = data.joined.takeIf(String::isNotBlank)?.let { "Joined $it" }
+    val joined = data.joined.takeIf(String::isNotBlank)?.let { uiText(UiText.PROFILE_JOINED, it) }
     Row(
         Modifier.clip(CircleShape)
             .background(AniLifeColors.Primary.copy(alpha = 0.12f))
@@ -539,8 +541,8 @@ private fun ProviderPill(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("Overview", "Stats", "Activity")
+internal fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf(UiText.PROFILE_OVERVIEW, UiText.PROFILE_STATS, UiText.PROFILE_ACTIVITY)
     Row(
         Modifier.fillMaxWidth()
             .liquidGlass(shape = CircleShape, alpha = 0.38f)
@@ -557,7 +559,7 @@ private fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label,
+                    uiText(label),
                     color = if (selected == index) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                     fontWeight = if (selected == index) FontWeight.Bold else FontWeight.Medium,
