@@ -158,12 +158,12 @@ private fun ColumnScope.SourcesPanel(
                 }
                 items(langSources, key = { "${it.provider}:${it.server}:${it.audio}:${it.url}" }) { source ->
                     val selected = source.url == selectedUrl
-                    val available = source.subtitles.map(AnimeSubtitleSource::label).distinct().ifEmpty { subtitles.map(PlayerSubtitleTrack::label).distinct() }
+                    val available = source.subtitles.map(AnimeSubtitleSource::label).distinct().ifEmpty { if (selected) subtitles.map(PlayerSubtitleTrack::label).distinct() else emptyList() }
                     PanelChoice(
                         title = listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · "),
                         subtitle = buildString {
                             if (selected) append("Playing now · ")
-                            append(if (available.isEmpty()) "subtitles load with the video" else "subtitles: ${available.joinToString(", ")}")
+                            append(if (available.isEmpty()) "subtitle tracks unknown" else "subtitles: ${available.joinToString(", ")}")
                             source.quality?.let { append(" · $it") }
                         },
                         badges = listOf(
@@ -299,7 +299,7 @@ private fun ColumnScope.SubtitlesPanel(
     Box(Modifier.weight(1f)) {
         LazyColumn(Modifier.fillMaxSize(), state = subtitleListState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             item(key = "subtitles-off") {
-                PanelChoice("Off", "Turn subtitles off", selected = tracks.none(PlayerSubtitleTrack::selected), onClick = { onSelect(null, null) })
+                PanelChoice("Off", "Turn selectable subtitles off", selected = tracks.none(PlayerSubtitleTrack::selected), onClick = { onSelect(null, null) })
             }
             items(tracks, key = PlayerSubtitleTrack::id) { track ->
                 val fromServer = serverSubtitles.any { it.label.equals(track.label, ignoreCase = true) }
@@ -326,8 +326,8 @@ private fun ColumnScope.SubtitlesPanel(
                     onClick = { onSelect(null, source) },
                 )
             }
-            if (tracks.isEmpty()) item {
-                EmptyPanelMessage("This video has not exposed any subtitle tracks yet. Tracks embedded in the stream or loaded from its subtitle files will appear here.")
+            if (tracks.isEmpty() && serverSubtitles.isEmpty()) item {
+                EmptyPanelMessage("No selectable subtitle tracks are available. Text burned into the video cannot be turned off or changed. Try another server if you need different subtitles.")
             }
         }
         PageScrollbar(subtitleListState, Modifier.align(Alignment.CenterEnd))

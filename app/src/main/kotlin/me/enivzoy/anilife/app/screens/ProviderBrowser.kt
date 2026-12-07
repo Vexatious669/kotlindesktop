@@ -13,9 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,9 +85,12 @@ internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, onRemove: 
 							.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
 							.clickable(role = Role.Button, onClickLabel = "Inspect ${status.module.name}") { selected = status.module.path; confirming = false }
 							.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-							Text(status.module.name, color = AniLifeColors.Foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+							Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+								Text(status.module.name, color = AniLifeColors.Foreground, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+								Icon(Icons.Outlined.Info, contentDescription = null, tint = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp))
+							}
 							Text("Imported · ${status.module.sizeBytes / 1024} KB", color = AniLifeColors.MutedForeground, fontSize = 11.sp)
-							Text("${status.state.name} · Inspect", color = if (status.state == ImportedProviderState.Ready) AniLifeColors.Primary else AniLifeColors.Destructive, fontSize = 11.sp)
+							Text(status.state.name, color = if (status.state == ImportedProviderState.Ready) AniLifeColors.Primary else AniLifeColors.Destructive, fontSize = 11.sp)
 						}
 					}
 					repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
