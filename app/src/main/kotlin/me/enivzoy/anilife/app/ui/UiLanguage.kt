@@ -91,6 +91,100 @@ internal enum class UiText(val english: String, val chinese: String) {
     DIAGNOSTIC_PRIVACY("Diagnostic logs stay on this device. AniLife does not upload them automatically. Review logs before sharing; tokens, authorization headers and credentials are not written to the diagnostic files.", "诊断日志保留在此设备上，AniLife 不会自动上传。分享前请检查日志；令牌、授权标头和凭据不会写入诊断文件。"),
     DIAGNOSTIC_UNLOCK("Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. Your saved preference is restored when the last experimental feature is disabled.", "关闭“应用 > 实验性功能”中所有主动启用的实验性功能，即可重新解锁此设置。关闭最后一项实验性功能时，将恢复你保存的偏好。"),
     DIAGNOSTIC_PAUSED("Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.", "使用洞穴无痕模式后，本次会话的诊断日志已暂停。重新启动 AniLife 即可恢复诊断。"),
+    // Recommended settings.
+    RECOMMENDED_SECTION("Suggested settings", "建议设置"),
+    RECOMMENDED_NOTE("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.", "这些是可选建议，不会更改默认设置。可使用各个开关或打开原始设置页面。“全部应用”会启用以下所有建议。"),
+    RECOMMENDED_CAVE_NOTE("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.", "这些设置与 AniLife 其他部分共用；智能下载不会在洞穴中运行。"),
+    RECOMMENDED_APPLY_ALL("Apply all", "全部应用"),
+    RECOMMENDED_APPLY_HELP("Turn on all the recommendations below. Other settings stay as they are.", "启用以下所有建议，其他设置保持不变。"),
+    RECOMMENDED_SMART("Smart downloads", "智能下载"),
+    RECOMMENDED_SMART_HELP("Prepare the next episode while you watch. Experimental: uses bandwidth and storage, may delete older smart downloads, and requires local diagnostic logging. Not active in the Cave.", "观看时准备下一集。实验性功能：会使用带宽和存储空间，可能删除较早的智能下载，并要求记录本地诊断日志。不会在洞穴中运行。"),
+    RECOMMENDED_REFRESH("High Refresh Rate UI", "高刷新率界面"),
+    RECOMMENDED_REFRESH_HELP("Smoother interface motion on high-refresh displays; may use more resources. Reduced motion still takes precedence.", "在高刷新率显示器上提供更流畅的界面动画；可能使用更多资源。减少动画设置仍优先。"),
+    RECOMMENDED_RESUME("Resume where you left off", "从上次位置继续"),
+    RECOMMENDED_RESUME_HELP("Continue unfinished episodes from your saved position.", "从保存的位置继续观看未完成的剧集。"),
+    RECOMMENDED_UPDATES("Check for updates on launch", "启动时检查更新"),
+    RECOMMENDED_UPDATES_HELP("Find newer releases at startup; installation remains your choice.", "启动时查找新版本；是否安装仍由你决定。"),
+    RECOMMENDED_SEARCH("Debounced search", "延迟搜索"),
+    RECOMMENDED_SEARCH_HELP("Wait until you pause typing before searching, reducing unnecessary requests.", "在输入暂停后再搜索，减少不必要的请求。"),
+    RECOMMENDED_LOCATION_EXPERIMENTAL("App > Experimental", "应用 > 实验性功能"),
+    RECOMMENDED_LOCATION_MOTION("Appearance > Surface and motion", "外观 > 界面和动画"),
+    RECOMMENDED_LOCATION_UPDATES("App > Updates", "应用 > 更新"),
+    RECOMMENDED_LOCATION_SEARCH("App > Search", "应用 > 搜索"),
+    RECOMMENDED_ROW_HELP("%1\$s Recommended: On. %2\$s.", "%1\$s 建议：开启。%2\$s。"),
+    RECOMMENDED_OPEN("Open %s", "打开%s"),
+    RECOMMENDED_PRESETS("Recommended presets", "推荐预设"),
+    RECOMMENDED_PRESETS_HELP("Applying a recommendation replaces your theme colors; Apply all above does not change them.", "应用推荐预设会替换主题颜色；上方的“全部应用”不会更改主题颜色。"),
+    RECOMMENDED_CONFIRM_ALL("Apply recommended settings?", "应用推荐设置？"),
+    RECOMMENDED_CONFIRM_SMART("Enable Smart downloads?", "启用智能下载？"),
+    RECOMMENDED_WARNING("Smart downloads is experimental. It downloads the next episode using bandwidth and storage and may delete older smart-downloaded episodes according to your existing App > Experimental deletion setting. It also forces local diagnostic logging on while enabled; logs can contain private information. Smart downloads do not run in the Cave.", "智能下载是实验性功能。它会使用带宽和存储空间下载下一集，并可能根据现有的“应用 > 实验性功能”删除设置删除较早的智能下载剧集。启用期间也会强制记录本地诊断日志；日志可能包含私人信息。智能下载不会在洞穴中运行。"),
+    RECOMMENDED_WARNING_ALL("Apply all also enables high refresh rate UI, resume playback, update checks, and debounced search.", "“全部应用”还会启用高刷新率界面、继续播放、更新检查和延迟搜索。"),
+    RECOMMENDED_WARNING_SINGLE("You can change these options later in App > Experimental.", "之后可在“应用 > 实验性功能”中更改这些选项。"),
+    RECOMMENDED_ENABLE("Enable", "启用"),
+    PRESET_HOLIDAY("Holiday preset", "节日预设"),
+    PRESET_COMMUNITY("Community preset", "社区预设"),
+    PRESET_HOLIDAY_HELP("Fetch the latest holiday recommendation from the developer's index.", "从开发者索引获取最新的节日推荐。"),
+    PRESET_COMMUNITY_HELP("Fetch the latest community recommendation from the developer's index.", "从开发者索引获取最新的社区推荐。"),
+    PRESET_OPEN_APPEARANCE("Open Appearance", "打开外观设置"),
+    PRESET_LOAD("Load", "加载"),
+    PRESET_LOADING("Loading…", "正在加载……"),
+    PRESET_NO_HOLIDAY("No holiday preset is scheduled for today.", "今天没有安排节日预设。"),
+    PRESET_LOAD_FAILED("Could not load %1\$s preset: %2\$s", "无法加载%1\$s预设：%2\$s"),
+    PRESET_INVALID("Invalid %1\$s preset: %2\$s", "%1\$s预设无效：%2\$s"),
+    PRESET_SOURCE_HOLIDAY("holiday", "节日"),
+    PRESET_SOURCE_COMMUNITY("community", "社区"),
+    PRESET_EXPIRED("The scheduled holiday is no longer active. Load the preset again.", "计划的节日已结束。请重新加载预设。"),
+    PRESET_CONFIRM("Apply %s?", "应用 %s？"),
+    PRESET_CONFIRM_HELP("This replaces your current color stylesheet. Suggested effect: %s. Your theme mode and effect preference are unchanged.", "这将替换当前颜色样式表。建议特效：%s。主题模式和特效偏好不会改变。"),
+    PRESET_HOLIDAY_WARNING("This also enables the incomplete Simplified Chinese interface preview and local diagnostic logging. After %s, the previous stylesheet and language are restored unless you change them yourself.", "这也会启用尚未完成的简体中文界面预览和本地诊断日志。%s 后将恢复之前的样式表和语言，除非你自行更改。"),
+    PRESET_APPLY("Apply", "应用"),
+    EFFECT_AUTO("Follow preset", "跟随预设"),
+    EFFECT_NONE("None", "无"),
+    EFFECT_SNOW("Snow", "雪"),
+    EFFECT_RAIN("Rain", "雨"),
+    EFFECT_CLOUDS("Clouds", "云"),
+    EFFECT_LANTERNS("Lanterns", "灯笼"),
+    EFFECT_BIRDS("Birds", "鸟"),
+    EFFECT_INSECTS("Insects", "昆虫"),
+    EFFECT_LEAVES("Leaves", "落叶"),
+    EFFECT_PETALS("Petals", "花瓣"),
+    EFFECT_STARS("Stars", "星星"),
+    EFFECT_BUBBLES("Bubbles", "气泡"),
+    EFFECT_FIREFLIES("Fireflies", "萤火虫"),
+    // Notification settings.
+    NOTICE_SETTINGS_INTRO("Episode notices use AniList airing information for titles in your library. Airing does not guarantee a playable stream.", "剧集通知使用媒体库作品的 AniList 播出信息。播出并不保证有可播放的视频流。"),
+    NOTICE_SETTINGS_EPISODES("Episode notices", "剧集通知"),
+    NOTICE_SETTINGS_EPISODES_HELP("Add new episodes to the in-app notification feed.", "将新剧集添加到应用内通知列表。"),
+    NOTICE_SETTINGS_RUNNING("Check while AniLife is running", "AniLife 运行时检查"),
+    NOTICE_SETTINGS_RUNNING_HELP("Optional periodic checks on any page; no checks when AniLife has exited.", "可选择在任意页面定期检查；退出 AniLife 后不会检查。"),
+    NOTICE_SETTINGS_INTERVAL("Check interval", "检查间隔"),
+    NOTICE_SETTINGS_INTERVAL_HELP("Controls running-app checks. The feed refreshes every 15 minutes when running-app checks are off.", "控制应用运行时的检查。关闭运行时检查后，通知列表每 15 分钟刷新一次。"),
+    NOTICE_SETTINGS_MINUTES("%s min", "%s 分钟"),
+    NOTICE_SETTINGS_CHECK("Episode check", "剧集检查"),
+    NOTICE_SETTINGS_UNAVAILABLE("Unavailable in this mode.", "此模式下不可用。"),
+    NOTICE_SETTINGS_CHECKING("Checking…", "正在检查……"),
+    NOTICE_SETTINGS_FAILED("Last check failed. Check your connection and try again.", "上次检查失败。请检查网络连接并重试。"),
+    NOTICE_SETTINGS_PREVIOUS(" Last successful check: %s.", " 上次成功检查：%s。"),
+    NOTICE_SETTINGS_SUCCESS("Last successful check: %1\$s; %2\$s new notice(s).", "上次成功检查：%1\$s；%2\$s 条新通知。"),
+    NOTICE_SETTINGS_NONE("No successful check this session.", "本次会话尚未成功检查。"),
+    NOTICE_SETTINGS_CHECK_NOW("Check now", "立即检查"),
+    NOTICE_SETTINGS_DOWNLOADS("Download notices", "下载通知"),
+    NOTICE_SETTINGS_DOWNLOADS_HELP("Add completed and failed downloads to the in-app feed.", "将已完成和失败的下载添加到应用内通知列表。"),
+    NOTICE_SETTINGS_DESKTOP("Desktop pop-ups", "桌面弹出通知"),
+    NOTICE_SETTINGS_DESKTOP_HELP("Show optional operating-system notifications when supported.", "在系统支持时显示可选的操作系统通知。"),
+    NOTICE_SETTINGS_HIDE("Hide pop-up details", "隐藏弹出通知详情"),
+    NOTICE_SETTINGS_HIDE_HELP("Do not show titles in desktop notifications.", "不在桌面通知中显示作品标题。"),
+    NOTICE_SETTINGS_QUIET("Quiet during playback", "播放时静音通知"),
+    NOTICE_SETTINGS_QUIET_HELP("Suppress desktop pop-ups while playing video; notices remain in the feed.", "播放视频时不显示桌面弹出通知；通知仍保留在列表中。"),
+    NOTICE_SETTINGS_TEST("Test desktop pop-up", "测试桌面弹出通知"),
+    NOTICE_SETTINGS_TEST_HELP("Send a generic test notification; system permissions may still suppress it.", "发送通用测试通知；系统权限仍可能阻止其显示。"),
+    NOTICE_SETTINGS_TEST_BUTTON("Test", "测试"),
+    NOTICE_SETTINGS_SENT("Sent to the system. If it did not appear, check notification permissions.", "已发送到系统。如果未显示，请检查通知权限。"),
+    NOTICE_SETTINGS_UNSUPPORTED("System tray notifications are unavailable on this device.", "此设备不支持系统托盘通知。"),
+    NOTICE_SETTINGS_DISABLED("Desktop pop-ups are disabled.", "桌面弹出通知已关闭。"),
+    NOTICE_SETTINGS_PRIVATE("Notifications are suppressed in private mode.", "无痕模式下不显示通知。"),
+    NOTICE_SETTINGS_TEST_FAILED("Could not send the test notification.", "无法发送测试通知。"),
+    NOTICE_SETTINGS_FOOTER("Manage and clear your in-app notification history on the Notifications page. Desktop pop-ups depend on system notification settings.", "可在通知页面管理和清除应用内通知历史。桌面弹出通知受系统通知设置影响。"),
     // Command palette.
     PALETTE_PLACEHOLDER("Search anime or jump to a page…", "搜索动画或跳转到页面…"),
     PALETTE_PAGES("PAGES", "页面"),
@@ -648,6 +742,22 @@ internal enum class UiText(val english: String, val chinese: String) {
         UiLanguage.ENGLISH -> english
         UiLanguage.SIMPLIFIED_CHINESE -> chinese
     }
+}
+
+internal fun effectText(effect: me.enivzoy.anilife.app.data.AppearanceEffect): UiText = when (effect) {
+    me.enivzoy.anilife.app.data.AppearanceEffect.AUTO -> UiText.EFFECT_AUTO
+    me.enivzoy.anilife.app.data.AppearanceEffect.NONE -> UiText.EFFECT_NONE
+    me.enivzoy.anilife.app.data.AppearanceEffect.SNOW -> UiText.EFFECT_SNOW
+    me.enivzoy.anilife.app.data.AppearanceEffect.RAIN -> UiText.EFFECT_RAIN
+    me.enivzoy.anilife.app.data.AppearanceEffect.CLOUDS -> UiText.EFFECT_CLOUDS
+    me.enivzoy.anilife.app.data.AppearanceEffect.LANTERNS -> UiText.EFFECT_LANTERNS
+    me.enivzoy.anilife.app.data.AppearanceEffect.BIRDS -> UiText.EFFECT_BIRDS
+    me.enivzoy.anilife.app.data.AppearanceEffect.INSECTS -> UiText.EFFECT_INSECTS
+    me.enivzoy.anilife.app.data.AppearanceEffect.LEAVES -> UiText.EFFECT_LEAVES
+    me.enivzoy.anilife.app.data.AppearanceEffect.PETALS -> UiText.EFFECT_PETALS
+    me.enivzoy.anilife.app.data.AppearanceEffect.STARS -> UiText.EFFECT_STARS
+    me.enivzoy.anilife.app.data.AppearanceEffect.BUBBLES -> UiText.EFFECT_BUBBLES
+    me.enivzoy.anilife.app.data.AppearanceEffect.FIREFLIES -> UiText.EFFECT_FIREFLIES
 }
 
 internal fun genreText(genre: String, language: UiLanguage): String {

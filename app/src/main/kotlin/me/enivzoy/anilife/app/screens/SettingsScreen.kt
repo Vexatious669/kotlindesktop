@@ -153,6 +153,7 @@ import me.enivzoy.anilife.app.ui.UiLanguage
 import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
+import me.enivzoy.anilife.app.ui.effectText
 import me.enivzoy.anilife.app.ui.caveIcon
 import me.enivzoy.anilife.app.ui.englishOverrideEnabled
 import me.enivzoy.anilife.app.ui.fetchRemoteTheme
@@ -631,31 +632,29 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
     }
 }
 
-private data class Recommendation(
+internal data class Recommendation(
     val setting: RecommendedSetting,
-    val title: String,
-    val description: String,
+    val title: UiText,
+    val description: UiText,
     val page: SettingsPage,
-    val location: String,
+    val location: UiText,
 )
 
-private val recommendations = listOf(
-    Recommendation(RecommendedSetting.SMART_DOWNLOADS, "Smart downloads",
-        "Prepare the next episode while you watch. Experimental: uses bandwidth and storage, may delete older smart downloads, and requires local diagnostic logging. Not active in the Cave.",
-        SettingsPage.App, "App > Experimental"),
-    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, "High Refresh Rate UI",
-        "Smoother interface motion on high-refresh displays; may use more resources. Reduced motion still takes precedence.",
-        SettingsPage.Appearance, "Appearance > Surface and motion"),
-    Recommendation(RecommendedSetting.RESUME_PLAYBACK, "Resume where you left off",
-        "Continue unfinished episodes from your saved position.", SettingsPage.Player, "Player"),
-    Recommendation(RecommendedSetting.CHECK_UPDATES, "Check for updates on launch",
-        "Find newer releases at startup; installation remains your choice.", SettingsPage.App, "App > Updates"),
-    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, "Debounced search",
-        "Wait until you pause typing before searching, reducing unnecessary requests.", SettingsPage.App, "App > Search"),
+internal val recommendations = listOf(
+    Recommendation(RecommendedSetting.SMART_DOWNLOADS, UiText.RECOMMENDED_SMART, UiText.RECOMMENDED_SMART_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_EXPERIMENTAL),
+    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, UiText.RECOMMENDED_REFRESH, UiText.RECOMMENDED_REFRESH_HELP,
+        SettingsPage.Appearance, UiText.RECOMMENDED_LOCATION_MOTION),
+    Recommendation(RecommendedSetting.RESUME_PLAYBACK, UiText.RECOMMENDED_RESUME, UiText.RECOMMENDED_RESUME_HELP,
+        SettingsPage.Player, UiText.PLAYER),
+    Recommendation(RecommendedSetting.CHECK_UPDATES, UiText.RECOMMENDED_UPDATES, UiText.RECOMMENDED_UPDATES_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_UPDATES),
+    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, UiText.RECOMMENDED_SEARCH, UiText.RECOMMENDED_SEARCH_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_SEARCH),
 )
 
 @Composable
-private fun RecommendedSettingsPage(
+internal fun RecommendedSettingsPage(
     settings: AppSettings,
     caveMode: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
@@ -664,19 +663,19 @@ private fun RecommendedSettingsPage(
 ) {
     var pendingConfirmation by remember { mutableStateOf(false) }
     var applyAll by remember { mutableStateOf(false) }
-    SettingsSection("Suggested settings") {
-        SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
-        if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
-        SettingsRow("Apply all", "Turn on all the recommendations below. Other settings stay as they are.") {
-            SettingsButton("Apply all", enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
+    SettingsSection(uiText(UiText.RECOMMENDED_SECTION)) {
+        SettingsNote(uiText(UiText.RECOMMENDED_NOTE))
+        if (caveMode) SettingsNote(uiText(UiText.RECOMMENDED_CAVE_NOTE))
+        SettingsRow(uiText(UiText.RECOMMENDED_APPLY_ALL), uiText(UiText.RECOMMENDED_APPLY_HELP)) {
+            SettingsButton(uiText(UiText.RECOMMENDED_APPLY_ALL), enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
                 applyAll = true
                 pendingConfirmation = true
             }
         }
         recommendations.forEach { recommendation ->
-            SettingsRow(recommendation.title, "${recommendation.description} Recommended: On. ${recommendation.location}.") {
+            SettingsRow(uiText(recommendation.title), uiText(UiText.RECOMMENDED_ROW_HELP, uiText(recommendation.description), uiText(recommendation.location))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsButton("Open ${recommendation.page.title}") { onOpenPage(recommendation.page) }
+                    SettingsButton(uiText(UiText.RECOMMENDED_OPEN, uiText(recommendation.page.titleKey))) { onOpenPage(recommendation.page) }
                     SettingsSwitch(recommendation.setting.isEnabled(settings)) { enabled ->
                         if (recommendation.setting == RecommendedSetting.SMART_DOWNLOADS && enabled) {
                             applyAll = false
@@ -689,8 +688,8 @@ private fun RecommendedSettingsPage(
             }
         }
     }
-    SettingsSection("Recommended presets") {
-        SettingsNote("Applying a recommendation replaces your theme colors; Apply all above does not change them.")
+    SettingsSection(uiText(UiText.RECOMMENDED_PRESETS)) {
+        SettingsNote(uiText(UiText.RECOMMENDED_PRESETS_HELP))
         RemoteThemeSource.entries.forEach { source ->
             RemotePresetLoader(source, onSettingsChange, onOpenAppearance = { onOpenPreset(source) })
         }
@@ -702,11 +701,10 @@ private fun RecommendedSettingsPage(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text(if (applyAll) "Apply recommended settings?" else "Enable Smart downloads?", fontWeight = FontWeight.SemiBold) },
+            title = { Text(uiText(if (applyAll) UiText.RECOMMENDED_CONFIRM_ALL else UiText.RECOMMENDED_CONFIRM_SMART), fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "Smart downloads is experimental. It downloads the next episode using bandwidth and storage and may delete older smart-downloaded episodes according to your existing App > Experimental deletion setting. It also forces local diagnostic logging on while enabled; logs can contain private information. Smart downloads do not run in the Cave. " +
-                        if (applyAll) "Apply all also enables high refresh rate UI, resume playback, update checks, and debounced search." else "You can change these options later in App > Experimental.",
+                    uiText(UiText.RECOMMENDED_WARNING) + " " + uiText(if (applyAll) UiText.RECOMMENDED_WARNING_ALL else UiText.RECOMMENDED_WARNING_SINGLE),
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
                 )
@@ -717,10 +715,10 @@ private fun RecommendedSettingsPage(
                         if (applyAll) applyRecommendedSettings(current) else RecommendedSetting.SMART_DOWNLOADS.setEnabled(current, true)
                     }
                     pendingConfirmation = false
-                }) { Text(if (applyAll) "Apply all" else "Enable", color = AniLifeColors.Primary) }
+                }) { Text(uiText(if (applyAll) UiText.RECOMMENDED_APPLY_ALL else UiText.RECOMMENDED_ENABLE), color = AniLifeColors.Primary) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingConfirmation = false }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+                TextButton(onClick = { pendingConfirmation = false }) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             },
         )
     }
@@ -1960,8 +1958,17 @@ internal fun TrackingProviderSetting(selected: String, onSelect: (String) -> Uni
     }
 }
 
+internal fun notificationTestStatusKey(result: me.enivzoy.anilife.app.data.DesktopNotificationResult?): UiText = when (result) {
+    null -> UiText.NOTICE_SETTINGS_TEST_HELP
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Sent -> UiText.NOTICE_SETTINGS_SENT
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Unsupported -> UiText.NOTICE_SETTINGS_UNSUPPORTED
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Disabled -> UiText.NOTICE_SETTINGS_DISABLED
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.PrivateSuppressed -> UiText.NOTICE_SETTINGS_PRIVATE
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Failed -> UiText.NOTICE_SETTINGS_TEST_FAILED
+}
+
 @Composable
-private fun NotificationSettings(
+internal fun NotificationSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     notifier: me.enivzoy.anilife.app.data.ReleaseNotifier?,
@@ -1969,61 +1976,60 @@ private fun NotificationSettings(
 ) {
     val scope = rememberCoroutineScope()
     val status = notifier?.status?.collectAsState()?.value
-    var testStatus by remember { mutableStateOf<String?>(null) }
-    SettingsNote("Episode notices use AniList airing information for titles in your library. Airing does not guarantee a playable stream.")
-    SettingsRow("Episode notices", "Add new episodes to the in-app notification feed.") {
+    var testStatus by remember { mutableStateOf<me.enivzoy.anilife.app.data.DesktopNotificationResult?>(null) }
+    SettingsNote(uiText(UiText.NOTICE_SETTINGS_INTRO))
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_EPISODES), uiText(UiText.NOTICE_SETTINGS_EPISODES_HELP)) {
         SettingsSwitch(settings.episodeNotifications) { value -> onSettingsChange { it.copy(episodeNotifications = value) } }
     }
-    SettingsRow("Check while AniLife is running", "Optional periodic checks on any page; no checks when AniLife has exited.") {
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_RUNNING), uiText(UiText.NOTICE_SETTINGS_RUNNING_HELP)) {
         SettingsSwitch(settings.backgroundEpisodeChecks) { value -> onSettingsChange { it.copy(backgroundEpisodeChecks = value) } }
     }
-    SettingsRow("Check interval", "Controls running-app checks. The feed refreshes every 15 minutes when running-app checks are off.") {
-        SettingsSegmented(listOf("15" to "15 min", "30" to "30 min", "60" to "60 min"), settings.episodeCheckIntervalMinutes.toString()) { value ->
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_INTERVAL), uiText(UiText.NOTICE_SETTINGS_INTERVAL_HELP)) {
+        SettingsSegmented(listOf("15", "30", "60").map { it to uiText(UiText.NOTICE_SETTINGS_MINUTES, it) }, settings.episodeCheckIntervalMinutes.toString()) { value ->
             onSettingsChange { it.copy(episodeCheckIntervalMinutes = value.toInt()) }
         }
     }
+    val language = LocalUiLanguage.current
     val lastCheck = status?.lastSuccess?.takeIf { it > 0 }?.let {
-        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm"))
+        val formatter = if (language == UiLanguage.SIMPLIFIED_CHINESE) {
+            java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm", java.util.Locale.SIMPLIFIED_CHINESE)
+        } else {
+            java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm")
+        }
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(formatter)
     }
-    SettingsRow("Episode check", when {
-        caveMode -> "Unavailable in this mode."
-        status?.checking == true -> "Checking…"
-        status?.failed == true -> "Last check failed. Check your connection and try again." + (lastCheck?.let { " Last successful check: $it." } ?: "")
-        lastCheck != null -> "Last successful check: $lastCheck; ${status?.added ?: 0} new notice(s)."
-        else -> "No successful check this session."
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_CHECK), when {
+        caveMode -> uiText(UiText.NOTICE_SETTINGS_UNAVAILABLE)
+        status?.checking == true -> uiText(UiText.NOTICE_SETTINGS_CHECKING)
+        status?.failed == true -> uiText(UiText.NOTICE_SETTINGS_FAILED) + (lastCheck?.let { uiText(UiText.NOTICE_SETTINGS_PREVIOUS, it) } ?: "")
+        lastCheck != null -> uiText(UiText.NOTICE_SETTINGS_SUCCESS, lastCheck, status?.added ?: 0)
+        else -> uiText(UiText.NOTICE_SETTINGS_NONE)
     }) {
-        SettingsButton("Check now", enabled = notifier != null && settings.episodeNotifications && !caveMode && status?.checking != true) {
+        SettingsButton(uiText(UiText.NOTICE_SETTINGS_CHECK_NOW), enabled = notifier != null && settings.episodeNotifications && !caveMode && status?.checking != true) {
             scope.launch {
                 try { notifier?.check() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) { /* The notifier exposes the failure in its status. */ }
             }
         }
     }
-    SettingsRow("Download notices", "Add completed and failed downloads to the in-app feed.") {
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_DOWNLOADS), uiText(UiText.NOTICE_SETTINGS_DOWNLOADS_HELP)) {
         SettingsSwitch(settings.downloadNotifications) { value -> onSettingsChange { it.copy(downloadNotifications = value) } }
     }
-    SettingsRow("Desktop pop-ups", "Show optional operating-system notifications when supported.") {
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_DESKTOP), uiText(UiText.NOTICE_SETTINGS_DESKTOP_HELP)) {
         SettingsSwitch(settings.desktopNotifications) { value -> onSettingsChange { it.copy(desktopNotifications = value) } }
     }
-    SettingsRow("Hide pop-up details", "Do not show titles in desktop notifications.") {
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_HIDE), uiText(UiText.NOTICE_SETTINGS_HIDE_HELP)) {
         SettingsSwitch(settings.hideDesktopNotificationDetails) { value -> onSettingsChange { it.copy(hideDesktopNotificationDetails = value) } }
     }
-    SettingsRow("Quiet during playback", "Suppress desktop pop-ups while playing video; notices remain in the feed.") {
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_QUIET), uiText(UiText.NOTICE_SETTINGS_QUIET_HELP)) {
         SettingsSwitch(settings.muteNotificationsDuringPlayback) { value -> onSettingsChange { it.copy(muteNotificationsDuringPlayback = value) } }
     }
-    SettingsRow("Test desktop pop-up", testStatus ?: "Send a generic test notification; system permissions may still suppress it.") {
-        SettingsButton("Test", enabled = settings.desktopNotifications && !caveMode) {
-            testStatus = when (me.enivzoy.anilife.app.data.DesktopNotifications.notify(me.enivzoy.anilife.app.data.DesktopNotificationRequest())) {
-                me.enivzoy.anilife.app.data.DesktopNotificationResult.Sent -> "Sent to the system. If it did not appear, check notification permissions."
-                me.enivzoy.anilife.app.data.DesktopNotificationResult.Unsupported -> "System tray notifications are unavailable on this device."
-                me.enivzoy.anilife.app.data.DesktopNotificationResult.Disabled -> "Desktop pop-ups are disabled."
-                me.enivzoy.anilife.app.data.DesktopNotificationResult.PrivateSuppressed -> "Notifications are suppressed in private mode."
-                me.enivzoy.anilife.app.data.DesktopNotificationResult.Failed -> "Could not send the test notification."
-            }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_TEST), uiText(notificationTestStatusKey(testStatus))) {
+        SettingsButton(uiText(UiText.NOTICE_SETTINGS_TEST_BUTTON), enabled = settings.desktopNotifications && !caveMode) {
+            testStatus = me.enivzoy.anilife.app.data.DesktopNotifications.notify(me.enivzoy.anilife.app.data.DesktopNotificationRequest())
         }
     }
-    SettingsNote("Manage and clear your in-app notification history on the Notifications page. Desktop pop-ups depend on system notification settings.")
+    SettingsNote(uiText(UiText.NOTICE_SETTINGS_FOOTER))
 }
 
 @Composable
@@ -2077,13 +2083,17 @@ internal fun RemotePresetLoader(
 ) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    var themeError by remember { mutableStateOf<String?>(null) }
-    var themeNotice by remember { mutableStateOf<String?>(null) }
+    var themeError by remember { mutableStateOf<Pair<UiText, String?>?>(null) }
+    var themeNotice by remember { mutableStateOf<UiText?>(null) }
     var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
-    SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
+    val sourceName = uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_SOURCE_HOLIDAY else UiText.PRESET_SOURCE_COMMUNITY)
+    SettingsRow(
+        uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_HOLIDAY else UiText.PRESET_COMMUNITY),
+        uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_HOLIDAY_HELP else UiText.PRESET_COMMUNITY_HELP),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onOpenAppearance != null) SettingsButton("Open Appearance", onClick = onOpenAppearance)
-            SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
+            if (onOpenAppearance != null) SettingsButton(uiText(UiText.PRESET_OPEN_APPEARANCE), onClick = onOpenAppearance)
+            SettingsButton(uiText(if (loading) UiText.PRESET_LOADING else UiText.PRESET_LOAD), enabled = !loading) {
                 loading = true
                 themeError = null
                 themeNotice = null
@@ -2092,14 +2102,14 @@ internal fun RemotePresetLoader(
                         val theme = loadTheme(source)
                         if (theme == null) {
                             pendingTheme = null
-                            themeNotice = "No holiday preset is scheduled for today."
+                            themeNotice = UiText.PRESET_NO_HOLIDAY
                         } else {
                             pendingTheme = theme
                         }
                     } catch (failure: java.io.IOException) {
-                        themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                        themeError = UiText.PRESET_LOAD_FAILED to failure.message
                     } catch (failure: IllegalArgumentException) {
-                        themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                        themeError = UiText.PRESET_INVALID to failure.message
                     } finally {
                         loading = false
                     }
@@ -2107,8 +2117,11 @@ internal fun RemotePresetLoader(
             }
         }
     }
-    themeNotice?.let { message -> Text(message, color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
-    themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    themeNotice?.let { message -> Text(uiText(message), color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
+    themeError?.let { (key, detail) ->
+        val message = if (key == UiText.PRESET_EXPIRED) uiText(key) else uiText(key, sourceName, detail.toString())
+        Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp)
+    }
     pendingTheme?.let { theme ->
         AlertDialog(
             onDismissRequest = { pendingTheme = null },
@@ -2116,29 +2129,27 @@ internal fun RemotePresetLoader(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Apply ${theme.preset.name}?") },
+            title = { Text(uiText(UiText.PRESET_CONFIRM, theme.preset.name)) },
             text = {
                 val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
-                val details = if (holiday != null) {
-                    "\n\nThis also enables the incomplete Simplified Chinese interface preview and local diagnostic logging. After ${holiday.endDate}, the previous stylesheet and language are restored unless you change them yourself."
-                } else ""
-                Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.$details")
+                val details = if (holiday != null) "\n\n" + uiText(UiText.PRESET_HOLIDAY_WARNING, holiday.endDate) else ""
+                Text(theme.preset.description + "\n\n" + uiText(UiText.PRESET_CONFIRM_HELP, uiText(effectText(theme.effect))) + details)
             },
             confirmButton = {
                 TextButton(onClick = {
                     val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
                     val today = java.time.LocalDate.now()
                     if (holiday != null && today !in holiday.startDate..holiday.endDate) {
-                        themeError = "The scheduled holiday is no longer active. Load the preset again."
+                        themeError = UiText.PRESET_EXPIRED to null
                     } else {
                         onSettingsChange { settings -> applyConfirmedRemotePreset(settings, source, theme, today) }
                         onApplied()
                     }
                     pendingTheme = null
-                }) { Text("Apply", color = AniLifeColors.Primary) }
+                }) { Text(uiText(UiText.PRESET_APPLY), color = AniLifeColors.Primary) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+                TextButton(onClick = { pendingTheme = null }) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             },
         )
     }
