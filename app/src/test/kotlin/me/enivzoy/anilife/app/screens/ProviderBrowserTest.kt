@@ -25,4 +25,18 @@ class ProviderBrowserTest {
 		assertEquals(listOf(providers[2]), filterProviders(providers, "bad", ImportedProviderState.Invalid))
 		assertEquals(emptyList(), filterProviders(providers, "alpha", ImportedProviderState.Invalid))
 	}
+
+	@Test
+	fun columnsFitWindowAndPagesClampAfterFilteringOrResize() {
+		assertEquals(1, browserGridColumns(5, 100f, 180f))
+		assertEquals(2, browserGridColumns(5, 366f, 180f))
+		assertEquals(5, browserGridColumns(5, 924f, 180f))
+		assertEquals(1, browserGridColumns(1, 2000f, 180f))
+		val pageSize = browserGridColumns(5, 366f, 180f) * 4
+		assertEquals(8, pageSize)
+		assertEquals(3, serverPageCount(20, pageSize))
+		assertEquals(2, serverPageIndex(9, 20, pageSize))
+		assertEquals(0, serverPageIndex(2, 1, pageSize))
+		assertEquals(0, serverPageIndex(1, 0, pageSize))
+	}
 }

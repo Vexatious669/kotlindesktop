@@ -1174,7 +1174,7 @@ private fun AniLifeAppContent(
                         onCheckForUpdates = { scope.launch { checkForUpdates(showUpToDate = true) } },
                         releaseNotifier = releaseNotifier,
                     )
-                    Screen.Providers -> ProvidersScreen(catalog = mediaProviders)
+                    Screen.Providers -> ProvidersScreen(catalog = mediaProviders, settings = settings, onSettingsChange = ::updateSettings)
                     Screen.Notifications -> NotificationsScreen(
                         store = NoticeStoreInstance,
                         notifier = releaseNotifier,

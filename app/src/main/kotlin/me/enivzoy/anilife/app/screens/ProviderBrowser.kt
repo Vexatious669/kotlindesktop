@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.enivzoy.anilife.app.data.BrowserGrid
 import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -50,7 +51,7 @@ internal fun filterProviders(providers: List<ImportedProviderStatus>, query: Str
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, onRemove: (ImportedProviderStatus) -> Unit) {
+internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, gridDensity: String, onGridChange: (String) -> Unit, onRemove: (ImportedProviderStatus) -> Unit) {
 	var query by remember { mutableStateOf("") }
 	var filter by remember { mutableStateOf("all") }
 	var page by remember { mutableIntStateOf(0) }
@@ -58,9 +59,7 @@ internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, onRemove: 
 	var confirming by remember { mutableStateOf(false) }
 	val state = ImportedProviderState.entries.firstOrNull { it.name == filter }
 	val filtered = remember(providers, query, state) { filterProviders(providers, query, state) }
-	val pageSize = 18
-	val currentPage = serverPageIndex(page, filtered.size, pageSize)
-	LaunchedEffect(currentPage) { page = currentPage }
+	val density = BrowserGrid.parse(gridDensity)
 	val selectedItem = providers.firstOrNull { it.module.path == selected }
 
 	Text("Installed providers · ${providers.size}", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
@@ -72,10 +71,14 @@ internal fun ProviderBrowser(providers: List<ImportedProviderStatus>, onRemove: 
 				.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp)).semantics { contentDescription = "Search providers" }.padding(horizontal = 10.dp, vertical = 9.dp),
 			decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search providers...", color = AniLifeColors.MutedForeground, fontSize = 12.sp); inner() } })
 		SettingsDropdown(listOf("all" to "All statuses", "Ready" to "Ready", "Unsupported" to "Unsupported", "Invalid" to "Invalid"), filter) { filter = it; page = 0 }
+		BrowserGridControls(density) { value -> page = 0; onGridChange(value.toString()) }
 	}
 	Text("${filtered.size} matching providers", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
 	BoxWithConstraints(Modifier.fillMaxWidth()) {
-		val columns = minOf(3, (maxWidth.value / 180f).toInt().coerceAtLeast(1))
+		val columns = browserGridColumns(density.columns, maxWidth.value, 180f)
+		val pageSize = columns * density.rows
+		val currentPage = serverPageIndex(page, filtered.size, pageSize)
+		LaunchedEffect(currentPage) { page = currentPage }
 		Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
 			if (filtered.isEmpty()) Text("No providers match this search and filter.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
 			filtered.drop(currentPage * pageSize).take(pageSize).chunked(columns).forEach { row ->

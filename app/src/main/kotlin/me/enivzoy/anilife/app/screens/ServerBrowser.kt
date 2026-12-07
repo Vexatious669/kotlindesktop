@@ -37,10 +37,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.data.AppSettings
+import me.enivzoy.anilife.app.data.BrowserGrid
 import me.enivzoy.anilife.app.data.ServerPreference
 import me.enivzoy.anilife.app.data.ServerPriorityMode
 import me.enivzoy.anilife.app.data.orderedServerPreferences
 import me.enivzoy.anilife.app.ui.AniLifeColors
+
+@Composable
+internal fun BrowserGridControls(grid: BrowserGrid, onChange: (BrowserGrid) -> Unit) {
+	SettingsDropdown((1..5).map { "$it" to "$it ${if (it == 1) "column" else "columns"}" }, grid.columns.toString()) {
+		onChange(grid.copy(columns = it.toInt()))
+	}
+	SettingsDropdown((1..6).map { "$it" to "$it ${if (it == 1) "row" else "rows"}" }, grid.rows.toString()) {
+		onChange(grid.copy(rows = it.toInt()))
+	}
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -63,12 +74,7 @@ internal fun ServerBrowser(
 	val items = remember(ordered, query, filter, audioFilter) { splitServerBrowserItems(ordered, query, filter, audioFilter) }
 	val filtering = query.isNotBlank() || filter != "all" || audioFilter != "all"
 	val matchingPodium = items.podium.count { serverMatches(it, query, filter, audioFilter) }
-	val density = settings.serverGridDensity.takeIf { it in setOf("3x6", "4x5", "5x4") } ?: "3x6"
-	val requestedColumns = density.substringBefore('x').toInt()
-	val pageSize = requestedColumns * density.substringAfter('x').toInt()
-	val currentPage = serverPageIndex(page, items.fallback.size, pageSize)
-	LaunchedEffect(currentPage) { page = currentPage }
-	val pageItems = items.fallback.drop(currentPage * pageSize).take(pageSize)
+	val density = BrowserGrid.parse(settings.serverGridDensity)
 	val selectedItem = ordered.firstOrNull { it.provider == selected?.provider && it.server == selected?.server }
 	fun inspect(key: ServerKey) { selected = key; inspectorOpen = true; message = null }
 	fun close() { inspectorOpen = false; message = null }
@@ -113,11 +119,15 @@ internal fun ServerBrowser(
 		)
 		SettingsDropdown(listOf("all" to "All servers", "enabled" to "Enabled", "disabled" to "Disabled"), filter) { filter = it; page = 0 }
 		SettingsDropdown(listOf("all" to "All audio", "sub" to "Sub", "dub" to "Dub", "both" to "Sub + Dub", "unknown" to "Unknown audio"), audioFilter) { audioFilter = it; page = 0 }
-		SettingsDropdown(listOf("3x6" to "3 × 6", "4x5" to "4 × 5", "5x4" to "5 × 4"), density) { value -> page = 0; onSettingsChange { it.copy(serverGridDensity = value) } }
+		BrowserGridControls(density) { value -> page = 0; onSettingsChange { it.copy(serverGridDensity = value.toString()) } }
 	}
 	Text("Fallback servers · ${items.fallback.size}" + if (filtering && matchingPodium > 0) " · $matchingPodium matching on podium" else "", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
 	BoxWithConstraints(Modifier.fillMaxWidth()) {
-		val columns = minOf(requestedColumns, (maxWidth.value / 145f).toInt().coerceAtLeast(1))
+		val columns = browserGridColumns(density.columns, maxWidth.value, 145f)
+		val pageSize = columns * density.rows
+		val currentPage = serverPageIndex(page, items.fallback.size, pageSize)
+		LaunchedEffect(currentPage) { page = currentPage }
+		val pageItems = items.fallback.drop(currentPage * pageSize).take(pageSize)
 		Column {
 			if (ordered.isEmpty()) SettingsNote("No servers discovered yet. Open an episode or use Discover servers.")
 			else if (items.fallback.isEmpty()) SettingsNote(if (filtering && matchingPodium > 0) "Matching priority servers are highlighted on the podium." else if (filtering) "No servers match this search and filter." else "No fallback servers yet.")
