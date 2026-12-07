@@ -296,6 +296,7 @@ class AnimeVideoProviders(
         onPlayable: (AnimeVideoSource) -> Unit = {},
         findMore: Boolean = false,
         onRemaining: (Int) -> Unit = {},
+        onProviderFailures: (Int) -> Unit = {},
     ): List<AnimeVideoSource> = withContext(Dispatchers.IO) {
         val cacheKey = "$anilistId|$episode|$dub|$adult|${language.orEmpty()}|${fallbackLanguage.orEmpty()}|${malId ?: 0}|${titles.distinct().joinToString("\u0001")}"
         val mutex = requestMutexes.computeIfAbsent("$anilistId|$episode|$dub|$adult|${malId ?: 0}") { Mutex() }
@@ -359,12 +360,13 @@ class AnimeVideoProviders(
                 ProviderLog.warn("WebAssembly provider lookup failed episode=$episode dub=$dub", failure)
                 throw IllegalStateException("Could not search video providers.", failure)
             }
-            if (budgetExhausted && selected.isEmpty()) {
+            if (budgetExhausted && selected.isEmpty() && (!findMore || completed == 0)) {
                 throw IllegalStateException("The provider search timed out. Try again.")
             }
-            if (completed > 0 && failed == completed && selected.isEmpty()) {
+            if (!findMore && completed > 0 && failed == completed && selected.isEmpty()) {
                 throw IllegalStateException("The provider search failed. Check your connection and try again.")
             }
+            onProviderFailures(failed)
             val combined = mergeVideoSources(prioritizeAudioLanguage(previousSources + selected, language, fallbackLanguage))
                 .filter(::isLikelyPlayableStream)
             onRemaining(names.count { (adult || !isNsfwProviderName(it)) && it.lowercase() !in attempted })

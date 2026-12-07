@@ -203,31 +203,44 @@ fun AnimeWatchScreen(
         searchStatus = "Searching for more servers..."
         searchJob = scope.launch {
             try {
-                var left = 0
-                val found = providers.sources(
-                    anilistId = anilistId,
-                    malId = detail.malId,
-                    titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms,
-                    episode = episode,
-                    dub = dub,
-                    adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
-                    language = preferredLanguage,
-                    fallbackLanguage = fallbackLanguage,
-                    findMore = true,
-                    onProgress = { attempt, total ->
-                        scope.launch { if (generation == searchGeneration) searchStatus = "Searching servers ($attempt of $total)..." }
+                var failed = 0
+                searchServerBatches(
+                    automatic = false,
+                    lookup = {
+                        var left = 0
+                        val found = providers.sources(
+                            anilistId = anilistId,
+                            malId = detail.malId,
+                            titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms,
+                            episode = episode,
+                            dub = dub,
+                            adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
+                            language = preferredLanguage,
+                            fallbackLanguage = fallbackLanguage,
+                            findMore = true,
+                            onProgress = { attempt, total ->
+                                scope.launch { if (generation == searchGeneration) searchStatus = "Searching batch ($attempt of $total)..." }
+                            },
+                            onRemaining = { left = it },
+                            onProviderFailures = { failed += it },
+                        )
+                        found to left
                     },
-                    onRemaining = { left = it },
+                    apply = { found, left ->
+                        if (generation != searchGeneration) throw CancellationException("Search superseded")
+                        sources = me.enivzoy.anilife.app.data.prioritizeServers(
+                            me.enivzoy.anilife.app.data.mergeVideoSources(sources + found), currentServerPriority,
+                        )
+                        searchStatus = "Searching servers: $left providers remaining..."
+                        if (sources.isNotEmpty()) error = null
+                        false
+                    },
                 )
                 if (generation != searchGeneration) return@launch
-                sources = me.enivzoy.anilife.app.data.prioritizeServers(
-                    me.enivzoy.anilife.app.data.mergeVideoSources(sources + found), currentServerPriority,
-                )
-                searchStatus = if (left == 0) "No more providers to search." else "Search complete: $left providers remaining."
-                if (sources.isNotEmpty()) error = null
+                searchStatus = if (failed > 0) "Search complete. $failed providers could not be checked." else "Search complete. No more providers to search."
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: Throwable) {
+            } catch (failure: Exception) {
                 if (generation == searchGeneration) searchStatus = "Couldn't search servers: ${failure.message ?: "unknown error"}"
             } finally {
                 if (generation == searchGeneration) {
