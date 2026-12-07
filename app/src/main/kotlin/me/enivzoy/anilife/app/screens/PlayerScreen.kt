@@ -135,7 +135,7 @@ fun PlayerScreen(
     providerStatus: String? = null,
     playbackNotice: String? = null,
     canFindMore: Boolean = false,
-    onFindMore: suspend ((Int, Int) -> Unit) -> Pair<List<AnimeVideoSource>, Int> = { emptyList<AnimeVideoSource>() to 0 },
+    onFindMore: suspend ((Int, Int) -> Unit) -> Triple<List<AnimeVideoSource>, Int, Int> = { Triple(emptyList(), 0, 0) },
     onMoreSources: (List<AnimeVideoSource>, Set<String>?) -> Boolean = { _, _ -> false },
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
@@ -250,25 +250,33 @@ fun PlayerScreen(
         searchStatus = "Searching for more servers..."
         searchJob = scope.launch {
             try {
-                val (left, switched) = searchOneServerBatch(
+                val automatic = failed != null
+                var failedProviders = 0
+                val (left, switched) = searchServerBatches(
+                    automatic = automatic,
                     lookup = {
-                        latestFindMore.value { attempt, total ->
+                        val (found, remainingProviders, failures) = latestFindMore.value { attempt, total ->
                             scope.launch {
-                                if (generation == searchGeneration) searchStatus = "Searching servers ($attempt of $total)..."
+                                if (generation == searchGeneration) searchStatus = "Searching batch ($attempt of $total)..."
                             }
                         }
+                        failedProviders += failures
+                        found to remainingProviders
                     },
-                    apply = { found ->
+                    apply = { found, remainingProviders ->
                         if (generation != searchGeneration) throw kotlinx.coroutines.CancellationException("Search superseded")
+                        remaining = remainingProviders
+                        searchStatus = "Searching servers: $remainingProviders providers remaining..."
                         latestMoreSources.value(found, pendingFailure)
                     },
                 )
                 if (generation != searchGeneration) return@launch
                 remaining = left
-                searchStatus = serverSearchFinishedStatus(switched, pendingFailure != null, left)
+                val status = serverSearchFinishedStatus(switched, pendingFailure != null, left)
+                searchStatus = if (failedProviders > 0) "$status $failedProviders providers could not be checked." else status
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (failure: Throwable) {
+            } catch (failure: Exception) {
                 if (generation == searchGeneration) searchStatus = "Couldn't search servers: ${failure.message ?: "unknown error"}"
             } finally {
                 if (generation == searchGeneration) {
@@ -1309,14 +1317,6 @@ internal fun PlayerUpNextCard(
             }
         }
     }
-}
-
-internal suspend fun <T> searchOneServerBatch(
-    lookup: suspend () -> Pair<T, Int>,
-    apply: (T) -> Boolean,
-): Pair<Int, Boolean> {
-    val (sources, remaining) = lookup()
-    return remaining to apply(sources)
 }
 
 internal fun serverSearchFinishedStatus(switched: Boolean, automatic: Boolean, remaining: Int): String = when {

@@ -1833,13 +1833,14 @@ private fun ServerSettings(
     LaunchedEffect(Unit) {
         if (settings.serverPriority.isEmpty() || settings.serverPriority.all { it.audioKinds.isEmpty() }) discover()
     }
-    SettingsSection("Server priority") {
-        SettingsNote("The first three enabled servers are primary, secondary and tertiary. Results vary by episode; discovered audio and languages are historical observations, not availability guarantees. Disabling a server does not stop a stream already playing.")
+    ServerBrowser(settings, onSettingsChange) {
         SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
-        discoveryMessage?.let { SettingsNote(it) }
-        ServerBrowser(settings, onSettingsChange)
-        SettingsNote("Playback can retry available alternatives and search for more servers when needed. Manage provider modules on the Providers screen.")
     }
+    discoveryMessage?.let { SettingsNote(it) }
+    Text(
+        "Audio and languages are previously observed, not availability guarantees. Disabling a server does not stop a stream already playing.",
+        color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp),
+    )
 }
 
 @Composable

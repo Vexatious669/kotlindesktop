@@ -4,19 +4,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,9 +29,14 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,8 +49,13 @@ import me.enivzoy.anilife.app.data.ServerPriorityMode
 import me.enivzoy.anilife.app.data.orderedServerPreferences
 import me.enivzoy.anilife.app.ui.AniLifeColors
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ServerBrowser(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+internal fun ServerBrowser(
+	settings: AppSettings,
+	onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+	discoveryAction: @Composable () -> Unit,
+) {
 	var query by remember { mutableStateOf("") }
 	var filter by remember { mutableStateOf("all") }
 	var audioFilter by remember { mutableStateOf("all") }
@@ -53,107 +67,89 @@ internal fun ServerBrowser(settings: AppSettings, onSettingsChange: ((AppSetting
 	val ordered = remember(settings.serverPriority, settings.serverPriorityMode) {
 		orderedServerPreferences(settings.serverPriority, settings.serverPriorityMode)
 	}
-	val active = remember(ordered) { ordered.filter { it.enabled } }
-	val filtered = remember(ordered, query, filter, audioFilter) {
-		ordered.filter { item ->
-			val matchesAudio = when (audioFilter) {
-				"sub" -> "sub" in item.audioKinds
-				"dub" -> "dub" in item.audioKinds
-				"both" -> "sub" in item.audioKinds && "dub" in item.audioKinds
-				"unknown" -> item.audioKinds.isEmpty()
-				else -> true
-			}
-			(filter == "all" || (filter == "enabled") == item.enabled) && matchesAudio &&
-				(item.provider.contains(query.trim(), true) || item.server.contains(query.trim(), true))
-		}
-	}
+	val items = remember(ordered, query, filter, audioFilter) { splitServerBrowserItems(ordered, query, filter, audioFilter) }
+	val filtering = query.isNotBlank() || filter != "all" || audioFilter != "all"
+	val matchingPodium = items.podium.count { serverMatches(it, query, filter, audioFilter) }
 	val density = settings.serverGridDensity.takeIf { it in setOf("3x6", "4x5", "5x4") } ?: "3x6"
 	val requestedColumns = density.substringBefore('x').toInt()
 	val pageSize = requestedColumns * density.substringAfter('x').toInt()
-	val currentPage = serverPageIndex(page, filtered.size, pageSize)
+	val currentPage = serverPageIndex(page, items.fallback.size, pageSize)
 	LaunchedEffect(currentPage) { page = currentPage }
-	val pageItems = filtered.drop(currentPage * pageSize).take(pageSize)
+	val pageItems = items.fallback.drop(currentPage * pageSize).take(pageSize)
 	val selectedItem = ordered.firstOrNull { it.provider == selected?.provider && it.server == selected?.server }
+	fun inspect(key: ServerKey) { selected = key; inspectorOpen = true; message = null }
+	fun close() { inspectorOpen = false; message = null }
 
-	Row(Modifier.fillMaxWidth().padding(top = 20.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-		Text("Priority podium", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
-		SettingsButton(if (inspectorOpen) "Hide inspector" else "Inspector") { inspectorOpen = !inspectorOpen; message = null }
-	}
-	BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-		if (maxWidth < 480.dp) {
-			Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-				repeat(3) { index -> PodiumSlot(index, active.getOrNull(index)) { selected = it; inspectorOpen = true; message = null } }
-			}
-		} else {
-			Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-				repeat(3) { index ->
-					Column(Modifier.weight(1f)) { PodiumSlot(index, active.getOrNull(index)) { selected = it; inspectorOpen = true; message = null } }
-				}
-			}
-		}
-	}
-	OutlinedTextField(
-		value = query,
-		onValueChange = { query = it; page = 0 },
-		label = { Text("Search servers or providers") },
-		singleLine = true,
-		modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-	)
-	Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-		Text("Filter", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		SettingsDropdown(listOf("all" to "All servers", "enabled" to "Enabled", "disabled" to "Disabled"), filter) { filter = it; page = 0 }
-		Text("Previously observed audio", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		SettingsDropdown(listOf("all" to "All audio", "sub" to "Sub (includes Sub + Dub)", "dub" to "Dub (includes Sub + Dub)", "both" to "Sub + Dub", "unknown" to "Unknown audio"), audioFilter) { audioFilter = it; page = 0 }
-		Text("Priority order", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		SettingsDropdown(listOf("MANUAL" to "Manual", "PREFER_SUB_DUB" to "Auto: Prefer Sub + Dub", "PREFER_SUB" to "Auto: Prefer Sub"), settings.serverPriorityMode.name) { value ->
-			if (value != settings.serverPriorityMode.name) page = 0
+	FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+		Text("Server priority", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 8.dp))
+		SettingsDropdown(listOf("MANUAL" to "Manual", "PREFER_SUB_DUB" to "Auto: Sub + Dub", "PREFER_SUB" to "Auto: Sub"), settings.serverPriorityMode.name) { value ->
+			page = 0
 			onSettingsChange { it.copy(serverPriorityMode = ServerPriorityMode.valueOf(value)) }
 		}
-		Text("Grid density (columns × rows)", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
-		SettingsDropdown(listOf("3x6" to "3 × 6", "4x5" to "4 × 5", "5x4" to "5 × 4"), density) { value ->
-			page = 0
-			onSettingsChange { it.copy(serverGridDensity = value) }
-		}
+		discoveryAction()
+		SettingsButton("Inspector") { inspectorOpen = true; message = null }
 	}
-	SettingsNote("Automatic modes use previously observed audio: Sub + Dub first prefers both, while Sub first treats sub-only and both equally. Unknown audio follows known audio. Manual order breaks ties and is preserved. Pins hold an absolute position, including disabled servers; manual moves skip pins.")
-	BoxWithConstraints(Modifier.fillMaxWidth()) {
-		val sideInspector = inspectorOpen && maxWidth >= 900.dp
-		val gridWidth = if (sideInspector) maxWidth - 300.dp else maxWidth
-		val columns = minOf(requestedColumns, (gridWidth.value / 150f).toInt().coerceAtLeast(1))
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-			Column(Modifier.weight(1f)) {
-				if (ordered.isEmpty()) SettingsNote("No servers discovered yet. Open an episode or use Discover servers.")
-				else if (filtered.isEmpty()) SettingsNote("No servers match this search and filter.")
-				pageItems.chunked(columns).forEach { row ->
-					Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-						row.forEach { item ->
-							Column(Modifier.weight(1f)) {
-								ServerCard(item, active.indexOf(item)) { selected = ServerKey(item.provider, item.server); inspectorOpen = true; message = null }
-							}
-						}
-						repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+	Text("Automatic order uses observed audio; manual order breaks ties. Pins keep their positions.", color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(10.dp)).padding(8.dp)) {
+		Text("PRIORITY PODIUM", color = AniLifeColors.MutedForeground, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, modifier = Modifier.padding(bottom = 6.dp))
+		BoxWithConstraints(Modifier.fillMaxWidth()) {
+			if (maxWidth < 400.dp) {
+				Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+					repeat(3) { index ->
+						val item = items.podium.getOrNull(index)
+						PodiumSlot(index, item, filtering && item != null && serverMatches(item, query, filter, audioFilter), ::inspect)
 					}
 				}
-				Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-					SettingsButton("Previous page", enabled = currentPage > 0) { page = currentPage - 1 }
-					Text("${currentPage + 1} / ${serverPageCount(filtered.size, pageSize)}", color = AniLifeColors.Foreground, modifier = Modifier.padding(top = 8.dp))
-					SettingsButton("Next page", enabled = currentPage + 1 < serverPageCount(filtered.size, pageSize)) { page = currentPage + 1 }
-				}
-			}
-			if (sideInspector) {
-				Column(Modifier.width(288.dp)) {
-					InspectorContent(selectedItem, ordered, settings, message, { inspectorOpen = false; message = null }, { message = it }, onSettingsChange)
+			} else {
+				Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+					repeat(3) { index ->
+						val item = items.podium.getOrNull(index)
+						Box(Modifier.weight(1f)) { PodiumSlot(index, item, filtering && item != null && serverMatches(item, query, filter, audioFilter), ::inspect) }
+					}
 				}
 			}
 		}
 	}
+	FlowRow(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+		BasicTextField(
+			value = query, onValueChange = { query = it; page = 0 }, singleLine = true,
+			textStyle = TextStyle(color = AniLifeColors.Foreground, fontSize = 12.sp), cursorBrush = SolidColor(AniLifeColors.Primary),
+			modifier = Modifier.widthIn(min = 160.dp, max = 210.dp).clip(RoundedCornerShape(8.dp)).background(AniLifeColors.SettingsControl)
+				.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp)).semantics { contentDescription = "Search servers or providers" }.padding(horizontal = 10.dp, vertical = 9.dp),
+			decorationBox = { inner -> Box { if (query.isEmpty()) Text("Search servers...", color = AniLifeColors.MutedForeground, fontSize = 12.sp); inner() } },
+		)
+		SettingsDropdown(listOf("all" to "All servers", "enabled" to "Enabled", "disabled" to "Disabled"), filter) { filter = it; page = 0 }
+		SettingsDropdown(listOf("all" to "All audio", "sub" to "Sub", "dub" to "Dub", "both" to "Sub + Dub", "unknown" to "Unknown audio"), audioFilter) { audioFilter = it; page = 0 }
+		SettingsDropdown(listOf("3x6" to "3 × 6", "4x5" to "4 × 5", "5x4" to "5 × 4"), density) { value -> page = 0; onSettingsChange { it.copy(serverGridDensity = value) } }
+	}
+	Text("Fallback servers · ${items.fallback.size}" + if (filtering && matchingPodium > 0) " · $matchingPodium matching on podium" else "", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, modifier = Modifier.padding(bottom = 6.dp))
 	BoxWithConstraints(Modifier.fillMaxWidth()) {
-		if (inspectorOpen && maxWidth < 900.dp) {
-			Dialog(onDismissRequest = { inspectorOpen = false; message = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-				Column(Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 600.dp)
-					.clip(RoundedCornerShape(12.dp)).background(AniLifeColors.Card)
-					.verticalScroll(rememberScrollState()).padding(12.dp)) {
-					InspectorContent(selectedItem, ordered, settings, message, { inspectorOpen = false; message = null }, { message = it }, onSettingsChange)
+		val columns = minOf(requestedColumns, (maxWidth.value / 145f).toInt().coerceAtLeast(1))
+		Column {
+			if (ordered.isEmpty()) SettingsNote("No servers discovered yet. Open an episode or use Discover servers.")
+			else if (items.fallback.isEmpty()) SettingsNote(if (filtering && matchingPodium > 0) "Matching priority servers are highlighted on the podium." else if (filtering) "No servers match this search and filter." else "No fallback servers yet.")
+			pageItems.chunked(columns).forEach { row ->
+				Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+					row.forEach { item ->
+						Box(Modifier.weight(1f)) { ServerCard(item, ordered.indexOf(item) + 1) { inspect(ServerKey(item.provider, item.server)) } }
+					}
+					repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+				}
+			}
+			Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+				SettingsButton("Previous", enabled = currentPage > 0) { page = currentPage - 1 }
+				Text("${currentPage + 1} / ${serverPageCount(items.fallback.size, pageSize)}", color = AniLifeColors.MutedForeground, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
+				SettingsButton("Next", enabled = currentPage + 1 < serverPageCount(items.fallback.size, pageSize)) { page = currentPage + 1 }
+			}
+		}
+	}
+	if (inspectorOpen) {
+		Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+			Box(Modifier.fillMaxSize()) {
+				Box(Modifier.fillMaxSize().background(AniLifeColors.Scrim).clickable(onClickLabel = "Close inspector", onClick = ::close))
+				Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(max = 400.dp).fillMaxWidth(0.9f)
+					.background(AniLifeColors.Card).verticalScroll(rememberScrollState()).padding(12.dp)) {
+					InspectorContent(selectedItem, ordered, settings, message, ::close, { message = it }, onSettingsChange)
 				}
 			}
 		}
@@ -161,28 +157,47 @@ internal fun ServerBrowser(settings: AppSettings, onSettingsChange: ((AppSetting
 }
 
 @Composable
-private fun PodiumSlot(index: Int, item: ServerPreference?, select: (ServerKey) -> Unit) {
+private fun PodiumSlot(index: Int, item: ServerPreference?, matches: Boolean, select: (ServerKey) -> Unit) {
 	val title = listOf("Primary", "Secondary", "Tertiary")[index]
-	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(AniLifeColors.SettingsControl)
-		.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(10.dp))
-		.then(if (item != null) Modifier.clickable(role = Role.Button) { select(ServerKey(item.provider, item.server)) } else Modifier)
-		.padding(10.dp)) {
-		Text(title, color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-		Text(item?.let { "${it.provider} / ${it.server}" } ?: "Not assigned", color = AniLifeColors.Foreground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+	val accent = listOf(AniLifeColors.Primary, AniLifeColors.Success, AniLifeColors.Warning)[index]
+	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(AniLifeColors.SettingsControl)
+		.border(1.dp, if (matches) AniLifeColors.Primary else AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
+		.then(if (item != null) Modifier.clickable(role = Role.Button, onClickLabel = "Inspect $title server ${item.server}") { select(ServerKey(item.provider, item.server)) } else Modifier)
+		.padding(8.dp)) {
+		Text("${listOf("P", "S", "T")[index]}  $title" + if (matches) " · Match" else "", color = accent, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, maxLines = 1)
+		Text(item?.server ?: "Not assigned", color = AniLifeColors.Foreground, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+		Text(item?.let { "${it.provider} · Inspect" } ?: "No enabled server", color = AniLifeColors.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
 	}
 }
 
 @Composable
-private fun ServerCard(item: ServerPreference, rank: Int, select: () -> Unit) {
-	val status = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(rank) ?: "Enabled"
-	Column(Modifier.fillMaxWidth().heightIn(min = 88.dp).clip(RoundedCornerShape(10.dp))
-		.background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Card)
-		.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(10.dp))
-		.clickable(role = Role.Button, onClickLabel = "Inspect ${item.provider} ${item.server}", onClick = select).padding(10.dp)) {
-		Text(item.server, color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
-		Text(item.provider, color = AniLifeColors.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
-		Text(status + if (item.pinnedPosition != null) " · Pinned" else "", color = AniLifeColors.Primary, fontSize = 11.sp)
+private fun ServerCard(item: ServerPreference, ordinal: Int, select: () -> Unit) {
+	val audio = when {
+		"sub" in item.audioKinds && "dub" in item.audioKinds -> "Sub + Dub"
+		"sub" in item.audioKinds -> "Sub"
+		"dub" in item.audioKinds -> "Dub"
+		else -> "Unknown"
 	}
+	Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+		.background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Card)
+		.border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
+		.clickable(role = Role.Button, onClickLabel = "Inspect ${item.provider} ${item.server}", onClick = select).padding(7.dp)) {
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+			ServerBadge("#$ordinal")
+			Text(item.server, color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
+		}
+		Text(item.provider, color = AniLifeColors.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+			ServerBadge(audio)
+			Text((if (!item.enabled) "Disabled" else "") + (if (item.pinnedPosition != null) " Pinned" else ""), color = AniLifeColors.MutedForeground, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp)
+		}
+	}
+}
+
+@Composable
+private fun ServerBadge(label: String) {
+	Text(label, color = AniLifeColors.Primary, fontSize = 10.sp, maxLines = 1,
+		modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(AniLifeColors.Muted).padding(horizontal = 4.dp, vertical = 1.dp))
 }
 
 @Composable
@@ -220,7 +235,10 @@ private fun ServerInspector(
 	Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(12.dp))
 		.background(AniLifeColors.Card).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(12.dp)).padding(12.dp),
 		verticalArrangement = Arrangement.spacedBy(8.dp)) {
-		Text("Server inspector", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold)
+		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+			Text("Server inspector", color = AniLifeColors.Foreground, fontWeight = FontWeight.SemiBold)
+			SettingsButton("Close", onClick = close)
+		}
 		Text("${item.provider} / ${item.server}", color = AniLifeColors.Foreground)
 		Text("Previously observed: ${serverAudioSummary(item)}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
 		Text(if (item.enabled) "Enabled for playback and downloads" else "Disabled for playback and downloads", color = AniLifeColors.MutedForeground, fontSize = 12.sp)

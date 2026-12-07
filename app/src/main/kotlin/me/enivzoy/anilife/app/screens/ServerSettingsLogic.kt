@@ -7,6 +7,30 @@ import me.enivzoy.anilife.app.data.orderedServerPreferences
 internal fun serverPageCount(count: Int, pageSize: Int): Int = maxOf(1, (count + pageSize - 1) / pageSize)
 internal fun serverPageIndex(page: Int, count: Int, pageSize: Int): Int = page.coerceIn(0, serverPageCount(count, pageSize) - 1)
 
+internal data class ServerBrowserItems(val podium: List<ServerPreference>, val fallback: List<ServerPreference>)
+
+internal fun serverMatches(item: ServerPreference, query: String, filter: String, audioFilter: String): Boolean {
+    val matchesAudio = when (audioFilter) {
+        "sub" -> "sub" in item.audioKinds
+        "dub" -> "dub" in item.audioKinds
+        "both" -> "sub" in item.audioKinds && "dub" in item.audioKinds
+        "unknown" -> item.audioKinds.isEmpty()
+        else -> true
+    }
+    return (filter == "all" || (filter == "enabled") == item.enabled) && matchesAudio &&
+        (item.provider.contains(query.trim(), true) || item.server.contains(query.trim(), true))
+}
+
+internal fun splitServerBrowserItems(ordered: List<ServerPreference>, query: String, filter: String, audioFilter: String): ServerBrowserItems {
+    val podium = ordered.filter { it.enabled }.take(3)
+    var enabledSeen = 0
+    val fallback = ordered.filter { item ->
+        val onPodium = item.enabled && ++enabledSeen <= 3
+        !onPodium && serverMatches(item, query, filter, audioFilter)
+    }
+    return ServerBrowserItems(podium, fallback)
+}
+
 internal fun toggleServerPin(rows: List<ServerPreference>, mode: ServerPriorityMode, key: ServerKey): List<ServerPreference>? {
     val index = rows.indexOfFirst { it.provider == key.provider && it.server == key.server }
     if (index < 0) return null

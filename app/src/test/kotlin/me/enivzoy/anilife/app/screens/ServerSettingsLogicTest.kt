@@ -16,6 +16,32 @@ class ServerSettingsLogicTest {
 	)
 
 	@Test
+	fun browserSplitsBeforeFilteringAndKeepsDisabledRows() {
+		val values = listOf(
+			ServerPreference("p", "one", audioKinds = setOf("sub", "dub")),
+			ServerPreference("p", "off", enabled = false, pinnedPosition = 1),
+			ServerPreference("p", "two", audioKinds = setOf("sub")),
+			ServerPreference("p", "three"),
+			ServerPreference("other", "four", audioKinds = setOf("dub")),
+		)
+		val all = splitServerBrowserItems(values, "", "all", "all")
+		assertEquals(listOf("one", "two", "three"), all.podium.map { it.server })
+		assertEquals(listOf("off", "four"), all.fallback.map { it.server })
+		assertEquals(listOf("off"), splitServerBrowserItems(values, "", "disabled", "all").fallback.map { it.server })
+		assertEquals(listOf("four"), splitServerBrowserItems(values, " OTHER ", "enabled", "dub").fallback.map { it.server })
+		val search = splitServerBrowserItems(values, "ONE", "all", "sub")
+		assertEquals(emptyList(), search.fallback)
+		assertEquals(listOf("one"), search.podium.filter { serverMatches(it, "ONE", "all", "sub") }.map { it.server })
+		assertEquals(false, serverMatches(values.first(), "one", "disabled", "all"))
+		assertEquals(true, serverMatches(values.first(), "", "all", "both"))
+		assertEquals(false, serverMatches(values[2], "", "all", "both"))
+		assertEquals(true, serverMatches(values[3], "", "all", "unknown"))
+		assertEquals(listOf("off"), splitServerBrowserItems(values.take(2), "", "all", "all").fallback.map { it.server })
+		val duplicateDisabled = values[0].copy(enabled = false)
+		assertEquals(listOf(duplicateDisabled), splitServerBrowserItems(listOf(values[0], duplicateDisabled), "", "all", "all").fallback)
+	}
+
+	@Test
 	fun automaticOrderRetainsPinAndManualOrder() {
 		val observed = rows.map { when (it.server) {
 			"C" -> it.copy(audioKinds = setOf("dub"))

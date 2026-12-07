@@ -8,6 +8,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 class PlayerScreenTest {
@@ -19,7 +23,7 @@ class PlayerScreenTest {
             calls++
             listOf("source-$calls") to 8
         }
-        val (remaining, switched) = searchOneServerBatch(lookup) { sources ->
+        val (remaining, switched) = searchServerBatches(automatic = true, lookup = lookup) { sources, _ ->
             applied = sources
             false
         }
@@ -28,11 +32,49 @@ class PlayerScreenTest {
         assertFalse(switched)
         assertEquals(8, remaining)
         assertEquals("No playable fallback found. Select Find more servers to search 8 remaining providers.", serverSearchFinishedStatus(switched, true, remaining))
-        searchOneServerBatch(lookup) { true }
+        searchServerBatches(automatic = true, lookup = lookup) { _, _ -> true }
         assertEquals(2, calls)
         assertEquals("No more providers to search.", serverSearchFinishedStatus(false, true, 0))
         assertEquals("Found another server.", serverSearchFinishedStatus(true, true, 3))
         assertEquals("Search complete: 3 providers remaining.", serverSearchFinishedStatus(false, false, 3))
+    }
+
+    @Test
+    fun manualSearchPublishesEachBatchUntilAllProvidersChecked() = runBlocking {
+        val results = mutableListOf<Int>()
+        var calls = 0
+        val (remaining, switched) = searchServerBatches(
+            automatic = false,
+            lookup = { calls++; calls to (32 - calls * 4) },
+        ) { batch, _ -> results += batch; false }
+        assertEquals((1..8).toList(), results)
+        assertEquals(0, remaining)
+        assertFalse(switched)
+    }
+
+    @Test
+    fun manualCancellationKeepsAlreadyPublishedResults() = runBlocking {
+        val published = mutableListOf<Int>()
+        val nextBatchStarted = CompletableDeferred<Unit>()
+        var calls = 0
+        val job = launch {
+            searchServerBatches(automatic = false, lookup = {
+                calls++
+                if (calls == 2) { nextBatchStarted.complete(Unit); CompletableDeferred<Unit>().await() }
+                calls to 4
+            }) { batch, _ -> published += batch; false }
+        }
+        nextBatchStarted.await()
+        job.cancelAndJoin()
+        assertEquals(listOf(1), published)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun searchFailsExplicitlyIfRemainingCountDoesNotDecrease() = runBlocking {
+        assertFailsWith<IllegalStateException> {
+            searchServerBatches(automatic = false, lookup = { Unit to 4 }) { _, _ -> false }
+        }
     }
 
     @Test

@@ -1333,6 +1333,7 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                 val languages = playerLookupLanguages["$isSillyMode:${anime.id}:$episode:${onlineAudio.lowercase()}"]
                                     ?: ((audioPreferences.get(anime.id) ?: settingsNow.preferredAudioLanguage) to settingsNow.preferredAudioLanguage)
                                 var remaining = 0
+                                var failures = 0
                                 val found = animeVideoProviders.sources(
                                     anilistId = anime.id,
                                     malId = anime.malId,
@@ -1345,8 +1346,9 @@ alternatives = me.enivzoy.anilife.app.data.prioritizeServers(target.alternatives
                                     findMore = true,
                                     onProgress = progress,
                                     onRemaining = { remaining = it },
+                                    onProviderFailures = { failures = it },
                                 )
-                                found to remaining
+                                Triple(found, remaining, failures)
                             },
                             onMoreSources = { found, failed ->
                                 val now = screen as? Screen.Player
