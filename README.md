@@ -32,7 +32,7 @@ Provider availability varies. **Only import providers you trust.** Experimental 
 
 ## Install
 
-Download a build from [Releases](../../releases):
+Download a build from [Releases](https://github.com/anilifecommunity/kotlindesktop/releases):
 
 - **Base MSI or EXE:** Per-user install, normally at `%LOCALAPPDATA%\AniLifeApp`. Choose a dedicated, writable folder.
 - **Portable MSI:** Separate per-user install, normally at `%LOCALAPPDATA%\AniLifePortableApp`, without shortcuts.
