@@ -2,9 +2,9 @@
 
 Discover, watch and keep track of anime in one Windows desktop app.
 
-[![Build status](https://github.com/Vexatious669/kotlindesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Vexatious669/kotlindesktop/actions/workflows/build.yml?query=branch%3Amain)
-[![Latest version tag](https://img.shields.io/github/v/tag/Vexatious669/kotlindesktop?include_prereleases&sort=semver&label=latest%20tag)](https://github.com/Vexatious669/kotlindesktop/tags)
-[![Downloads](https://img.shields.io/badge/downloads-releases-2ea44f)](https://github.com/Vexatious669/kotlindesktop/releases)
+[![Build status](https://github.com/anilifecommunity/kotlindesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/anilifecommunity/kotlindesktop/actions/workflows/build.yml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?label=latest%20release)](https://github.com/anilifecommunity/kotlindesktop/releases/latest)
+[![Last commit](https://img.shields.io/github/last-commit/anilifecommunity/kotlindesktop/main?label=last%20commit)](https://github.com/anilifecommunity/kotlindesktop/commits/main)
 [![Windows x86-64](https://img.shields.io/badge/platform-Windows%20x86--64-0078D4?logo=windows&logoColor=white)](#install)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin&logoColor=white)](#build-from-source)
 
@@ -14,58 +14,21 @@ AniLife uses AniList for show information and libmpv for playback. Streams come 
 
 ## Highlights
 
-- **Discover anime:** Search AniList, browse seasonal and trending titles, and follow the weekly airing schedule.
-- **Make the homepage yours:** Reorder or hide rows, browse paginated categories, or try experimental infinite scrolling.
-- **Watch your way:** Play streams and local episodes with libmpv, picture-in-picture, configurable subtitles, speed controls and shortcuts.
-- **Skip and resume:** Use AniSkip timestamps where available and pick up episodes from your saved progress.
-- **Choose your servers:** Prioritise or disable discovered servers, and optionally choose one before playback.
-- **Download and upscale:** Queue episodes, detect existing downloads, and upscale to 4K with Fast 4K or AI Quality modes.
-- **Stay connected:** Manage AniList and MyAnimeList lists, show Discord Rich Presence, and receive episode notifications.
-- **Personalise and navigate:** Customise themes and fonts, use the command palette, and import or export backups and MAL XML.
+- **Discover anime:** Search AniList, browse trending and seasonal titles, and follow the airing schedule.
+- **Make Home yours:** Reorder or hide rows, browse categories, or try experimental infinite scrolling.
+- **Watch your way:** Stream or play local episodes with libmpv, picture-in-picture, subtitles, speed controls and shortcuts.
+- **Pick Sub or Dub:** Set your preferred playback variant and choose or prioritise available servers.
+- **Skip and resume:** Use AniSkip timestamps when available and continue from saved progress.
+- **Download and upscale:** Queue episodes, detect existing downloads and upscale to 4K.
+- **Keep track:** Manage AniList and MyAnimeList lists and show Discord Rich Presence.
+- **Stay notified:** See episode notices and opt in to download notices or desktop pop-ups.
+- **Explore recaps:** Read a synopsis, search for videos or create a local episode mashup.
+- **Personalise:** Choose themes, fonts, effects and optional menu ambience.
+- **Try recommended settings:** Review suggestions and apply them individually or together.
+- **Choose your language:** Try the incomplete Simplified Chinese interface preview, separately from title preferences.
+- **Bring your data:** Import or export backups and MAL XML; use the command palette to navigate.
 
-### Notifications
-
-- Get episode notices while AniLife is running; an airing notice does not guarantee a stream is available.
-- Download notices and desktop pop-ups are optional; pop-ups depend on system support and permissions.
-
-### Recaps
-
-- Open a series synopsis and video search. Searching sends the series title to YouTube; results may be unrelated or unavailable.
-- Create a local episode mashup after confirmation, using only media you have permission to download and combine. It needs a known episode count, available episodes, FFmpeg, and substantial time, bandwidth and disk space.
-- Finished videos are saved in the series' `Recaps` folder under your configured download location. Manage them under **Settings > Downloads**.
-- Temporary files are cleaned up on completion or cancellation; after an unexpected shutdown, an unused `.anilife-recap-download-*` folder may need manual removal.
-
-### Recommended settings
-
-- **Settings > Recommended** explains suggestions and lets you apply them individually or together.
-- Smart downloads is experimental: it uses bandwidth and storage, may delete older smart-downloaded episodes according to your deletion setting, and enables diagnostic logging. Review its settings before enabling it.
-- Holiday and community presets require an available preset index and confirmation; **Apply all** does not change your theme.
-
-### Appearance
-
-- Choose themes, fonts and effects under **Settings > Appearance**. Save custom colours before loading a preset: most replace the current stylesheet.
-- The Chinese New Year preset can temporarily enable the Simplified Chinese preview and diagnostic logging. Previous theme and language settings are restored after the event unless changed manually.
-- Effects and reduced-motion controls can disable overlays; effects are not drawn over playback.
-- Optional offline menu ambience is under **Settings > App > Experimental**. Music credits are in `app/src/main/resources/ambience/CREDITS.txt`.
-
-### Interface language preview
-
-The optional Simplified Chinese interface preview is incomplete and enables diagnostic logging. Interface language and anime title display are separate settings; content, audio and subtitle preferences are unchanged. See the [localisation index](LOCALISATION.md) for coverage.
-
-If you cannot navigate the interface, close AniLife and launch it from PowerShell with `$env:ANILIFE_UI_FORCE_ENGLISH='1'; & "$env:LOCALAPPDATA\AniLifeApp\AniLife.exe"` (adjust for a custom install). Select English in settings, close AniLife, then run `Remove-Item Env:ANILIFE_UI_FORCE_ENGLISH`. The override does not change the saved preference itself. Developers can use `-Danilife.ui.forceEnglish=true` instead.
-
-### Playback and providers
-
-- Automatic playback tries the Sub or Dub preference in **Settings > Player > Playback**. Availability depends on provider metadata and actual tracks. Older downloads without a recorded variant can still be played directly.
-- **Settings > Servers** lets you prioritise or disable discovered servers. Discovery is not exhaustive and does not guarantee playback. Disabled servers are excluded from playback and downloads.
-- Subtitle and audio tracks depend on the source; burned-in text cannot be disabled or restyled.
-- Import supported WebAssembly providers under **Settings > Providers**. **Only import providers you trust.** A Ready status does not guarantee a working stream. Modules are limited to 4 MiB; network and execution restrictions apply. See [provider development](creating-extension.md) for details.
-
-### Diagnostic logging
-
-- Logging is **off by default**. Enable **Settings > Diagnostics** and reproduce the issue to collect diagnostics. While any opt-in experimental feature under **Settings > App > Experimental** is enabled, diagnostics are forced on and the switch is locked; the saved preference is restored when the last experimental feature is turned off.
-- App, updater, provider and server logs: `%LOCALAPPDATA%\AniLife\logs`. Discord log: `%LOCALAPPDATA%\AniLife\discord-presence.log`. Older logs remain in `%APPDATA%\AniLife\logs`.
-- Review logs for private information before sharing; redaction is best-effort. Turning logging off retains existing logs; update status markers and JVM crash dumps may still be created.
+Provider availability varies. **Only import providers you trust.** Experimental features can enable diagnostic logging, and Smart downloads may delete older episodes according to your settings. See the [user guide](docs/user-guide.md) for details, recovery and privacy guidance.
 
 ## Install
 
@@ -134,14 +97,29 @@ AniLife ships without bundled provider modules. Imported providers implement one
 
 ## How playback works
 
+AniList supplies show metadata. Episodes and streams come from the providers, keyed by the AniList ID, and AniSkip supplies the intro, outro and recap ranges.
+
 ```mermaid
-flowchart LR
-    You --> App[AniLife]
-    AniList -->|Show information| App
-    App -->|Episode request| Providers
-    Providers -->|Streams and subtitles| App
-    AniSkip -->|Skip times, when available| App
-    App --> Player[libmpv player]
+sequenceDiagram
+    actor You
+    participant UI as Compose UI
+    participant AL as AniList
+    participant P as Providers
+    participant AS as AniSkip
+    participant M as libmpv
+
+    You->>UI: Open a show
+    UI->>AL: Fetch show details
+    AL-->>UI: Metadata
+    UI->>P: List episodes by AniList ID
+    P-->>UI: Episodes
+    You->>UI: Pick an episode
+    UI->>P: Look up streams
+    P-->>UI: Sources and subtitles
+    UI->>AS: Look up skip times
+    AS-->>UI: Intro, outro, recap ranges
+    UI->>M: Load the chosen stream
+    M-->>You: Video and audio
 ```
 
 Providers supply the streams; AniLife does not host video. Sources and skip times may be unavailable.
