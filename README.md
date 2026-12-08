@@ -2,7 +2,13 @@
 
 Discover, watch and keep track of anime in one Windows desktop app.
 
-[Get started](#install) · [Features](#highlights) · [Build from source](#build-from-source)
+[![Build status](https://github.com/Vexatious669/kotlindesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Vexatious669/kotlindesktop/actions/workflows/build.yml?query=branch%3Amain)
+[![Latest version tag](https://img.shields.io/github/v/tag/Vexatious669/kotlindesktop?include_prereleases&sort=semver&label=latest%20tag)](https://github.com/Vexatious669/kotlindesktop/tags)
+[![Downloads](https://img.shields.io/badge/downloads-releases-2ea44f)](https://github.com/Vexatious669/kotlindesktop/releases)
+[![Windows x86-64](https://img.shields.io/badge/platform-Windows%20x86--64-0078D4?logo=windows&logoColor=white)](#install)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin&logoColor=white)](#build-from-source)
+
+[Get started](#install) · [Features](#highlights) · [How playback works](#how-playback-works) · [Build from source](#build-from-source)
 
 AniLife uses AniList for show information and libmpv for playback. Streams come from third-party providers; availability varies.
 
@@ -19,25 +25,28 @@ AniLife uses AniList for show information and libmpv for playback. Streams come 
 
 ### Notifications
 
-Get in-app episode notices while AniLife is running. Download notices and desktop pop-ups are optional; pop-ups depend on system support and permissions. An airing notice does not guarantee a stream is available.
+- Get episode notices while AniLife is running; an airing notice does not guarantee a stream is available.
+- Download notices and desktop pop-ups are optional; pop-ups depend on system support and permissions.
 
 ### Recaps
 
-Open a series recap for its synopsis and video search results. Searching sends the series title to YouTube; results may be unrelated or unavailable.
-
-You can also create a local episode mashup after confirmation. Use only media you have permission to download and combine. Creation needs a known episode count, available episodes, FFmpeg, and substantial time, bandwidth and disk space. Finished videos are saved in the series' `Recaps` folder under your configured download location. Temporary files are cleaned up on completion or cancellation; after an unexpected shutdown, an unused `.anilife-recap-download-*` folder may need manual removal. Manage generated recaps under **Settings > Downloads**.
+- Open a series synopsis and video search. Searching sends the series title to YouTube; results may be unrelated or unavailable.
+- Create a local episode mashup after confirmation, using only media you have permission to download and combine. It needs a known episode count, available episodes, FFmpeg, and substantial time, bandwidth and disk space.
+- Finished videos are saved in the series' `Recaps` folder under your configured download location. Manage them under **Settings > Downloads**.
+- Temporary files are cleaned up on completion or cancellation; after an unexpected shutdown, an unused `.anilife-recap-download-*` folder may need manual removal.
 
 ### Recommended settings
 
-**Settings > Recommended** explains optional suggestions and lets you apply them individually or together. Smart downloads is experimental: it uses bandwidth and storage, can delete older smart-downloaded episodes according to your deletion setting, and enables diagnostic logging. Review its settings before enabling it.
-
-Holiday and community presets can also be loaded here. They require an available preset index and confirmation; **Apply all** does not change your theme.
+- **Settings > Recommended** explains suggestions and lets you apply them individually or together.
+- Smart downloads is experimental: it uses bandwidth and storage, may delete older smart-downloaded episodes according to your deletion setting, and enables diagnostic logging. Review its settings before enabling it.
+- Holiday and community presets require an available preset index and confirmation; **Apply all** does not change your theme.
 
 ### Appearance
 
-Choose themes, fonts and effects under **Settings > Appearance**. Save custom colours before loading a preset: most presets replace the current stylesheet. Seasonal and community presets require an available index; they never apply without confirmation. The Chinese New Year preset can temporarily enable the Simplified Chinese preview and diagnostic logging; previous theme and language settings are restored after the event unless you changed them manually.
-
-Effects and reduced-motion controls can disable overlays; effects are not drawn over playback. Optional offline menu ambience is under **Settings > App > Experimental**. Music credits are in `app/src/main/resources/ambience/CREDITS.txt`.
+- Choose themes, fonts and effects under **Settings > Appearance**. Save custom colours before loading a preset: most replace the current stylesheet.
+- The Chinese New Year preset can temporarily enable the Simplified Chinese preview and diagnostic logging. Previous theme and language settings are restored after the event unless changed manually.
+- Effects and reduced-motion controls can disable overlays; effects are not drawn over playback.
+- Optional offline menu ambience is under **Settings > App > Experimental**. Music credits are in `app/src/main/resources/ambience/CREDITS.txt`.
 
 ### Interface language preview
 
@@ -73,11 +82,11 @@ The in-app updater waits for installation and tries to restart AniLife. The firs
 
 ## Data and first launch
 
-Settings, history and provider data are stored in `%APPDATA%\AniLife`; credentials, runtimes, caches and logs are in `%LOCALAPPDATA%\AniLife`. Downloads default to `Videos\AniLife`. Update installers are staged separately in `%LOCALAPPDATA%\AniLifeUpdater`.
-
-On first launch, AniLife migrates eligible data between Local and Roaming without replacing existing files. The migration runs once, so restore any old backup **before** launching. Saved paths may differ between computers.
-
-A default MyAnimeList client ID is provided. You can override `MAL_CLIENT_ID` via an environment variable or `.env` file; keep credentials private.
+- **Settings, history and providers:** `%APPDATA%\AniLife`.
+- **Credentials, runtimes, caches and logs:** `%LOCALAPPDATA%\AniLife`.
+- **Downloads:** `Videos\AniLife` by default; update installers are staged in `%LOCALAPPDATA%\AniLifeUpdater`.
+- **Migration:** Eligible Local and Roaming data is copied once without replacing existing files. Restore old backups **before** the first launch; saved paths may differ between computers.
+- **MyAnimeList:** A default client ID is provided. Override `MAL_CLIENT_ID` using an environment variable or `.env` file; keep credentials private.
 
 ## Build from source
 
@@ -123,9 +132,25 @@ Change bindings under **Settings > Player**. Bindings use single keys; Escape ca
 
 AniLife ships without bundled provider modules. Imported providers implement one WIT interface and run as WASI Preview 2 components; see **Settings > Providers**.
 
+## How playback works
+
+```mermaid
+flowchart LR
+    You --> App[AniLife]
+    AniList -->|Show information| App
+    App -->|Episode request| Providers
+    Providers -->|Streams and subtitles| App
+    AniSkip -->|Skip times, when available| App
+    App --> Player[libmpv player]
+```
+
+Providers supply the streams; AniLife does not host video. Sources and skip times may be unavailable.
+
 ## Automatic Home events
 
-Seasonal Home rows use a remote event index and local dates. They disappear when unavailable or expired and do not change your settings. Optional Chinese titles are temporary display labels; normal titles are used if the lookup fails. See [Home event format](docs/home-events.md) for the index format and limits.
+- Seasonal Home rows use a remote event index and local dates; they disappear when unavailable or expired without changing your settings.
+- Optional Chinese titles are temporary display labels; normal titles are used if the lookup fails.
+- See [Home event format](docs/home-events.md) for the index format and limits.
 
 ## Limitations
 
