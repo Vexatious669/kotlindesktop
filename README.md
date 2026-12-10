@@ -3,10 +3,15 @@
 Discover, watch and keep track of anime in one Windows desktop app.
 
 [![Build status](https://github.com/anilifecommunity/kotlindesktop/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/anilifecommunity/kotlindesktop/actions/workflows/build.yml?query=branch%3Amain)
-[![Latest release](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?label=latest%20release)](https://github.com/anilifecommunity/kotlindesktop/releases/latest)
 [![Last commit](https://img.shields.io/github/last-commit/anilifecommunity/kotlindesktop/main?label=last%20commit)](https://github.com/anilifecommunity/kotlindesktop/commits/main)
 [![Windows x86-64](https://img.shields.io/badge/platform-Windows%20x86--64-0078D4?logo=windows&logoColor=white)](#install)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.21-7F52FF?logo=kotlin&logoColor=white)](#build-from-source)
+
+[![Latest release](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?label=latest%20release)](https://github.com/anilifecommunity/kotlindesktop/releases/latest)
+[![Latest HOTFIX](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?filter=*-HOTFIX&include_prereleases&sort=semver&label=HOTFIX)](https://github.com/anilifecommunity/kotlindesktop/releases)
+[![Latest PRE](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?filter=*-PRE&include_prereleases&sort=semver&label=PRE)](https://github.com/anilifecommunity/kotlindesktop/releases)
+[![Latest TESTING](https://img.shields.io/github/v/release/anilifecommunity/kotlindesktop?filter=*-TESTING&include_prereleases&sort=semver&label=TESTING)](https://github.com/anilifecommunity/kotlindesktop/releases)
+[![Latest beta](https://img.shields.io/badge/latest%20beta-Actions%20build-f0883e)](https://github.com/anilifecommunity/kotlindesktop/actions/workflows/build.yml?query=branch%3Amain+is%3Asuccess)
 
 [Get started](#install) · [Features](#highlights) · [How playback works](#how-playback-works) · [Build from source](#build-from-source)
 
