@@ -31,6 +31,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +65,8 @@ import me.enivzoy.anilife.core.model.AnimeDetail
 import me.enivzoy.anilife.core.diagnostics.ActionBreadcrumbs
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import java.awt.Desktop
 import java.net.URI
 import java.net.URLEncoder
@@ -104,6 +108,7 @@ fun AnimeWatchScreen(
     preferredLanguage: String? = null,
     fallbackLanguage: String? = null,
     serverSelectionEnabled: Boolean = false,
+    active: Boolean = true,
     serverPriority: List<me.enivzoy.anilife.app.data.ServerPreference> = emptyList(),
     caveMode: Boolean = false,
     privatePlayback: Boolean = false,
@@ -127,6 +132,7 @@ fun AnimeWatchScreen(
     var selectedEpisode by remember(anilistId) { mutableStateOf(initialEpisode) }
     var sources by remember(anilistId) { mutableStateOf<List<AnimeVideoSource>>(emptyList()) }
     var resolveAttempt by remember(anilistId) { mutableStateOf(0) }
+    var refreshRequested by remember(anilistId) { mutableStateOf<Pair<Double, Boolean>?>(null) }
     var playWhenResolved by remember(anilistId, initialEpisode, serverSelectionEnabled) {
         mutableStateOf(initialEpisode.takeUnless { serverSelectionEnabled })
     }
@@ -176,6 +182,75 @@ fun AnimeWatchScreen(
     }
 
     val activeEpisode = selectedEpisode
+    val searchKey = listOf(anilistId, activeEpisode, dub, preferredLanguage, fallbackLanguage, onlineOverride, active)
+    val scope = rememberCoroutineScope()
+    var searchJob by remember(searchKey) { mutableStateOf<Job?>(null) }
+    var searchGeneration by remember(searchKey) { mutableStateOf(0) }
+    var searchStatus by remember(searchKey) { mutableStateOf<String?>(null) }
+    DisposableEffect(searchKey) {
+        onDispose { searchGeneration++; searchJob?.cancel(); searchJob = null }
+    }
+    fun cancelSearch() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchJob = null
+        searchStatus = "Server search cancelled."
+    }
+    fun findMore() {
+        val episode = activeEpisode ?: return
+        if (!active || searchJob?.isActive == true) return
+        val generation = ++searchGeneration
+        searchStatus = "Searching for more servers..."
+        searchJob = scope.launch {
+            try {
+                var failed = 0
+                searchServerBatches(
+                    automatic = false,
+                    lookup = {
+                        var left = 0
+                        val found = providers.sources(
+                            anilistId = anilistId,
+                            malId = detail.malId,
+                            titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms,
+                            episode = episode,
+                            dub = dub,
+                            adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
+                            language = preferredLanguage,
+                            fallbackLanguage = fallbackLanguage,
+                            findMore = true,
+                            onProgress = { attempt, total ->
+                                scope.launch { if (generation == searchGeneration) searchStatus = "Searching batch ($attempt of $total)..." }
+                            },
+                            onRemaining = { left = it },
+                            onProviderFailures = { failed += it },
+                        )
+                        found to left
+                    },
+                    apply = { found, left ->
+                        if (generation != searchGeneration) throw CancellationException("Search superseded")
+                        sources = me.enivzoy.anilife.app.data.prioritizeServers(
+                            me.enivzoy.anilife.app.data.mergeVideoSources(sources + found), currentServerPriority,
+                        )
+                        searchStatus = "Searching servers: $left providers remaining..."
+                        if (sources.isNotEmpty()) error = null
+                        false
+                    },
+                )
+                if (generation != searchGeneration) return@launch
+                searchStatus = if (failed > 0) "Search complete. $failed providers could not be checked." else "Search complete. No more providers to search."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == searchGeneration) searchStatus = "Couldn't search servers: ${failure.message ?: "unknown error"}"
+            } finally {
+                if (generation == searchGeneration) {
+                    searchGeneration++
+                    searchJob = null
+                }
+            }
+        }
+    }
+    val visibleSources = me.enivzoy.anilife.app.data.prioritizeServers(sources, serverPriority)
 
     fun playSource(episodeValue: Double, source: AnimeVideoSource, availableSources: List<AnimeVideoSource>) {
         val episode = episodes.firstOrNull { it.number == episodeValue }
@@ -241,6 +316,7 @@ fun AnimeWatchScreen(
         if (activeEpisode == null || episodes.isEmpty()) return@LaunchedEffect
         val local = localEntry
         if (local != null) {
+            refreshRequested = null
             sources = emptyList()
             error = null
             resolving = null
@@ -251,6 +327,8 @@ fun AnimeWatchScreen(
             return@LaunchedEffect
         }
         val startedAt = System.nanoTime()
+        val refresh = refreshRequested == (activeEpisode to dub)
+        refreshRequested = null
         resolving = activeEpisode
         try {
             val resolved = providers.sources(
@@ -259,24 +337,26 @@ fun AnimeWatchScreen(
                 titles = listOfNotNull(detail.title, detail.titleRomaji, detail.titleNative) + detail.synonyms,
                 episode = activeEpisode,
                 dub = dub,
+                refresh = refresh,
                 adult = caveMode || me.enivzoy.anilife.app.data.adultProviderLookup(detail.isAdult, detail.genres),
                 language = preferredLanguage,
                 fallbackLanguage = fallbackLanguage,
             )
             val enabled = me.enivzoy.anilife.app.data.prioritizeServers(resolved, currentServerPriority)
+            val matching = enabled.filter { me.enivzoy.anilife.app.data.matchesRequestedAudio(it, dub) }
             sources = enabled
             val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
-            if (enabled.isEmpty()) {
+            if (enabled.isEmpty() || (matching.isEmpty() && playWhenResolved == activeEpisode)) {
                 me.enivzoy.anilife.app.data.ServerLog.warn("No enabled playback server episode=$activeEpisode resolved=${resolved.size}")
                 logger.warn { "stream resolution found no enabled servers; episode=$activeEpisode audio=$dub elapsedMs=$elapsedMs" }
                 playWhenResolved = null
-                error = if (resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
+                error = if (enabled.isEmpty() && resolved.isNotEmpty()) "All available servers are disabled in Settings > Servers." else "No ${if (dub) "dub" else "sub"} streams were returned. Try another episode or audio track."
             } else {
                 logger.info { "stream resolved episode=$activeEpisode audio=$dub servers=${resolved.size} elapsedMs=$elapsedMs" }
                 error = null
                 if (playWhenResolved == activeEpisode) {
                     playWhenResolved = null
-                    playSource(activeEpisode, enabled.first(), enabled)
+                    playSource(activeEpisode, matching.first(), enabled)
                 }
             }
         } catch (cancelled: CancellationException) {
@@ -309,6 +389,7 @@ fun AnimeWatchScreen(
                         EmptyState(error ?: "Couldn't start this episode.")
                         Button(onClick = {
                             playWhenResolved = activeEpisode
+                            refreshRequested = activeEpisode to dub
                             sources = emptyList()
                             error = null
                             resolving = activeEpisode
@@ -424,6 +505,13 @@ fun AnimeWatchScreen(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
+                if (active && activeEpisode != null && localEntry == null) {
+                    OutlinedButton(
+                        onClick = { if (searchJob?.isActive == true) cancelSearch() else findMore() },
+                        enabled = searchJob?.isActive == true || resolving != activeEpisode,
+                    ) { Text(if (searchJob?.isActive == true) "Cancel search" else "Find more servers", fontSize = 12.sp) }
+                    searchStatus?.let { Text(it, color = AniLifeColors.MutedForeground, fontSize = 12.sp, modifier = Modifier.padding(vertical = 5.dp)) }
+                }
                 Text("SERVER", color = AniLifeColors.MutedForeground, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 Spacer(Modifier.height(7.dp))
                 when {
@@ -474,12 +562,12 @@ fun AnimeWatchScreen(
                         }
                     }
                     resolving == activeEpisode && sources.isEmpty() -> LoadingState("Checking servers")
-                    sources.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    visibleSources.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         EmptyState(error ?: "No servers are available for this episode.")
                         if (caveMode) CaveSearchFallback(title)
                     }
                     else -> {
-                        val grouped = sources.groupBy {
+                        val grouped = visibleSources.groupBy {
                             val kind = it.audioKind ?: if (it.audio.equals("Dub", true)) "dub" else "original"
                             kind to it.resolvedLanguage
                         }
@@ -510,7 +598,8 @@ fun AnimeWatchScreen(
                                             "server selected provider=${source.provider} server=${source.server} " +
                                                 "quality=${source.quality} headers=${source.headers.keys.sorted().joinToString(",")}"
                                         }
-                                            playSource(activeEpisode, source, sources)
+                                            if (searchJob?.isActive == true) cancelSearch()
+                                            playSource(activeEpisode, source, visibleSources)
                                         }
                                     }
                                 }

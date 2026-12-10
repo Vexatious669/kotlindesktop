@@ -23,12 +23,27 @@ class UpdaterLoggingTest {
             val msi = root.resolve("folder with spaces").resolve("anilife.msi")
             val exe = root.resolve("folder with spaces").resolve("anilife.exe")
             val log = root.resolve("updater-msi.log")
-            assertEquals(
-                "msiexec.exe /i \"${msi}\" /passive /norestart /L*V \"${log}\"",
-                installCommand(msi, log),
-            )
-            assertEquals("\"${exe}\" /quiet /norestart", installCommand(exe, log))
-            assertEquals("msiexec.exe /i \"${msi}\" /passive /norestart", installCommand(msi, null))
+            assertEquals(UpdateProcess("msiexec.exe", listOf("/i", msi.toString(), "/passive", "/norestart", "/L*V", log.toString())), installerProcess(msi, log))
+            assertEquals(UpdateProcess(exe.toString(), listOf("/quiet", "/norestart")), installerProcess(exe, log))
+            assertEquals(UpdateProcess("msiexec.exe", listOf("/i", msi.toString(), "/passive", "/norestart")), installerProcess(msi, null))
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun installerSwitchesRemainUnquotedAndPathsAreQuoted() {
+        val root = Files.createTempDirectory("updater arguments")
+        try {
+            val msi = root.resolve("installer.msi")
+            val log = root.resolve("installer.log")
+            val restart = UpdateProcess("app", listOf("/quiet"))
+            val marker = root.resolve("marker")
+            val msiJob = kotlinx.serialization.json.Json.parseToJsonElement(updateJobJson(0, installerProcess(msi, log), restart, marker)) as kotlinx.serialization.json.JsonObject
+            assertEquals("/i \"$msi\" /passive /norestart /L*V \"$log\"", (msiJob["installerArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
+            assertEquals("\"/quiet\"", (msiJob["restartArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
+            val exeJob = kotlinx.serialization.json.Json.parseToJsonElement(updateJobJson(0, installerProcess(root.resolve("installer.exe"), null), restart, marker)) as kotlinx.serialization.json.JsonObject
+            assertEquals("/quiet /norestart", (exeJob["installerArguments"] as kotlinx.serialization.json.JsonPrimitive).content)
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -42,38 +57,21 @@ class UpdaterLoggingTest {
     }
 
     @Test
-    fun installScriptWaitsForAppBeforeShowingMsiProgressAndRestarting() {
-        val installer = Path.of("C:\\Users\\test\\AppData\\Local\\AniLifeUpdater\\updates\\anilife.msi")
-        val log = Path.of("C:\\Users\\test\\AppData\\Local\\AniLife\\logs\\updater-msi.log")
-        val marker = Path.of("C:\\Users\\test\\AppData\\Local\\AniLife\\logs\\updater-result.txt")
-        val executable = "C:\\Users\\test\\AppData\\Local\\AniLifeApp\\AniLife.exe"
-        val script = windowsInstallScript(
-            appPid = 1234,
-            installer = installer,
-            msiLog = log,
-            marker = marker,
-            appCommand = restartCommand(executable, emptyList()),
-        )
-
-        val waitIndex = script.indexOfFirst { it.contains("Wait-Process -Id 1234") }
-        val installIndex = script.indexOf(installCommand(installer, log))
-        val restartIndex = script.indexOfFirst { it.contains("start \"\" \"$executable\"") }
-
-        assertTrue(waitIndex in script.indices)
-        assertTrue(installIndex > waitIndex)
-        assertTrue(installCommand(installer, log).contains("/passive"))
-        assertTrue(restartIndex > installIndex)
+    fun packagedLauncherWinsOverTheManagedJavaProcess() {
+        val launcher = "C:\\Users\\test\\AniLifeApp\\AniLife.exe"
+        val java = "C:\\Users\\test\\AniLife\\jre\\bin\\java.exe"
+        val args = listOf("-cp", "old app classes", "Main")
+        assertEquals(UpdateProcess(launcher, emptyList()), restartProcess(launcher, null, java, args))
+        assertEquals(UpdateProcess(launcher, emptyList()), restartProcess(null, "C:\\Users\\test\\AniLifeApp", java, args))
+        assertEquals(UpdateProcess(java, args), restartProcess(null, null, java, args))
+        assertFailsWith<UpdateException> { restartProcess(null, null, null, emptyList()) }
     }
 
     @Test
-    fun restartCommandPreservesJavaArgumentsAndQuotesPaths() {
-        assertEquals(
-            "\"C:\\Program Files\\Java\\bin\\java.exe\" \"-Xmx2g\" \"-cp\" \"app classes\" \"me.enivzoy.anilife.app.MainKt\"",
-            restartCommand(
-                "C:\\Program Files\\Java\\bin\\java.exe",
-                listOf("-Xmx2g", "-cp", "app classes", "me.enivzoy.anilife.app.MainKt"),
-            ),
-        )
+    fun windowsArgumentsEscapeQuotesAndTrailingBackslashes() {
+        assertEquals("\"two words\"", windowsArgument("two words"))
+        assertEquals("\"a\\\"b\"", windowsArgument("a\"b"))
+        assertEquals("\"C:\\folder\\\\\"", windowsArgument("C:\\folder\\"))
     }
 
     @Test

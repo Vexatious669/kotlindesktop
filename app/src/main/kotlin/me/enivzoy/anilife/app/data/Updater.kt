@@ -17,6 +17,8 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import me.enivzoy.anilife.core.diagnostics.DiagnosticsPaths
 import me.enivzoy.anilife.core.diagnostics.ResourceTracker
 import me.enivzoy.anilife.core.model.Update
@@ -92,38 +94,93 @@ internal fun redactForLog(value: String): String {
     }
 }
 
-internal fun installCommand(installer: Path, msiLog: Path?): String =
+internal data class UpdateProcess(val executable: String, val arguments: List<String>)
+
+internal fun windowsArgument(value: String): String {
+    val result = StringBuilder("\"")
+    var slashes = 0
+    for (char in value) {
+        if (char == '\\') {
+            slashes++
+        } else {
+            repeat(if (char == '"') slashes * 2 + 1 else slashes) { result.append('\\') }
+            result.append(char)
+            slashes = 0
+        }
+    }
+    repeat(slashes * 2) { result.append('\\') }
+    return result.append('"').toString()
+}
+
+// Windows Installer rejects quoted switches, although paths must remain quoted.
+private fun windowsInstallerArgument(value: String): String = when (value) {
+    "/i", "/passive", "/norestart", "/L*V", "/quiet" -> value
+    else -> windowsArgument(value)
+}
+
+internal fun installerProcess(installer: Path, msiLog: Path?): UpdateProcess =
     if (installer.fileName.toString().endsWith(".msi", ignoreCase = true)) {
-        "msiexec.exe /i ${cmdQuote(installer.toString())} /passive /norestart" +
-            (msiLog?.let { " /L*V ${cmdQuote(it.toString())}" } ?: "")
+        UpdateProcess("msiexec.exe", listOf("/i", installer.toString(), "/passive", "/norestart") +
+            (msiLog?.let { listOf("/L*V", it.toString()) } ?: emptyList()))
     } else {
-        "${cmdQuote(installer.toString())} /quiet /norestart"
+        UpdateProcess(installer.toString(), listOf("/quiet", "/norestart"))
     }
 
-private fun cmdQuote(value: String): String = "\"${value.replace("\"", "\"\"")}\""
-
-internal fun restartCommand(executable: String, arguments: List<String>): String =
-    (listOf(executable) + arguments).joinToString(" ") { cmdQuote(it) }
-
-internal fun windowsInstallScript(
-    appPid: Long,
-    installer: Path,
-    msiLog: Path?,
-    marker: Path,
-    appCommand: String,
-): List<String> = buildList {
-    add("@echo off")
-    add("setlocal")
-    add("powershell.exe -NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id $appPid -ErrorAction SilentlyContinue\"")
-    add(installCommand(installer, msiLog))
-    add("set CODE=%ERRORLEVEL%")
-    // A space before `>` prevents cmd.exe from parsing `0>` as a handle redirect.
-    add("echo %CODE% >${cmdQuote(marker.toString())}")
-    // Restart even when the installer failed (1603/1618/1638, cancelled UAC). The old build is
-    // still installed and the user must not be left with no running application.
-    add("start \"\" $appCommand")
-    add("endlocal")
+internal fun restartProcess(
+    appPath: String?,
+    installDir: String?,
+    processCommand: String?,
+    processArguments: List<String>,
+): UpdateProcess {
+    val launcher = appPath?.takeIf(String::isNotBlank)
+        ?: installDir?.takeIf(String::isNotBlank)?.let { Path.of(it).resolve("AniLife.exe").toString() }
+    if (launcher != null) return UpdateProcess(launcher, emptyList())
+    return UpdateProcess(processCommand ?: throw UpdateException("could not determine the AniLife executable to restart"), processArguments)
 }
+
+internal fun updateJobJson(appPid: Long, installer: UpdateProcess, restart: UpdateProcess, marker: Path): String =
+    buildJsonObject {
+        put("pid", appPid)
+        put("installer", installer.executable)
+        put("installerArguments", installer.arguments.joinToString(" ", transform = ::windowsInstallerArgument))
+        put("restart", restart.executable)
+        put("restartArguments", restart.arguments.joinToString(" ", transform = ::windowsArgument))
+        put("workingDirectory", System.getProperty("user.dir"))
+        put("marker", marker.toString())
+    }.toString()
+
+internal val windowsInstallScript = """
+    param([Parameter(Mandatory = ${'$'}true)][string]${'$'}JobFile)
+    ${'$'}ErrorActionPreference = 'Stop'
+    try {
+        ${'$'}job = Get-Content -LiteralPath ${'$'}JobFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        ${'$'}previous = Get-Process -Id ${'$'}job.pid -ErrorAction SilentlyContinue
+        if (${'$'}null -ne ${'$'}previous) { ${'$'}previous.WaitForExit() }
+        ${'$'}code = -1
+        try {
+            ${'$'}install = Start-Process -FilePath ${'$'}job.installer -ArgumentList ${'$'}job.installerArguments -Wait -PassThru
+            ${'$'}code = ${'$'}install.ExitCode
+        } catch { ${'$'}code = -1 }
+        ${'$'}markerFailed = ${'$'}false
+        try { [IO.File]::WriteAllText(${'$'}job.marker, [string]${'$'}code) } catch { ${'$'}markerFailed = ${'$'}true }
+        if ([string]::IsNullOrEmpty(${'$'}job.restartArguments)) {
+            Start-Process -FilePath ${'$'}job.restart -WorkingDirectory ${'$'}job.workingDirectory
+        } else {
+            Start-Process -FilePath ${'$'}job.restart -WorkingDirectory ${'$'}job.workingDirectory -ArgumentList ${'$'}job.restartArguments
+        }
+        if ((${'$'}code -ne 0 -and ${'$'}code -ne 3010) -or ${'$'}markerFailed) {
+            Add-Type -AssemblyName System.Windows.Forms
+            [System.Windows.Forms.MessageBox]::Show('The update did not complete successfully or its result could not be saved. Check the updater logs and try again.', 'AniLife update') | Out-Null
+        }
+    } catch {
+        Add-Type -AssemblyName System.Windows.Forms
+        [System.Windows.Forms.MessageBox]::Show('AniLife could not restart after the update. Please open it manually and check the updater logs.', 'AniLife update') | Out-Null
+        exit 1
+    } finally {
+        Remove-Item -LiteralPath ${'$'}JobFile -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath ${'$'}PSCommandPath -Force -ErrorAction SilentlyContinue
+    }
+""".trimIndent()
 
 private fun rateLimitMessage(reset: String?): String {
     val retryAt = reset?.toLongOrNull()
@@ -410,22 +467,32 @@ class Updater(
         }
         val msiLog = logs.resolve("updater-msi.log").takeIf { DiagnosticLogging.active }
         val marker = logs.resolve("updater-result.txt")
-        val command = installCommand(stagedInstaller, msiLog)
         val processInfo = ProcessHandle.current().info()
-        val appPath = processInfo.command().orElseThrow {
-            UpdateException("could not determine the AniLife executable to restart")
-        }
-        val appCommand = restartCommand(appPath, processInfo.arguments().orElse(emptyArray()).toList())
+        val restart = restartProcess(
+            System.getProperty("jpackage.app-path"),
+            System.getProperty("AniLife.install.dir"),
+            processInfo.command().orElse(null),
+            processInfo.arguments().orElse(emptyArray()).toList(),
+        )
         val appPid = ProcessHandle.current().pid()
-        val helper = updatesDirectory().resolve("run-updater.cmd")
-        val lines = windowsInstallScript(appPid, stagedInstaller, msiLog, marker, appCommand)
-        Files.write(helper, lines, StandardCharsets.UTF_8)
-        logger.info { "install command=${redactForLog(command)}" }
+        val helper = Files.createTempFile(updatesDirectory(), "run-updater-", ".ps1")
+        var job: Path? = null
+        try {
+            val jobFile = Files.createTempFile(updatesDirectory(), "run-updater-", ".json")
+            job = jobFile
+            Files.writeString(helper, windowsInstallScript, StandardCharsets.UTF_8)
+            Files.writeString(jobFile, updateJobJson(appPid, installerProcess(stagedInstaller, msiLog), restart, marker), StandardCharsets.UTF_8)
+            ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", helper.toString(), jobFile.toString())
+                .directory(updatesDirectory().toFile()).start()
+        } catch (failure: Exception) {
+            Files.deleteIfExists(helper)
+            job?.let { Files.deleteIfExists(it) }
+            throw failure
+        }
         logger.info {
             "install helper launched path=${redactForLog(helper.toString())} " +
-                "app=${redactForLog(appPath)} pid=$appPid"
+                "app=${redactForLog(restart.executable)} pid=$appPid"
         }
-        ProcessBuilder("cmd.exe", "/c", "start", "\"\"", "/b", helper.toString()).start()
     }
 
     private suspend fun fetchUpdate(currentVersion: String, updateChannel: UpdateChannel): Update? {

@@ -66,10 +66,13 @@ internal data class AutoDetectCandidate(
     }
 }
 
+internal enum class AutoDetectSkipReason { NEXT_SCAN, UNAVAILABLE, NO_MATCH, NO_VIDEO, NO_EPISODE_NUMBER, NO_EPISODES, UNREADABLE }
+internal data class AutoDetectSkipped(val name: String, val reason: AutoDetectSkipReason, val detail: String? = null)
+
 internal data class AutoDetectScan(
     val scannedAt: Long,
     val folders: List<AutoDetectCandidate>,
-    val skipped: List<String>,
+    val skipped: List<AutoDetectSkipped>,
     val watched: List<String>,
     val ignored: List<String> = emptyList(),
 ) {
@@ -80,6 +83,13 @@ internal data class AutoDetectScan(
 }
 
 internal data class AutoDetectOutcome(val importedEpisodes: Int, val importedAnime: Int)
+
+internal sealed interface AutoDetectStatus {
+    data object NoFolders : AutoDetectStatus
+    data class Watching(val folders: Int) : AutoDetectStatus
+    data class Summary(val ready: Int, val confirmation: Int, val pending: Int) : AutoDetectStatus
+    data class Failed(val detail: String) : AutoDetectStatus
+}
 
 // polls instead of registering a recursive fs watcher: one thread, no handle exhaustion, works on every drive type
 internal class AutoDetectService(
@@ -97,8 +107,8 @@ internal class AutoDetectService(
     private val _running = MutableStateFlow(false)
     val running: StateFlow<Boolean> = _running.asStateFlow()
 
-    private val _status = MutableStateFlow<String?>(null)
-    val status: StateFlow<String?> = _status.asStateFlow()
+    private val _status = MutableStateFlow<AutoDetectStatus?>(null)
+    val status: StateFlow<AutoDetectStatus?> = _status.asStateFlow()
 
     private val scanLock = Mutex()
     private var job: Job? = null
@@ -130,18 +140,18 @@ internal class AutoDetectService(
             job?.cancel()
             job = null
             _running.value = false
-            _status.value = "Add at least one download folder to watch."
+            _status.value = AutoDetectStatus.NoFolders
             return
         }
         if (job?.isActive == true) return
         _running.value = true
-        _status.value = "Watching ${directories.size} folder${if (directories.size == 1) "" else "s"}."
+        _status.value = AutoDetectStatus.Watching(directories.size)
         job = scope.launch {
             while (isActive) {
                 runCatching { scanOnce() }
                     .onFailure { failure ->
                         if (failure is CancellationException) throw failure
-                        _status.value = "Scan failed: ${failure.message.orEmpty().take(160)}"
+                        _status.value = AutoDetectStatus.Failed(failure.message.orEmpty().take(160))
                     }
                 delay(pollIntervalMillis)
             }
@@ -162,7 +172,7 @@ internal class AutoDetectService(
             _scan.value = empty
             return@withLock empty
         }
-        val skipped = mutableListOf<String>()
+        val skipped = mutableListOf<AutoDetectSkipped>()
         val candidates = mutableListOf<AutoDetectCandidate>()
         val seen = mutableSetOf<String>()
         var searches = 0
@@ -193,7 +203,7 @@ internal class AutoDetectService(
                         return@forEach
                     }
                     if (searches >= maxFoldersPerScan) {
-                        skipped += "${candidate.folderName}: waiting for the next scan"
+                        skipped += AutoDetectSkipped(candidate.folderName, AutoDetectSkipReason.NEXT_SCAN)
                         return@forEach
                     }
                     searches++
@@ -215,13 +225,11 @@ internal class AutoDetectService(
         )
         _scan.value = result
         if (autoImport) importReady(result.folders)
-        val summary = buildList {
-            if (result.ready.isNotEmpty()) add("${result.ready.size} ready")
-            if (result.needsConfirmation.isNotEmpty()) add("${result.needsConfirmation.size} to confirm")
-            if (result.pending.isNotEmpty()) add("${result.pending.size} downloading")
+        _status.value = if (result.folders.isNotEmpty()) {
+            AutoDetectStatus.Summary(result.ready.size, result.needsConfirmation.size, result.pending.size)
+        } else {
+            AutoDetectStatus.Watching(roots.size)
         }
-        _status.value = summary.takeIf { it.isNotEmpty() }?.joinToString(", ")
-            ?: "Watching ${roots.size} folder${if (roots.size == 1) "" else "s"}."
         result
     }
 
@@ -299,7 +307,7 @@ internal class AutoDetectService(
 
     private suspend fun resolveMatches(
         candidate: AutoDetectCandidate,
-        skipped: MutableList<String>,
+        skipped: MutableList<AutoDetectSkipped>,
         knownAnimeId: Long? = null,
     ): AutoDetectCandidate {
         // a saved.lib or a previous import names the anime, so resolve it without another search
@@ -316,12 +324,12 @@ internal class AutoDetectService(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
-            skipped += "${candidate.folderName}: AniList unavailable (${failure.message.orEmpty().take(80)})"
+            skipped += AutoDetectSkipped(candidate.folderName, AutoDetectSkipReason.UNAVAILABLE, failure.message.orEmpty().take(80))
             return candidate.copy(matches = emptyList())
         }
         val ranked = AutoDetectMatcher.rank(candidate.title, results)
         if (ranked.isEmpty()) {
-            skipped += "${candidate.folderName}: no AniList match for \"$query\""
+            skipped += AutoDetectSkipped(candidate.folderName, AutoDetectSkipReason.NO_MATCH, query)
             return candidate.copy(matches = emptyList())
         }
         val hint = candidate.savedHint?.animeId ?: knownAnimeId
@@ -339,12 +347,12 @@ internal class AutoDetectService(
 
     private fun describe(
         folder: Path,
-        skipped: MutableList<String>,
+        skipped: MutableList<AutoDetectSkipped>,
         hints: List<SavedLibHint>,
     ): AutoDetectCandidate? {
         val files = mediaFiles(folder)
         if (files.isEmpty()) {
-            skipped += "${folder.fileName}: no video files"
+            skipped += AutoDetectSkipped(folder.fileName.toString(), AutoDetectSkipReason.NO_VIDEO)
             return null
         }
         val episodes = mutableListOf<AutoDetectEpisode>()
@@ -357,13 +365,13 @@ internal class AutoDetectService(
             total += size
             val number = MediaAutoDetector.episodeNumber(file.fileName.toString())
             if (number == null) {
-                skipped += "${folder.fileName}/${file.fileName}: episode number not found"
+                skipped += AutoDetectSkipped("${folder.fileName}/${file.fileName}", AutoDetectSkipReason.NO_EPISODE_NUMBER)
             } else {
                 episodes += AutoDetectEpisode(file, number, size)
             }
         }
         if (episodes.isEmpty()) {
-            skipped += "${folder.fileName}: no episode numbers"
+            skipped += AutoDetectSkipped(folder.fileName.toString(), AutoDetectSkipReason.NO_EPISODES)
             return null
         }
         val name = displayName(folder)
@@ -416,14 +424,14 @@ internal class AutoDetectService(
     }.getOrDefault(emptyList())
 
     // walks down through plain container folders such as Downloads/Anime until real episodes show up
-    private fun findAnimeFolders(root: Path, skipped: MutableList<String>): List<Path> {
+    private fun findAnimeFolders(root: Path, skipped: MutableList<AutoDetectSkipped>): List<Path> {
         val found = mutableListOf<Path>()
         fun descend(directory: Path, depth: Int) {
             if (depth > MAX_CONTAINER_DEPTH || CaveDownloadArea.contains(directory)) return
             val children: List<Path> = runCatching {
                 Files.list(directory).use { stream -> stream.sorted().toList() }
             }.getOrElse {
-                skipped += "${directory.fileName}: unreadable"
+                skipped += AutoDetectSkipped(directory.fileName.toString(), AutoDetectSkipReason.UNREADABLE)
                 return
             }
             if (hasDirectMedia(directory)) {

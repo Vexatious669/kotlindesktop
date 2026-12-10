@@ -21,11 +21,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.MarkEmailUnread
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -41,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.oshai.kotlinlogging.KotlinLogging
 import me.enivzoy.anilife.app.data.Notice
 import me.enivzoy.anilife.app.data.NoticeStore
 import me.enivzoy.anilife.app.data.ReleaseNotifier
@@ -49,6 +58,10 @@ import me.enivzoy.anilife.app.ui.Chip
 import me.enivzoy.anilife.app.ui.EmptyPanel
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -56,10 +69,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class NoticeTab(val label: String) {
-    All("All"),
-    Airing("Airing"),
-    Downloads("Downloads"),
+private val notificationsLogger = KotlinLogging.logger("AniLife.notifications")
+
+private enum class NoticeTab(val label: UiText) {
+    All(UiText.ALL),
+    Airing(UiText.NOTICE_AIRING),
+    Downloads(UiText.DOWNLOADS),
 }
 
 /**
@@ -71,16 +86,43 @@ fun NotificationsScreen(
     store: NoticeStore,
     notifier: ReleaseNotifier?,
     onOpenAnime: (Long) -> Unit,
+    pagePollingEnabled: Boolean = true,
+    episodeChecksEnabled: Boolean = true,
 ) {
     val notices by store.notices.collectAsState()
     var tab by remember { mutableStateOf(NoticeTab.All) }
     var checking by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val language = LocalUiLanguage.current
+    fun updateHistory(action: () -> Unit) {
+        scope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { action() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                notificationsLogger.warn { "Could not update notification history: ${failure::class.simpleName}" }
+                snackbarHostState.showSnackbar(UiText.NOTICE_HISTORY_ERROR.inLanguage(language))
+            }
+        }
+    }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(REFRESH_EVERY_MS)
-            notifier?.let { runCatching { it.check() } }
+    LaunchedEffect(pagePollingEnabled, episodeChecksEnabled, notifier) {
+        if (pagePollingEnabled && episodeChecksEnabled) {
+            while (true) {
+                delay(REFRESH_EVERY_MS)
+                notifier?.let { activeNotifier ->
+                    try {
+                        activeNotifier.check()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        notificationsLogger.warn(failure) { "Periodic notification refresh failed." }
+                    }
+                }
+            }
         }
     }
 
@@ -99,39 +141,47 @@ fun NotificationsScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Notifications", color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                Text(uiText(UiText.NOTIFICATIONS), color = AniLifeColors.Foreground, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "New episodes of the titles you follow, and finished downloads",
+                    uiText(UiText.NOTICE_DESCRIPTION),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 14.sp,
                 )
             }
             IconAction(
                 icon = Icons.Rounded.Refresh,
-                label = "Refresh",
-                enabled = !checking,
+                label = uiText(UiText.REFRESH),
+                enabled = !checking && episodeChecksEnabled && notifier != null,
                 onClick = {
                     checking = true
                     scope.launch {
-                        notifier?.let { runCatching { it.check() } }
-                        checking = false
+                        try {
+                            notifier?.check()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            notificationsLogger.warn(failure) { "Manual notification refresh failed." }
+                            snackbarHostState.showSnackbar(UiText.NOTICE_REFRESH_ERROR.inLanguage(language))
+                        } finally {
+                            checking = false
+                        }
                     }
                 },
             )
             Spacer(Modifier.width(8.dp))
             IconAction(
                 icon = Icons.Rounded.Check,
-                label = "Mark all read",
+                label = uiText(UiText.NOTICE_MARK_ALL_READ),
                 enabled = notices.any { !it.read },
-                onClick = { store.markAllRead() },
+                onClick = { updateHistory { store.markAllRead() } },
             )
             Spacer(Modifier.width(8.dp))
             IconAction(
                 icon = Icons.Rounded.DeleteSweep,
-                label = "Clear",
+                label = uiText(UiText.NOTICE_CLEAR_HISTORY),
                 enabled = notices.isNotEmpty(),
-                onClick = { store.clear() },
+                onClick = { showClearConfirm = true },
             )
         }
 
@@ -141,8 +191,9 @@ fun NotificationsScreen(
         ) {
             NoticeTab.entries.forEach { entry ->
                 val count = notices.count { it.unreadFor(entry) }
+                val label = uiText(entry.label)
                 Chip(
-                    text = if (count > 0) "${entry.label} · $count" else entry.label,
+                    text = if (count > 0) "$label · $count" else label,
                     container = if (tab == entry) AniLifeColors.Primary else AniLifeColors.Secondary,
                     content = if (tab == entry) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground,
                     modifier = Modifier.clickable { tab = entry },
@@ -150,44 +201,81 @@ fun NotificationsScreen(
             }
         }
 
-        if (shown.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyPanel(
-                    icon = Icons.Rounded.Notifications,
-                    title = "Nothing here yet",
-                    message = "New episodes of the titles in your library and finished downloads show up here.",
-                )
-            }
-        } else {
-            val listState = rememberLazyListState()
-            Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                state = listState,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 32.dp,
-                    end = 32.dp,
-                    bottom = 48.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                grouped.forEach { (name, list) ->
-                    item(key = "group-$name") {
-                        Text(
-                            name.uppercase(),
-                            color = AniLifeColors.MutedForeground,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
-                        )
+        Box(Modifier.fillMaxSize()) {
+            if (shown.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    EmptyPanel(
+                        icon = Icons.Rounded.Notifications,
+                        title = uiText(UiText.NOTICE_EMPTY_TITLE),
+                        message = uiText(UiText.NOTICE_EMPTY_MESSAGE),
+                    )
+                }
+            } else {
+                val listState = rememberLazyListState()
+                Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        state = listState,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 32.dp,
+                            end = 32.dp,
+                            bottom = 48.dp,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        grouped.forEach { (name, list) ->
+                            item(key = "group-${name.name}") {
+                                Text(
+                                    uiText(name).uppercase(),
+                                    color = AniLifeColors.MutedForeground,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                                )
+                            }
+                            items(list, key = { it.id }) { notice ->
+                                NoticeCard(
+                                    notice = notice,
+                                    onOpenAnime = onOpenAnime,
+                                    onToggleRead = { updateHistory { store.setRead(notice.id, !notice.read) } },
+                                    onDelete = { updateHistory { store.delete(notice.id) } },
+                                )
+                            }
+                        }
                     }
-                    items(list, key = { it.id }) { notice ->
-                        NoticeCard(notice, onOpenAnime)
-                    }
+                    PageScrollbar(listState, Modifier.align(Alignment.CenterEnd))
                 }
             }
-            PageScrollbar(listState, Modifier.align(Alignment.CenterEnd))
-            }
+            SnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(24.dp))
+        }
+        if (showClearConfirm) {
+            AlertDialog(
+                onDismissRequest = { showClearConfirm = false },
+                title = { Text(uiText(UiText.NOTICE_CLEAR_QUESTION)) },
+                text = { Text(uiText(UiText.NOTICE_CLEAR_WARNING)) },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearConfirm = false
+                            updateHistory { store.clear() }
+                        },
+                        colors = ButtonDefaults.textButtonColors(contentColor = AniLifeColors.Primary),
+                    ) {
+                        Text(uiText(UiText.NOTICE_CLEAR_ALL))
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = { showClearConfirm = false },
+                        colors = ButtonDefaults.textButtonColors(contentColor = AniLifeColors.Foreground),
+                    ) {
+                        Text(uiText(UiText.CANCEL))
+                    }
+                },
+                containerColor = AniLifeColors.Card,
+                titleContentColor = AniLifeColors.Foreground,
+                textContentColor = AniLifeColors.MutedForeground,
+            )
         }
     }
 }
@@ -199,7 +287,12 @@ private fun Notice.unreadFor(tab: NoticeTab): Boolean = when (tab) {
 }
 
 @Composable
-private fun NoticeCard(notice: Notice, onOpenAnime: (Long) -> Unit) {
+private fun NoticeCard(
+    notice: Notice,
+    onOpenAnime: (Long) -> Unit,
+    onToggleRead: () -> Unit,
+    onDelete: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -256,12 +349,31 @@ private fun NoticeCard(notice: Notice, onOpenAnime: (Long) -> Unit) {
             }
         }
         Spacer(Modifier.width(10.dp))
-        Text(
-            notice.createdAt.toDateLabel(),
-            color = AniLifeColors.MutedForeground,
-            fontSize = 11.sp,
-            maxLines = 1,
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                notice.createdAt.toDateLabel(),
+                color = AniLifeColors.MutedForeground,
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconAction(
+                    icon = if (notice.read) Icons.Rounded.MarkEmailUnread else Icons.Rounded.MarkEmailRead,
+                    label = uiText(if (notice.read) UiText.NOTICE_MARK_UNREAD else UiText.NOTICE_MARK_READ),
+                    enabled = true,
+                    onClick = onToggleRead,
+                    buttonSize = 32.dp,
+                )
+                IconAction(
+                    icon = Icons.Rounded.Delete,
+                    label = uiText(UiText.NOTICE_DELETE),
+                    enabled = true,
+                    onClick = onDelete,
+                    buttonSize = 32.dp,
+                )
+            }
+        }
     }
 }
 
@@ -271,10 +383,11 @@ private fun IconAction(
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = 38.dp,
 ) {
     Box(
         Modifier
-            .size(38.dp)
+            .size(buttonSize)
             .clip(CircleShape)
             .background(AniLifeColors.Card)
             .border(1.dp, AniLifeColors.Border, CircleShape)
@@ -290,15 +403,15 @@ private fun IconAction(
     }
 }
 
-private fun groupByAge(notices: List<Notice>): List<Pair<String, List<Notice>>> {
+private fun groupByAge(notices: List<Notice>): List<Pair<UiText, List<Notice>>> {
     val now = System.currentTimeMillis() / 1000
-    val groups = linkedMapOf<String, MutableList<Notice>>()
+    val groups = linkedMapOf<UiText, MutableList<Notice>>()
     notices.forEach { notice ->
         val age = now - notice.createdAt / 1000
         val name = when {
-            age < 7 * 86_400 -> "This week"
-            age < 30 * 86_400 -> "Last 30 days"
-            else -> "Over a month ago"
+            age < 7 * 86_400 -> UiText.NOTICE_THIS_WEEK
+            age < 30 * 86_400 -> UiText.NOTICE_LAST_30_DAYS
+            else -> UiText.NOTICE_OLDER
         }
         groups.getOrPut(name) { mutableListOf() }.add(notice)
     }

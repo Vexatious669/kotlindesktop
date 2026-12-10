@@ -36,7 +36,8 @@ internal fun pickDownloadSource(
         return null
     }
     val preferred = if (target.server.equals("Auto", ignoreCase = true)) {
-        serverPriority.filter { it.enabled }.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
+        val ordered = orderedServerPreferences(serverPriority, serverPriority.firstOrNull()?.priorityMode ?: ServerPriorityMode.MANUAL)
+        ordered.filter { it.enabled }.firstNotNullOfOrNull { preference -> pool.filter { preference.matches(it) }.takeIf { it.isNotEmpty() } } ?: pool
     } else {
         pool.filter {
             it.server.contains(target.server, ignoreCase = true) || it.provider.contains(target.server, ignoreCase = true)

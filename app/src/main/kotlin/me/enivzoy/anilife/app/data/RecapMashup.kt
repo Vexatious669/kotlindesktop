@@ -125,7 +125,7 @@ internal object RecapMashup {
             deleteTree(work)
             onProgress("Finalizing recap")
             currentCoroutineContext().ensureActive()
-            Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            Files.move(staged, target)
             target
         } finally {
             Files.deleteIfExists(staged)

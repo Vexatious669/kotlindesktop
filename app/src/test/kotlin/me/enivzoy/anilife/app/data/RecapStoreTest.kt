@@ -21,9 +21,10 @@ class RecapStoreTest {
 
         store.register(first)
         store.register(second)
-        store.register(outside)
+        kotlin.test.assertFailsWith<IllegalArgumentException> { store.register(outside) }
 
         assertEquals(setOf(first, second), store.list().toSet())
+        assertEquals(setOf(first, second), RecapStore(root.resolve("recaps.properties").toFile()).list().toSet())
         assertEquals(2, store.summary().count)
         assertEquals(11L, store.summary().bytes)
 
@@ -34,6 +35,40 @@ class RecapStoreTest {
         assertFalse(Files.exists(second))
         assertTrue(Files.exists(outside))
         assertTrue(store.list().isEmpty())
+    }
+
+    @Test
+    fun legacyRecapsAreDiscoveredWithoutDeletingFiles() {
+        val legacy = Files.createDirectories(root.resolve("legacy"))
+        val old = Files.writeString(legacy.resolve("recap-12345678-1234-1234-1234-123456789abc.mp4"), "old")
+        val unrelated = Files.writeString(legacy.resolve("recap-not-generated.mp4"), "keep")
+        val workspace = Files.createDirectory(legacy.resolve(".mashup-active"))
+        val store = RecapStore(root.resolve("index").toFile(), legacy)
+        store.discoverLegacyRecaps()
+        assertEquals(listOf(old), store.list())
+        assertTrue(Files.exists(old))
+        assertEquals(1, store.clear().count)
+        assertFalse(Files.exists(old))
+        assertTrue(Files.exists(unrelated))
+        assertTrue(Files.exists(workspace))
+    }
+
+    @Test
+    fun indexWriteFailureDoesNotDeleteOutput() {
+        val notDirectory = Files.writeString(root.resolve("not-a-directory"), "x")
+        val recap = Files.writeString(Files.createDirectories(root.resolve("Series/Recaps")).resolve("recap.mp4"), "video")
+        val store = RecapStore(notDirectory.resolve("index").toFile())
+
+        kotlin.test.assertFailsWith<java.io.IOException> { store.register(recap) }
+        assertTrue(Files.exists(recap))
+    }
+
+    @Test
+    fun invalidIndexIsReportedRatherThanOverwritten() {
+        val index = root.resolve("index")
+        Files.writeString(index, "invalid\u0000path")
+        kotlin.test.assertFailsWith<java.nio.file.InvalidPathException> { RecapStore(index.toFile()) }
+        assertEquals("invalid\u0000path", Files.readString(index))
     }
 
     @Test

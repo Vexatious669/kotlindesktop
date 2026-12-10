@@ -125,6 +125,10 @@ import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.LoadState
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.cardMeta
 import me.enivzoy.anilife.app.ui.loadState
 import me.enivzoy.anilife.app.ui.parseAnimeColor
@@ -136,6 +140,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.io.File
 import java.awt.Desktop
+import java.util.Locale
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 
@@ -171,7 +176,10 @@ fun DownloadsScreen(
     var scanEpisode by remember { mutableStateOf("") }
     var selectedDownloadAnime by remember { mutableStateOf<me.enivzoy.anilife.core.model.AnimeCard?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<DownloadFeedback?>(null) }
+    val mediaFolderTitle = uiText(UiText.DOWNLOAD_SELECT_MEDIA)
+    val importTitle = uiText(UiText.DOWNLOAD_SELECT_IMPORT)
+    val importFolderTitle = uiText(UiText.DOWNLOAD_SELECT_IMPORT_FOLDER)
     var showDownloadDialog by remember { mutableStateOf(false) }
     var downloadError by remember { mutableStateOf<String?>(null) }
     val candidateIndex = remember { mutableStateMapOf<String, Int>() }
@@ -192,7 +200,7 @@ fun DownloadsScreen(
     }
 
     fun selectMediaFolder(): Path? = chooseDirectory(
-        title = "Choose the folder containing your anime folders",
+        title = mediaFolderTitle,
         initialDirectory = mediaRoot?.let(Path::of) ?: configuredMediaRoot,
     )
 
@@ -236,7 +244,7 @@ fun DownloadsScreen(
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { repository.importPortableLibrary(json, root) }
-                message = buildImportMessage(result)
+                message = DownloadFeedback.Imported(result)
                 mediaRoot = root.toAbsolutePath().normalize().toString()
             } catch (e: CancellationException) {
                 throw e
@@ -251,14 +259,14 @@ fun DownloadsScreen(
     fun selectPortableLibrary() {
         val parent = java.awt.Frame()
         parent.isVisible = false
-        val chooser = java.awt.FileDialog(parent, "Import an AniLife portable library", java.awt.FileDialog.LOAD)
+        val chooser = java.awt.FileDialog(parent, importTitle, java.awt.FileDialog.LOAD)
         chooser.isVisible = true
         val selectedFile = chooser.file?.let { java.io.File(chooser.directory, it) }
         parent.dispose()
         if (selectedFile == null) return
         val json = selectedFile.toPath()
         val folderSelected = chooseDirectory(
-            title = "Choose the folder containing the anime folders",
+            title = importFolderTitle,
             initialDirectory = mediaRoot?.let(Path::of)?.takeIf(Files::isDirectory) ?: configuredMediaRoot,
         )
         if (folderSelected != null) importPortable(json, folderSelected)
@@ -267,7 +275,7 @@ fun DownloadsScreen(
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
         GlassTabBar(
-            labels = listOf("Downloads", "Upscale"),
+            labels = listOf(uiText(UiText.DOWNLOADS), uiText(UiText.DOWNLOAD_UPSCALE)),
             selectedIndex = topTab,
             onSelect = { topTab = it },
             modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp),
@@ -318,7 +326,7 @@ fun DownloadsScreen(
                             }
                             repository.addLocalEpisodes(chosen)
                             repository.addToLibrary(chosen.map { it.anime }.distinctBy { it.id })
-                            message = "Added ${chosen.size} local episode${if (chosen.size == 1) "" else "s"} across ${detected.folders.size} matched anime."
+                            message = DownloadFeedback.Added(chosen.size, detected.folders.size)
                             scan = null
                         } catch (e: CancellationException) {
                             throw e
@@ -378,7 +386,7 @@ fun DownloadsScreen(
                                     repository.removeLocalEpisode(episode)
                                 }
                             }
-                            message = "Removed ${localEpisodes.size} episode${if (localEpisodes.size == 1) "" else "s"} from the library."
+                            message = DownloadFeedback.RemovedSeries(localEpisodes.size)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
@@ -414,11 +422,7 @@ fun DownloadsScreen(
                                 if (managed) Files.deleteIfExists(episode.path)
                                 repository.removeLocalEpisode(episode)
                             }
-                            message = if (managed) {
-                                "Deleted episode ${episode.episode.episodeLabel()}."
-                            } else {
-                                "Removed episode ${episode.episode.episodeLabel()} from the library; the original file was kept."
-                            }
+                            message = DownloadFeedback.RemovedEpisode(episode.episode.episodeLabel(), managed)
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
@@ -474,7 +478,7 @@ fun DownloadsScreen(
             ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "Checking | ${scanAnime.ifBlank { "..." }}",
+                    uiText(UiText.DOWNLOAD_SCAN_CHECKING, scanAnime.ifBlank { "..." }),
                     color = AniLifeColors.Foreground,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -483,7 +487,7 @@ fun DownloadsScreen(
                 )
                 if (scanEpisode.isNotBlank()) {
                     Text(
-                        "Episode $scanEpisode",
+                        uiText(UiText.DOWNLOAD_SCAN_EPISODE, scanEpisode),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -500,16 +504,17 @@ fun DownloadsScreen(
     }
 
     }
-    message?.let { text ->
+    message?.let { feedback ->
+        val text = feedback.render(LocalUiLanguage.current)
         AlertDialog(
             onDismissRequest = { message = null },
             modifier = Modifier.appEnter(),
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Downloads updated", fontWeight = FontWeight.SemiBold) },
+            title = { Text(uiText(UiText.DOWNLOAD_UPDATED), fontWeight = FontWeight.SemiBold) },
             text = { Text(text, fontSize = 13.sp, lineHeight = 20.sp) },
-            confirmButton = { TextButton(onClick = { message = null }) { Text("Done", color = AniLifeColors.Primary) } },
+            confirmButton = { TextButton(onClick = { message = null }) { Text(uiText(UiText.DONE), color = AniLifeColors.Primary) } },
         )
     }
 
@@ -547,7 +552,7 @@ fun DownloadsScreen(
 }
 
 @Composable
-private fun DownloadsHome(
+internal fun DownloadsHome(
     episodes: List<LocalEpisode>,
     downloadJobs: List<DownloadJob>,
     watchedKeys: Set<String>,
@@ -576,9 +581,11 @@ private fun DownloadsHome(
     val root = remember(downloadDirectory) {
         downloadDirectory?.takeIf(String::isNotBlank) ?: DirectMediaDownloader.defaultDownloadDirectory().toString()
     }
-    val statsText = remember(episodes, root) {
-        "${formatBytes(episodes.sumOf(LocalEpisode::bytes))} in downloads · ${formatBytes(downloadRootFreeSpace(root))} free · ${shortenDownloadPath(root)}"
+    val storageValues = remember(episodes, root) {
+        Triple(formatBytes(episodes.sumOf(LocalEpisode::bytes)), formatBytes(downloadRootFreeSpace(root)), shortenDownloadPath(root))
     }
+    val statsText = uiText(UiText.DOWNLOAD_STORAGE, storageValues.first, storageValues.second, storageValues.third)
+    val chooseFolderTitle = uiText(UiText.DOWNLOAD_CHOOSE_FOLDER)
     val allItems = remember(episodes, downloadJobs, watchedKeys) {
         buildDownloadsHomeItems(episodes, downloadJobs, watchedKeys)
     }
@@ -609,9 +616,9 @@ private fun DownloadsHome(
                 modifier = Modifier.weight(1f),
             )
             TextButton(
-                onClick = { chooseDownloadDirectory(onSettingsChange) },
+                onClick = { chooseDownloadDirectory(onSettingsChange, chooseFolderTitle) },
                 modifier = Modifier.hoverScale().pointerHoverIcon(PointerIcon.Hand),
-            ) { Text("Change", color = AniLifeColors.Primary, fontSize = 12.sp) }
+            ) { Text(uiText(UiText.DOWNLOAD_CHANGE), color = AniLifeColors.Primary, fontSize = 12.sp) }
         }
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 6.dp),
@@ -622,15 +629,15 @@ private fun DownloadsHome(
                 value = query,
                 onValueChange = { query = it },
                 singleLine = true,
-                placeholder = { Text("Search downloads", color = AniLifeColors.MutedForeground, fontSize = 13.sp) },
+                placeholder = { Text(uiText(UiText.DOWNLOAD_SEARCH), color = AniLifeColors.MutedForeground, fontSize = 13.sp) },
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
             )
-            listOf("All", "Unwatched", "Watched").let { filters ->
+            listOf("All" to UiText.ALL, "Unwatched" to UiText.DOWNLOAD_UNWATCHED, "Watched" to UiText.DOWNLOAD_WATCHED).let { filters ->
                 GlassSegmentedControl(
-                    options = filters,
-                    selectedIndex = filters.indexOf(filter).coerceAtLeast(0),
-                    onSelect = { filter = filters[it] },
+                    options = filters.map { uiText(it.second) },
+                    selectedIndex = filters.indexOfFirst { it.first == filter }.coerceAtLeast(0),
+                    onSelect = { filter = filters[it].first },
                     modifier = Modifier.width(276.dp),
                 )
             }
@@ -640,13 +647,13 @@ private fun DownloadsHome(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf("Auto detect" to onAutoDetect, "Import" to onImportPortable, "Direct URL" to onDirectDownload).forEach { (label, action) ->
+            listOf(UiText.DOWNLOAD_AUTO_DETECT to onAutoDetect, UiText.DOWNLOAD_IMPORT to onImportPortable, UiText.DOWNLOAD_DIRECT_URL to onDirectDownload).forEach { (label, action) ->
                 GlassButton(
                     onClick = action,
                     enabled = actionsEnabled,
                     compact = true,
                     shape = RoundedCornerShape(50),
-                ) { Text(label, fontSize = 12.sp) }
+                ) { Text(uiText(label), fontSize = 12.sp) }
             }
             GlassButton(
                 onClick = onUpscale,
@@ -654,23 +661,23 @@ private fun DownloadsHome(
                 compact = true,
                 accent = true,
                 shape = RoundedCornerShape(50),
-            ) { Text("Upscale", fontSize = 12.sp) }
+            ) { Text(uiText(UiText.DOWNLOAD_UPSCALE), fontSize = 12.sp) }
             GlassButton(
                 onClick = { onAudioChange(if (audioTrack == "sub") "dub" else "sub") },
                 compact = true,
                 shape = RoundedCornerShape(50),
-            ) { Text("Audio: ${audioTrack.uppercase()}", fontSize = 12.sp) }
+            ) { Text(uiText(UiText.DOWNLOAD_AUDIO, audioTrack.uppercase()), fontSize = 12.sp) }
             TextButton(
                 onClick = onClearFinishedDownloads,
                 modifier = Modifier.hoverScale().pointerHoverIcon(PointerIcon.Hand),
-            ) { Text("Clear finished", color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
+            ) { Text(uiText(UiText.DOWNLOAD_CLEAR_FINISHED), color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
         }
         if (episodes.isEmpty() && downloadJobs.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 EmptyPanel(
                     icon = Icons.Rounded.Download,
-                    title = "No local episodes yet",
-                    message = "Auto detect scans folders and matches their anime titles. Import a portable library JSON to restore the files listed by your other AniLife install.",
+                    title = uiText(UiText.DOWNLOAD_EMPTY),
+                    message = uiText(UiText.DOWNLOAD_EMPTY_HELP),
                     action = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassButton(
@@ -678,12 +685,12 @@ private fun DownloadsHome(
                                 enabled = actionsEnabled,
                                 leadingIcon = Icons.Rounded.AutoAwesome,
                                 accent = true,
-                            ) { Text("Auto detect") }
+                            ) { Text(uiText(UiText.DOWNLOAD_AUTO_DETECT)) }
                             GlassButton(
                                 onClick = onBrowse,
                                 enabled = browseEnabled,
                                 leadingIcon = Icons.Rounded.Explore,
-                            ) { Text("Browse") }
+                            ) { Text(uiText(UiText.BROWSE)) }
                         }
                     },
                 )
@@ -698,7 +705,7 @@ private fun DownloadsHome(
                     ) {
                     if (visibleSeries.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("No downloads match \"$query\".", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                            Text(uiText(UiText.DOWNLOAD_NO_MATCHES, query), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                         }
                     } else {
                         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -733,11 +740,11 @@ private fun DownloadsHome(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Delete ${series.header.title}?", fontWeight = FontWeight.SemiBold) },
-            text = { Text("This removes the series' downloaded video files and cancels its queued downloads. This cannot be undone.") },
+            title = { Text(uiText(UiText.DOWNLOAD_DELETE_TITLE, series.header.title), fontWeight = FontWeight.SemiBold) },
+            text = { Text(uiText(UiText.DOWNLOAD_DELETE_WARNING)) },
             dismissButton = {
                 TextButton(onClick = { pendingDelete = null }) {
-                    Text("Cancel", color = AniLifeColors.MutedForeground)
+                    Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground)
                 }
             },
             confirmButton = {
@@ -747,7 +754,7 @@ private fun DownloadsHome(
                         series.episodes.mapNotNull(DownloadsListItem::job).distinctBy(DownloadJob::id),
                     )
                     pendingDelete = null
-                }) { Text("Delete series", color = AniLifeColors.Destructive) }
+                }) { Text(uiText(UiText.DOWNLOAD_DELETE_SERIES), color = AniLifeColors.Destructive) }
             },
         )
     }
@@ -779,10 +786,12 @@ private fun DownloadSeriesHeader(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(series.title, color = DownloadText, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val count = uiText(UiText.DOWNLOAD_SERIES_COUNT, series.downloadedCount, series.episodeCount)
+            val active = uiText(UiText.DOWNLOAD_SERIES_ACTIVE, series.activeCount)
             Text(
                 buildString {
-                    append("${series.downloadedCount} of ${series.episodeCount} episodes downloaded")
-                    if (series.activeCount > 0) append(" · ${series.activeCount} in progress")
+                    append(count)
+                    if (series.activeCount > 0) append(" · $active")
                 },
                 color = DownloadMuted,
                 fontSize = 12.sp,
@@ -808,10 +817,10 @@ private fun DownloadSeriesHeader(
             }
         }
         IconButton(onClick = onPlay, enabled = series.downloadedCount > 0) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play series", tint = if (series.downloadedCount > 0) AniLifeColors.Primary else DownloadMuted)
+            Icon(Icons.Rounded.PlayArrow, contentDescription = uiText(UiText.DOWNLOAD_PLAY_SERIES), tint = if (series.downloadedCount > 0) AniLifeColors.Primary else DownloadMuted)
         }
         IconButton(onClick = onDelete) {
-            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete series", tint = AniLifeColors.Destructive)
+            Icon(Icons.Rounded.DeleteOutline, contentDescription = uiText(UiText.DOWNLOAD_DELETE_SERIES), tint = AniLifeColors.Destructive)
         }
     }
 }
@@ -1120,10 +1129,10 @@ private fun chooseDirectory(title: String, initialDirectory: Path? = null): Path
     return chooser.selectedFile?.toPath()?.toAbsolutePath()?.normalize()
 }
 
-private fun chooseDownloadDirectory(onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun chooseDownloadDirectory(onSettingsChange: ((AppSettings) -> AppSettings) -> Unit, title: String) {
     val chooser = JFileChooser().apply {
         fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
-        dialogTitle = "Choose the download folder"
+        dialogTitle = title
     }
     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
         val chosen = chooser.selectedFile ?: return
@@ -1148,34 +1157,34 @@ private fun DirectDownloadDialog(
         containerColor = AniLifeColors.Card,
         titleContentColor = AniLifeColors.Foreground,
         textContentColor = AniLifeColors.MutedForeground,
-        title = { Text("Download a video URL", fontWeight = FontWeight.SemiBold) },
+        title = { Text(uiText(UiText.DOWNLOAD_URL_TITLE), fontWeight = FontWeight.SemiBold) },
         text = {
             val dialogScrollState = rememberScrollState()
             Box(Modifier.widthIn(max = 520.dp)) {
                 Column(Modifier.fillMaxWidth().verticalScroll(dialogScrollState), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Downloads direct video files and HLS/DASH playlists. Playlists are saved with FFmpeg.", fontSize = 12.sp, lineHeight = 18.sp)
+                    Text(uiText(UiText.DOWNLOAD_URL_HELP), fontSize = 12.sp, lineHeight = 18.sp)
                     if (error != null) Text(error, color = AniLifeColors.Destructive, fontSize = 12.sp, lineHeight = 18.sp)
-                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Anime title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = episode, onValueChange = { episode = it }, label = { Text("Episode number") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("HTTP(S) video or HLS/DASH URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    Text("Audio: ${audio.uppercase()} · saved in your download folder", fontSize = 11.sp)
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(uiText(UiText.DOWNLOAD_ANIME_TITLE)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = episode, onValueChange = { episode = it }, label = { Text(uiText(UiText.DOWNLOAD_EPISODE_NUMBER)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text(uiText(UiText.DOWNLOAD_URL_FIELD)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text(uiText(UiText.DOWNLOAD_AUDIO_FOLDER, audio.uppercase()), fontSize = 11.sp)
                 }
                 PageScrollbar(dialogScrollState, Modifier.align(Alignment.CenterEnd))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = AniLifeColors.MutedForeground) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) } },
         confirmButton = {
             Button(
                 onClick = { if (number != null) onDownload(title.trim(), number, url.trim()) },
                 enabled = title.isNotBlank() && number != null && number > 0.0 && url.startsWith("http", ignoreCase = true),
                 colors = ButtonDefaults.buttonColors(containerColor = AniLifeColors.Primary, contentColor = AniLifeColors.PrimaryForeground),
-            ) { Text("Download", fontWeight = FontWeight.SemiBold) }
+            ) { Text(uiText(UiText.DOWNLOAD_ACTION), fontWeight = FontWeight.SemiBold) }
         },
     )
 }
 
 @Composable
-private fun ScanReview(
+internal fun ScanReview(
     result: AutoDetectResult,
     candidateIndex: Map<String, Int>,
     onCandidate: (String, Int) -> Unit,
@@ -1188,13 +1197,13 @@ private fun ScanReview(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "${result.folders.size} folders matched · ${result.folders.sumOf { it.episodes.size }} episodes",
+                uiText(UiText.DOWNLOAD_SCAN_SUMMARY, result.folders.size, result.folders.sumOf { it.episodes.size }),
                 color = AniLifeColors.Foreground,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onCancel) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+            TextButton(onClick = onCancel) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             Button(
                 onClick = onImport,
                 enabled = result.folders.isNotEmpty(),
@@ -1202,11 +1211,11 @@ private fun ScanReview(
                     containerColor = AniLifeColors.Primary,
                     contentColor = AniLifeColors.PrimaryForeground,
                 ),
-            ) { Text("Add episodes", fontWeight = FontWeight.SemiBold) }
+            ) { Text(uiText(UiText.DOWNLOAD_SCAN_ADD), fontWeight = FontWeight.SemiBold) }
         }
         if (result.skipped.isNotEmpty()) {
             Text(
-                "Skipped ${result.skipped.size} item(s) · ${result.skipped.take(3).joinToString(" · ")}",
+                uiText(UiText.DOWNLOAD_SCAN_SKIPPED, result.skipped.size, result.skipped.take(3).joinToString(" · ")),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 2,
@@ -1249,7 +1258,7 @@ private fun MatchRow(folder: DetectedFolder, selectedIndex: Int, onSelect: (Int)
             Text(folder.name, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(selected.title, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                "${folder.episodes.size} episodes · ${cardMeta(selected)} · ${"%.0f".format(folder.confidence * 100)}% match",
+                uiText(UiText.DOWNLOAD_SCAN_MATCH, folder.episodes.size, cardMeta(selected, LocalUiLanguage.current), "%.0f".format(folder.confidence * 100)),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 maxLines = 1,
@@ -1269,7 +1278,7 @@ private fun MatchRow(folder: DetectedFolder, selectedIndex: Int, onSelect: (Int)
             }
         }
         Box {
-            TextButton(onClick = { expanded = true }) { Text("Change", color = AniLifeColors.Primary, fontSize = 12.sp) }
+            TextButton(onClick = { expanded = true }) { Text(uiText(UiText.DOWNLOAD_CHANGE), color = AniLifeColors.Primary, fontSize = 12.sp) }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.appEnter()) {
                 folder.matches.forEachIndexed { index, anime ->
                     DropdownMenuItem(
@@ -1370,6 +1379,8 @@ private fun EpisodeList(
         val coverInteraction = remember(anime.id) { MutableInteractionSource() }
         val coverHovered by coverInteraction.collectIsHoveredAsState()
         val coverScope = rememberCoroutineScope()
+        val chooseCoverTitle = uiText(UiText.DOWNLOAD_CHOOSE_COVER)
+        val imageFilesLabel = uiText(UiText.DOWNLOAD_IMAGE_FILES)
         LaunchedEffect(anime.id, seriesDirectory) {
             val directory = seriesDirectory ?: return@LaunchedEffect
             try {
@@ -1426,7 +1437,7 @@ private fun EpisodeList(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(7.dp))
-                Text("Downloads", fontSize = 13.sp)
+                Text(uiText(UiText.DOWNLOADS), fontSize = 13.sp)
             }
             Box(
                 Modifier.fillMaxWidth().padding(horizontal = 22.dp).height(190.dp)
@@ -1470,7 +1481,7 @@ private fun EpisodeList(
                             ) {
                                 Icon(
                                     Icons.Rounded.Edit,
-                                    contentDescription = "Edit series cover",
+                                    contentDescription = uiText(UiText.DOWNLOAD_EDIT_COVER),
                                     tint = Color.White.copy(alpha = 0.78f),
                                     modifier = Modifier.size(32.dp),
                                 )
@@ -1482,10 +1493,10 @@ private fun EpisodeList(
                             modifier = Modifier.appEnter(),
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Add cover image…") },
+                                text = { Text(uiText(UiText.DOWNLOAD_ADD_COVER)) },
                                 onClick = {
                                     coverMenuExpanded = false
-                                    val selected = chooseCoverFile()
+                                    val selected = chooseCoverFile(chooseCoverTitle, imageFilesLabel)
                                     if (selected != null && seriesDirectory != null) {
                                         coverScope.launch {
                                             try {
@@ -1503,7 +1514,7 @@ private fun EpisodeList(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Open Covers folder") },
+                                text = { Text(uiText(UiText.DOWNLOAD_OPEN_COVERS)) },
                                 onClick = {
                                     coverMenuExpanded = false
                                     try {
@@ -1518,7 +1529,7 @@ private fun EpisodeList(
                                 },
                             )
                             DropdownMenuItem(
-                                text = { Text("Refresh Covers folder") },
+                                text = { Text(uiText(UiText.DOWNLOAD_REFRESH_COVERS)) },
                                 onClick = { coverMenuExpanded = false; refreshCovers() },
                             )
                             coverOptions.forEach { cover ->
@@ -1531,12 +1542,15 @@ private fun EpisodeList(
                     }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(anime.title, color = DownloadText, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val savedSummary = uiText(UiText.DOWNLOAD_SAVED_SUMMARY, selectedEpisodes.size, formatBytes(selectedEpisodes.sumOf(LocalEpisode::bytes)))
+                        val activeCount = selectedQueueJobs.count { it.status in ACTIVE_DOWNLOAD_STATUSES }
+                        val queuedSummary = uiText(UiText.DOWNLOAD_QUEUED_SUMMARY, activeCount)
+                        val continueSummary = continueEpisode?.let { uiText(UiText.DOWNLOAD_CONTINUE_AT, it.episodeLabel()) }
                         Text(
                             buildString {
-                                append("${selectedEpisodes.size} episodes saved · ${formatBytes(selectedEpisodes.sumOf(LocalEpisode::bytes))}")
-                                val activeCount = selectedQueueJobs.count { it.status in ACTIVE_DOWNLOAD_STATUSES }
-                                if (activeCount > 0) append(" · $activeCount queued/in progress")
-                                continueEpisode?.let { append(" · Continue at Episode ${it.episodeLabel()}") }
+                                append(savedSummary)
+                                if (activeCount > 0) append(" · $queuedSummary")
+                                continueSummary?.let { append(" · $it") }
                             },
                             color = DownloadMuted,
                             fontSize = 13.sp,
@@ -1556,7 +1570,7 @@ private fun EpisodeList(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text(if (continueEpisode != null) "Continue Episode ${continueEpisode.episodeLabel()}" else "Play Episode ${resumeEntry?.episode?.episodeLabel() ?: ""}", fontWeight = FontWeight.SemiBold)
+                                Text(if (continueEpisode != null) uiText(UiText.DOWNLOAD_CONTINUE_EPISODE, continueEpisode.episodeLabel()) else uiText(UiText.DOWNLOAD_PLAY_NUMBER, resumeEntry?.episode?.episodeLabel() ?: ""), fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
                                 onClick = { onOpen(anime.id) },
@@ -1566,7 +1580,7 @@ private fun EpisodeList(
                             ) {
                                 Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Title page")
+                                Text(uiText(UiText.DOWNLOAD_TITLE_PAGE))
                             }
                             OutlinedButton(
                                 onClick = { resumeEntry?.let { showEpisodeFolder(it) } },
@@ -1577,7 +1591,7 @@ private fun EpisodeList(
                             ) {
                                 Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Show in folder")
+                                Text(uiText(UiText.DOWNLOAD_SHOW_FOLDER))
                             }
                             TextButton(
                                 onClick = { selectedEpisodes.forEach(onRemove); selectedKeys = emptySet() },
@@ -1585,7 +1599,7 @@ private fun EpisodeList(
                             ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = AniLifeColors.Destructive, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Remove all", color = AniLifeColors.Destructive)
+                                Text(uiText(UiText.DOWNLOAD_REMOVE_ALL), color = AniLifeColors.Destructive)
                             }
                         }
                         coverError?.let { problem ->
@@ -1601,14 +1615,14 @@ private fun EpisodeList(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = allSelected, onCheckedChange = { checked -> selectedKeys = if (checked) episodeKeys else emptySet() }, colors = CheckboxDefaults.colors(checkedColor = DownloadAccent, uncheckedColor = DownloadOutline, checkmarkColor = DownloadAccentForeground))
-                Text(if (selectedKeys.isEmpty()) "Episodes" else "${selectedKeys.size} selected", color = DownloadText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(if (selectedKeys.isEmpty()) uiText(UiText.PLAYER_EPISODES) else uiText(UiText.DOWNLOAD_SELECTED, selectedKeys.size), color = DownloadText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 if (selectedKeys.isNotEmpty()) {
                     TextButton(onClick = {
                         selectedEpisodes.filter { downloadEpisodeKey(it) in selectedKeys }.forEach(onRemove)
                         selectedKeys = emptySet()
                     }, colors = ButtonDefaults.textButtonColors(contentColor = DownloadMuted)) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = DownloadMuted, modifier = Modifier.size(16.dp))
-                        Text("Remove selected", color = DownloadMuted)
+                        Text(uiText(UiText.DOWNLOAD_REMOVE_SELECTED), color = DownloadMuted)
                     }
                 }
                 Row(Modifier.clip(RoundedCornerShape(9.dp)).background(DownloadSurfaceRaised).padding(3.dp)) {
@@ -1616,13 +1630,13 @@ private fun EpisodeList(
                         onClick = { gridLayout = false },
                         modifier = Modifier.size(34.dp).clip(RoundedCornerShape(7.dp)).background(if (!gridLayout) DownloadOutline else Color.Transparent),
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = "List view", tint = if (!gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ViewList, contentDescription = uiText(UiText.DOWNLOAD_LIST_VIEW), tint = if (!gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
                     }
                     IconButton(
                         onClick = { gridLayout = true },
                         modifier = Modifier.size(34.dp).clip(RoundedCornerShape(7.dp)).background(if (gridLayout) DownloadOutline else Color.Transparent),
                     ) {
-                        Icon(Icons.Rounded.GridView, contentDescription = "Grid view", tint = if (gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.GridView, contentDescription = uiText(UiText.DOWNLOAD_GRID_VIEW), tint = if (gridLayout) DownloadText else DownloadMuted, modifier = Modifier.size(17.dp))
                     }
                 }
             }
@@ -1932,7 +1946,7 @@ private fun DownloadAnimeCard(
 }
 
 @Composable
-private fun DownloadEpisodeRow(
+internal fun DownloadEpisodeRow(
     entry: LocalEpisode,
     coverUrl: String?,
     selected: Boolean,
@@ -1951,29 +1965,29 @@ private fun DownloadEpisodeRow(
         Checkbox(checked = selected, onCheckedChange = onToggle, colors = CheckboxDefaults.colors(checkedColor = DownloadAccent, uncheckedColor = DownloadOutline, checkmarkColor = DownloadAccentForeground))
         RemoteImage(
             url = coverUrl,
-            contentDescription = "Episode ${entry.episode.episodeLabel()} thumbnail",
+            contentDescription = uiText(UiText.DOWNLOAD_EPISODE_THUMBNAIL, entry.episode.episodeLabel()),
             modifier = Modifier.size(width = 140.dp, height = 78.dp).clip(RoundedCornerShape(8.dp)),
             placeholderColor = parseAnimeColor(entry.anime.color),
         )
         Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("Episode ${entry.episode.episodeLabel()}", color = DownloadText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(entry.episodeTitle?.takeIf(String::isNotBlank) ?: "${entry.audio.uppercase()} audio", color = DownloadMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(uiText(UiText.DOWNLOAD_SCAN_EPISODE, entry.episode.episodeLabel()), color = DownloadText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(entry.episodeTitle?.takeIf(String::isNotBlank) ?: uiText(UiText.DOWNLOAD_EPISODE_AUDIO, entry.audio.uppercase()), color = DownloadMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(formatBytes(entry.bytes), color = DownloadMuted.copy(alpha = 0.75f), fontSize = 11.sp)
         }
         IconButton(onClick = { onPlay(entry.anime.title, entry.path.toUri().toString()) }) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = "Play episode", tint = AniLifeColors.Primary)
+            Icon(Icons.Rounded.PlayArrow, contentDescription = uiText(UiText.DOWNLOAD_PLAY_EPISODE), tint = AniLifeColors.Primary)
         }
         IconButton(onClick = { onShowInFolder(entry) }) {
-            Icon(Icons.Rounded.FolderOpen, contentDescription = "Show episode in folder", tint = DownloadMuted)
+            Icon(Icons.Rounded.FolderOpen, contentDescription = uiText(UiText.DOWNLOAD_SHOW_EPISODE), tint = DownloadMuted)
         }
         IconButton(onClick = { onRemove(entry) }) {
-            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove episode", tint = DownloadMuted)
+            Icon(Icons.Rounded.DeleteOutline, contentDescription = uiText(UiText.DOWNLOAD_REMOVE_EPISODE), tint = DownloadMuted)
         }
     }
 }
 
 @Composable
-private fun DownloadEpisodeGridCard(
+internal fun DownloadEpisodeGridCard(
     entry: LocalEpisode,
     coverUrl: String?,
     selected: Boolean,
@@ -1986,18 +2000,18 @@ private fun DownloadEpisodeGridCard(
         Box {
             RemoteImage(
                 url = coverUrl,
-                contentDescription = "Episode ${entry.episode.episodeLabel()} thumbnail",
+                contentDescription = uiText(UiText.DOWNLOAD_EPISODE_THUMBNAIL, entry.episode.episodeLabel()),
                 modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                 placeholderColor = parseAnimeColor(entry.anime.color),
             )
             Checkbox(checked = selected, onCheckedChange = onToggle, modifier = Modifier.align(Alignment.TopStart), colors = CheckboxDefaults.colors(checkedColor = DownloadAccent, uncheckedColor = Color(0xFFE0E1E4).copy(alpha = 0.8f), checkmarkColor = DownloadAccentForeground))
         }
-        Text("Episode ${entry.episode.episodeLabel()}", color = DownloadText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(uiText(UiText.DOWNLOAD_SCAN_EPISODE, entry.episode.episodeLabel()), color = DownloadText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(entry.episodeTitle?.takeIf(String::isNotBlank) ?: formatBytes(entry.bytes), color = DownloadMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            IconButton(onClick = { onPlay(entry.anime.title, entry.path.toUri().toString()) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = "Play episode", tint = AniLifeColors.Primary) }
-            IconButton(onClick = { onShowInFolder(entry) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = "Show episode in folder", tint = DownloadMuted) }
-            IconButton(onClick = { onRemove(entry) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove episode", tint = DownloadMuted) }
+            IconButton(onClick = { onPlay(entry.anime.title, entry.path.toUri().toString()) }) { Icon(Icons.Rounded.PlayArrow, contentDescription = uiText(UiText.DOWNLOAD_PLAY_EPISODE), tint = AniLifeColors.Primary) }
+            IconButton(onClick = { onShowInFolder(entry) }) { Icon(Icons.Rounded.FolderOpen, contentDescription = uiText(UiText.DOWNLOAD_SHOW_EPISODE), tint = DownloadMuted) }
+            IconButton(onClick = { onRemove(entry) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = uiText(UiText.DOWNLOAD_REMOVE_EPISODE), tint = DownloadMuted) }
         }
     }
 }
@@ -2011,22 +2025,37 @@ private fun showEpisodeFolder(entry: LocalEpisode) {
     }
 }
 
-private fun buildImportMessage(result: PortableImportResult): String = buildString {
-    append("Imported ${result.anime.size} anime and ${result.episodes.size} local episodes.")
-    if (result.missingFiles.isNotEmpty()) {
-        append("\n\n${result.missingFiles.size} listed episode file(s) were not found and were skipped:")
-        result.missingFiles.take(8).forEach { append("\n• ").append(it) }
-        if (result.missingFiles.size > 8) append("\n… and ${result.missingFiles.size - 8} more")
+internal sealed interface DownloadFeedback {
+    data class Imported(val result: PortableImportResult) : DownloadFeedback
+    data class Added(val episodeCount: Int, val animeCount: Int) : DownloadFeedback
+    data class RemovedSeries(val episodeCount: Int) : DownloadFeedback
+    data class RemovedEpisode(val episode: String, val managed: Boolean) : DownloadFeedback
+
+    fun render(language: UiLanguage): String {
+        fun format(key: UiText, vararg args: Any) = String.format(Locale.ROOT, key.inLanguage(language), *args)
+        return when (this) {
+            is Imported -> buildString {
+                append(format(UiText.DOWNLOAD_IMPORTED, result.anime.size, result.episodes.size))
+                if (result.missingFiles.isNotEmpty()) {
+                    append("\n\n").append(format(UiText.DOWNLOAD_IMPORT_MISSING, result.missingFiles.size))
+                    result.missingFiles.take(8).forEach { append("\n• ").append(it) }
+                    if (result.missingFiles.size > 8) append("\n").append(format(UiText.DOWNLOAD_IMPORT_MORE, result.missingFiles.size - 8))
+                }
+            }
+            is Added -> format(if (episodeCount == 1) UiText.DOWNLOAD_ADDED_ONE else UiText.DOWNLOAD_ADDED_MANY, episodeCount, animeCount)
+            is RemovedSeries -> format(if (episodeCount == 1) UiText.DOWNLOAD_REMOVED_ONE else UiText.DOWNLOAD_REMOVED_MANY, episodeCount)
+            is RemovedEpisode -> format(if (managed) UiText.DOWNLOAD_DELETED_EPISODE else UiText.DOWNLOAD_REMOVED_EXTERNAL, episode)
+        }
     }
 }
 
 private fun Double.episodeLabel(): String = if (this % 1.0 == 0.0) toInt().toString() else toString()
 
-private fun chooseCoverFile(): Path? {
+private fun chooseCoverFile(title: String, imageFilesLabel: String): Path? {
     val chooser = JFileChooser().apply {
-        dialogTitle = "Choose an AniLife series cover"
+        dialogTitle = title
         fileSelectionMode = JFileChooser.FILES_ONLY
-        fileFilter = FileNameExtensionFilter("Image files (*.jpg, *.jpeg, *.png, *.webp, *.gif, *.bmp)", "jpg", "jpeg", "png", "webp", "gif", "bmp")
+        fileFilter = FileNameExtensionFilter(imageFilesLabel, "jpg", "jpeg", "png", "webp", "gif", "bmp")
     }
     if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
     return chooser.selectedFile?.toPath()

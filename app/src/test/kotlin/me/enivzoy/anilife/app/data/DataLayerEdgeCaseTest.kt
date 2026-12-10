@@ -217,6 +217,7 @@ class DataLayerEdgeCaseTest {
                       "pageInfo": {"hasNextPage": false},
                       "airingSchedules": [
                         {"airingAt": ${nowSeconds - 600}, "episode": 4, "media": {"id": 10, "title": {"english": "Followed Show"}}},
+                        {"airingAt": ${nowSeconds - 1200}, "episode": 3, "media": {"id": 10, "title": {"english": "Followed Show"}}},
                         {"airingAt": ${nowSeconds + 3600}, "episode": 5, "media": {"id": 10, "title": {"english": "Followed Show"}}},
                         {"airingAt": ${nowSeconds - 600}, "episode": 1, "media": {"id": 99, "title": {"english": "Unfollowed Show"}}}
                       ]
@@ -243,9 +244,14 @@ class DataLayerEdgeCaseTest {
             val show = AnimeCard(id = 10, title = "Followed Show")
             library.add(show)
 
-            assertEquals(1, notifier.check())
+            assertEquals(2, notifier.check())
             assertEquals(0, notifier.check())
-            assertEquals("Episode 4 is out", notices.notices.value.single().body)
+            assertEquals(listOf("Episode 4 is out", "Episode 3 is out"), notices.notices.value.map { it.body })
+            assertFalse(notifier.status.value.failed)
+            server.stop(0)
+            assertFailsWith<Exception> { notifier.check() }
+            assertTrue(notifier.status.value.failed)
+            assertTrue(notifier.status.value.lastSuccess > 0)
 
             notifier.announceDownload(show, 1)
             notifier.announceDownload(show, 3)

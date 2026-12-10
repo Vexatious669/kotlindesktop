@@ -2,6 +2,7 @@
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +77,7 @@ fun AppSidebar(
     downloadProgress: Float? = null,
     sillyMode: Boolean = false,
     showDisco: Boolean = true,
+    hasUnreadNotifications: Boolean = false,
     onSillyMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -143,8 +145,13 @@ fun AppSidebar(
             if (compact) Spacer(Modifier.height(6.dp)) else Spacer(Modifier.weight(1f))
 
             if (!sillyMode) {
-                NavIcon(Icons.Rounded.Notifications, UiText.NOTIFICATIONS, selected = current is Screen.Notifications, size = iconSize) {
-                    onNavigate(Screen.Notifications)
+                Box {
+                    NavIcon(Icons.Rounded.Notifications, UiText.NOTIFICATIONS, selected = current is Screen.Notifications, size = iconSize) {
+                        onNavigate(Screen.Notifications)
+                    }
+                    if (hasUnreadNotifications) {
+                        Box(Modifier.align(Alignment.TopEnd).size(8.dp).clip(RoundedCornerShape(50)).background(AniLifeColors.Primary))
+                    }
                 }
                 Spacer(Modifier.height(gap))
             }

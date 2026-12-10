@@ -12,6 +12,29 @@ import xyz.orbitary.perigee.activity.ActivityType
 
 class AppSettingsTest {
     @Test
+    fun notificationPreferencesPreserveDefaultsAndPersist() {
+        val root = Files.createTempDirectory("AniLife-notification-settings")
+        try {
+            val file = root.resolve("settings.properties").toFile()
+            file.writeText("audio=sub\n")
+            val store = AppSettingsStore(file)
+            assertTrue(store.settings.value.episodeNotifications)
+            assertFalse(store.settings.value.backgroundEpisodeChecks)
+            assertFalse(store.settings.value.desktopNotifications)
+            assertFalse(store.settings.value.downloadNotifications)
+            store.update { it.copy(episodeNotifications = false, backgroundEpisodeChecks = true, episodeCheckIntervalMinutes = 60, downloadNotifications = true, desktopNotifications = true, hideDesktopNotificationDetails = true, muteNotificationsDuringPlayback = false) }
+            val restored = AppSettingsStore(file).settings.value
+            assertFalse(restored.episodeNotifications)
+            assertTrue(restored.backgroundEpisodeChecks)
+            assertEquals(60, restored.episodeCheckIntervalMinutes)
+            assertTrue(restored.downloadNotifications && restored.desktopNotifications && restored.hideDesktopNotificationDetails)
+            assertFalse(restored.muteNotificationsDuringPlayback)
+            store.update { it.copy(episodeCheckIntervalMinutes = 1) }
+            assertEquals(15, AppSettingsStore(file).settings.value.episodeCheckIntervalMinutes)
+        } finally { root.toFile().deleteRecursively() }
+    }
+
+    @Test
     fun caveServerPrioritiesPersistSeparately() {
         val root = Files.createTempDirectory("AniLife-settings-cave-servers")
         try {

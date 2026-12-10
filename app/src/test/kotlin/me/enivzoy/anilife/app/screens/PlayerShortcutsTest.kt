@@ -1,13 +1,17 @@
 package me.enivzoy.anilife.app.screens
 
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
 import me.enivzoy.anilife.app.data.PlayerAction
 import me.enivzoy.anilife.app.data.playerActionFor
 import me.enivzoy.anilife.app.data.rebindPlayerKey
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerShortcutsTest {
     private class Recorder {
@@ -108,6 +112,22 @@ class PlayerShortcutsTest {
 
         press(recorded, Key.M, swapped.bindings)
         assertEquals(1, recorded.fullscreens)
+    }
+
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test
+    fun actualKeyEventsRespectFocusModifiersAndKeyUp() {
+        val recorded = Recorder()
+        val actions = shortcuts(recorded)
+        assertTrue(handlePlayerShortcut(KeyEvent(Key.Spacebar, KeyEventType.KeyDown), actions, DefaultPlayerKeyBindings))
+        assertFalse(handlePlayerShortcut(KeyEvent(Key.Spacebar, KeyEventType.KeyUp), actions, DefaultPlayerKeyBindings))
+        assertFalse(handlePlayerShortcut(KeyEvent(Key.Spacebar, KeyEventType.KeyDown), actions, DefaultPlayerKeyBindings, controlFocused = true))
+        assertFalse(handlePlayerShortcut(KeyEvent(Key.DirectionRight, KeyEventType.KeyDown), actions, DefaultPlayerKeyBindings, controlFocused = true))
+        assertTrue(handlePlayerShortcut(KeyEvent(Key.M, KeyEventType.KeyDown), actions, DefaultPlayerKeyBindings, controlFocused = true))
+        assertFalse(handlePlayerShortcut(KeyEvent(Key.M, KeyEventType.KeyDown, isCtrlPressed = true), actions, DefaultPlayerKeyBindings))
+        assertEquals(1, recorded.pauses)
+        assertEquals(1, recorded.mutes)
+        assertEquals(emptyList(), recorded.seeks)
     }
 
     @Test

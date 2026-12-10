@@ -54,6 +54,18 @@ import javax.swing.JOptionPane
 import kotlinx.serialization.json.*
 import java.awt.datatransfer.StringSelection
 
+internal fun shippedPresetLabels(preset: ThemeCss.ColorPreset): Pair<UiText, UiText>? {
+    if (ThemeCss.colorPresets.none { it === preset }) return null
+    return when (preset.name) {
+        "Anime" -> UiText.THEME_PRESET_ANIME to UiText.THEME_PRESET_ANIME_HELP
+        "Midnight" -> UiText.THEME_PRESET_MIDNIGHT to UiText.THEME_PRESET_MIDNIGHT_HELP
+        "Forest" -> UiText.THEME_PRESET_FOREST to UiText.THEME_PRESET_FOREST_HELP
+        "Sunset" -> UiText.THEME_PRESET_SUNSET to UiText.THEME_PRESET_SUNSET_HELP
+        "Mono" -> UiText.THEME_PRESET_MONO to UiText.THEME_PRESET_MONO_HELP
+        else -> null
+    }
+}
+
 /**
  * Plain-text theme editor. The palette is stored as CSS-like custom properties and applied live while
  * typing, so every surface in the app can be recolored without touching code.
@@ -110,7 +122,7 @@ fun ThemeEditor(
 
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            "Edit the palette as CSS custom properties. Changes apply as you type and are saved automatically.",
+            uiText(UiText.THEME_EDITOR_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
             lineHeight = 17.sp,
@@ -149,9 +161,9 @@ fun ThemeEditor(
             Text(
                 text = when {
                     parsed.issues.isNotEmpty() ->
-                        "${parsed.issues.size} problem${if (parsed.issues.size == 1) "" else "s"} in the stylesheet"
-                    css.isBlank() -> "Using the default palette · ${parsed.colors.size} tokens"
-                    else -> "${parsed.colors.size} of ${ThemeCss.tokens.size} tokens defined"
+                        uiText(if (parsed.issues.size == 1) UiText.THEME_EDITOR_PROBLEM else UiText.THEME_EDITOR_PROBLEMS, parsed.issues.size)
+                    css.isBlank() -> uiText(UiText.THEME_EDITOR_DEFAULT, parsed.colors.size)
+                    else -> uiText(UiText.THEME_EDITOR_DEFINED, parsed.colors.size, ThemeCss.tokens.size)
                 },
                 color = if (parsed.issues.isEmpty()) AniLifeColors.MutedForeground else AniLifeColors.Destructive,
                 fontSize = 12.sp,
@@ -162,21 +174,24 @@ fun ThemeEditor(
                     val text = draft
                     runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null) }
                 },
-            ) { Text("Copy") }
+            ) { Text(uiText(UiText.THEME_EDITOR_COPY)) }
             OutlinedButton(
                 onClick = {
                     onEditStarted()
                     draft = ThemeCss.defaultCss()
                     dirty = true
                 },
-            ) { Text("Reset") }
+            ) { Text(uiText(UiText.RESET)) }
         }
 
         if (parsed.issues.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 parsed.issues.take(6).forEach { issue ->
                     Text(
-                        "Line ${issue.line}: ${issue.message}",
+                        uiText(UiText.THEME_EDITOR_LINE, issue.line, uiText(when (issue.kind) {
+                            ThemeCss.IssueKind.MISSING_VALUE -> UiText.THEME_EDITOR_MISSING
+                            ThemeCss.IssueKind.INVALID_COLOR -> UiText.THEME_EDITOR_INVALID
+                        }, issue.value)),
                         color = AniLifeColors.Destructive,
                         fontSize = 12.sp,
                     )
@@ -184,7 +199,7 @@ fun ThemeEditor(
             }
         }
 
-        Text("Tokens", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(uiText(UiText.THEME_EDITOR_TOKENS), color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         TokenGrid(parsed.colors) { token ->
             onEditStarted()
             val current = draft.trimEnd()
@@ -197,9 +212,9 @@ fun ThemeEditor(
             dirty = true
         }
 
-        Text("Palette", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(uiText(UiText.THEME_EDITOR_PALETTE), color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(
-            "Every colour the app uses. Pick one to change it.",
+            uiText(UiText.THEME_EDITOR_PALETTE_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
             lineHeight = 17.sp,
@@ -210,35 +225,40 @@ fun ThemeEditor(
             dirty = true
         })
 
-        Text("Presets", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(uiText(UiText.THEME_EDITOR_PRESETS), color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
         Text(
-            "Applying a preset replaces the current stylesheet. Christmas and Chinese New Year include an effect comment; applying another preset or resetting removes it.",
+            uiText(UiText.THEME_EDITOR_PRESETS_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
             lineHeight = 17.sp,
         )
+        val exportTitle = uiText(UiText.THEME_EDITOR_EXPORT_PRESET)
+        val importTitle = uiText(UiText.THEME_EDITOR_IMPORT_PRESET)
+        val presetNamePrompt = uiText(UiText.THEME_EDITOR_PRESET_NAME)
+        val saveTitle = uiText(UiText.THEME_EDITOR_SAVE_TITLE)
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             presets.forEach { preset ->
+                val shippedLabels = shippedPresetLabels(preset)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(preset.name, color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(shippedLabels?.let { uiText(it.first) } ?: preset.name, color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         if (preset.description.isNotBlank()) {
-                            Text(preset.description, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
+                            Text(shippedLabels?.let { uiText(it.second) } ?: preset.description, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                     OutlinedButton(onClick = {
                         onEditStarted()
                         draft = ThemeCss.presetStylesheet(preset)
                         dirty = true
-                    }) { Text("Apply") }
+                    }) { Text(uiText(UiText.PRESET_APPLY)) }
                     OutlinedButton(onClick = {
                         val parent = java.awt.Frame()
                         parent.isVisible = false
-                        val dialog = java.awt.FileDialog(parent, "Export preset", java.awt.FileDialog.SAVE)
+                        val dialog = java.awt.FileDialog(parent, exportTitle, java.awt.FileDialog.SAVE)
                         dialog.file = "${preset.name.replace(' ', '_')}.json"
                         dialog.isVisible = true
                         val selected = dialog.file?.let { java.io.File(dialog.directory, it) }
@@ -246,12 +266,12 @@ fun ThemeEditor(
                         if (selected != null) {
                             runCatching { selected.writeText(ThemeCss.exportPreset(preset)) }
                         }
-                    }) { Text("Export") }
+                    }) { Text(uiText(UiText.THEME_EDITOR_EXPORT)) }
                     if (preset.name.lowercase() !in shippedNames) {
                         OutlinedButton(onClick = {
                             presets.remove(preset)
                             persistCustom()
-                        }) { Text("Remove") }
+                        }) { Text(uiText(UiText.DL_SETTING_REMOVE)) }
                     }
                 }
             }
@@ -260,7 +280,7 @@ fun ThemeEditor(
             OutlinedButton(onClick = {
                 val parent = java.awt.Frame()
                 parent.isVisible = false
-                val dialog = java.awt.FileDialog(parent, "Import preset", java.awt.FileDialog.LOAD)
+                val dialog = java.awt.FileDialog(parent, importTitle, java.awt.FileDialog.LOAD)
                 dialog.isVisible = true
                 val selected = dialog.file?.let { java.io.File(dialog.directory, it) }
                 parent.dispose()
@@ -271,9 +291,9 @@ fun ThemeEditor(
                         persistCustom()
                     }
                 }
-            }) { Text("Import preset") }
+            }) { Text(uiText(UiText.THEME_EDITOR_IMPORT_PRESET)) }
             OutlinedButton(onClick = {
-                val name = JOptionPane.showInputDialog(null, "Preset name", "Save current theme as preset", JOptionPane.PLAIN_MESSAGE)
+                val name = JOptionPane.showInputDialog(null, presetNamePrompt, saveTitle, JOptionPane.PLAIN_MESSAGE)
                 if (!name.isNullOrBlank()) {
                     val colors = ThemeCss.parse(draft).colors
                     val newPreset = ThemeCss.ColorPreset(name.trim(), "Custom preset.", colors)
@@ -282,7 +302,7 @@ fun ThemeEditor(
                         persistCustom()
                     }
                 }
-            }) { Text("Save current as preset") }
+            }) { Text(uiText(UiText.THEME_EDITOR_SAVE)) }
         }
     }
 }
@@ -357,14 +377,14 @@ private fun ThemePreview(parsed: ThemeCss.Parsed) {
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    "Preview",
+                    uiText(UiText.THEME_EDITOR_PREVIEW),
                     color = token("card-foreground", 0xFFF8F8F8),
                     fontSize = 13.sp,
                     lineHeight = 17.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Muted text",
+                    uiText(UiText.THEME_EDITOR_MUTED),
                     color = token("muted-foreground", 0xFFA1A1A1),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -376,7 +396,7 @@ private fun ThemePreview(parsed: ThemeCss.Parsed) {
                     .padding(horizontal = 14.dp, vertical = 9.dp),
             ) {
                 Text(
-                    "Play",
+                    uiText(UiText.THEME_EDITOR_PLAY),
                     color = token("primary-foreground", 0xFF0A0F0A),
                     fontSize = 12.sp,
                     lineHeight = 16.sp,

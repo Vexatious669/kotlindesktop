@@ -73,7 +73,8 @@ class LocalPlaybackTest {
             val original = episode(root, anime, 2.0)
             val upscaled = episode(root, anime, 2.0, audio = "4k", fileName = "Frieren - E2_4k.mkv")
 
-            assertEquals(upscaled, LocalPlayback.find(listOf(original, upscaled), 21, "Frieren", 2.0, "sub"))
+            assertEquals(original, LocalPlayback.find(listOf(original, upscaled), 21, "Frieren", 2.0, "sub"))
+            assertEquals(upscaled, LocalPlayback.find(listOf(original, upscaled), 21, "Frieren", 2.0, null))
             assertTrue(LocalPlayback.hasUpscaled(listOf(original, upscaled), 21, "Frieren"))
             assertFalse(LocalPlayback.hasUpscaled(listOf(original), 21, "Frieren"))
         } finally {
@@ -97,6 +98,21 @@ class LocalPlaybackTest {
     }
 
     @Test
+    fun automaticSelectionRejectsOppositeAndUnknownAudioInBothDirections() {
+        val anime = card()
+        val sub = LocalEpisode(anime, 1.0, "sub", Path.of("sub.mkv"), 1)
+        val dub = LocalEpisode(anime, 1.0, "dub", Path.of("dub.mkv"), 1)
+        val unknown = LocalEpisode(anime, 1.0, "4k", Path.of("upscaled.mkv"), 1)
+        for ((wanted, opposite) in listOf("dub" to sub, "sub" to dub)) {
+            assertNull(LocalPlayback.find(listOf(opposite, unknown), 21, "Frieren", 1.0, wanted, false))
+            assertNull(LocalPlayback.pick(listOf(opposite, unknown), 21, "Frieren", 1.0, wanted, false))
+        }
+        val upscaledDub = dub.copy(path = Path.of("dub_4k.mkv"))
+        assertEquals(upscaledDub, LocalPlayback.find(listOf(sub, upscaledDub), 21, "Frieren", 1.0, "dub", false))
+        assertEquals(sub, LocalPlayback.find(listOf(sub, upscaledDub), 21, "Frieren", 1.0, "sub", false))
+    }
+
+    @Test
     fun episodesBeyondTheMetadataCountStayPlayableAndAutoplayFindsTheNextDownload() {
         val root = Files.createTempDirectory("AniLife-playback-next")
         try {
@@ -109,7 +125,8 @@ class LocalPlaybackTest {
             val series = LocalPlayback.seriesEpisodes(entries, 21, "Frieren", totalEpisodes = 12)
             assertEquals(13.0, series.max())
             assertEquals(13.0, nextEpisodeNumber(series, 12.0))
-            assertEquals(next, LocalPlayback.find(entries, 21, "Frieren", 13.0, "sub"))
+            assertNull(LocalPlayback.find(entries, 21, "Frieren", 13.0, "sub"))
+            assertEquals(next, LocalPlayback.find(entries, 21, "Frieren", 13.0, null))
         } finally {
             root.toFile().deleteRecursively()
         }

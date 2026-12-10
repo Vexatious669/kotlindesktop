@@ -308,7 +308,7 @@ class AutoDetectServiceTest {
             service.configure(emptyList(), 10, "sub", true)
             service.start()
             assertFalse(service.running.value)
-            assertTrue(service.status.value?.contains("folder") == true)
+            assertEquals(AutoDetectStatus.NoFolders, service.status.value)
         } finally {
             root.toFile().deleteRecursively()
         }
@@ -327,7 +327,7 @@ class AutoDetectServiceTest {
         runBlocking {
             val result = service.scanOnce()
             assertTrue(result.folders.single().matches.isEmpty())
-            assertTrue(result.skipped.any { it.contains("AniList unavailable") })
+            assertTrue(result.skipped.any { it.reason == AutoDetectSkipReason.UNAVAILABLE })
         }
     }
 

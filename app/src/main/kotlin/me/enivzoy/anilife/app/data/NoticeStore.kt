@@ -1,7 +1,11 @@
 package me.enivzoy.anilife.app.data
 
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.io.IOException
@@ -32,6 +36,13 @@ class NoticeStore(private val file: File = noticeFile()) {
     private val announced = readAnnounced()
     private val mutableNotices = MutableStateFlow(readNotices())
     val notices: StateFlow<List<Notice>> = mutableNotices.asStateFlow()
+    private val mutableNewNoticeEvents = MutableSharedFlow<Notice>(
+        replay = 0,
+        extraBufferCapacity = NOTICE_EVENT_BUFFER_CAPACITY,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    /** Non-replaying events emitted after a new notice is persisted; overflow drops oldest events. */
+    val newNoticeEvents: SharedFlow<Notice> = mutableNewNoticeEvents.asSharedFlow()
 
     fun add(
         kind: String,
@@ -64,16 +75,23 @@ class NoticeStore(private val file: File = noticeFile()) {
         createdAt: Long = System.currentTimeMillis(),
     ): Boolean = synchronized(lock) {
         if (hasAnnouncedLocked(animeId, episode)) return@synchronized false
-        recordAnnouncement(animeId, episode, createdAt)
-        addLocked(
-            kind = "airing",
-            title = title,
-            body = "Episode $episode is out",
-            animeId = animeId,
-            image = image,
-            createdAt = createdAt,
-        )
-        true
+        val previousAnnouncements = announced.toMap()
+        try {
+            recordAnnouncement(animeId, episode, createdAt)
+            addLocked(
+                kind = "airing",
+                title = title,
+                body = "Episode $episode is out",
+                animeId = animeId,
+                image = image,
+                createdAt = createdAt,
+            )
+            true
+        } catch (failure: Exception) {
+            announced.clear()
+            announced.putAll(previousAnnouncements)
+            throw failure
+        }
     }
 
     /**
@@ -116,6 +134,7 @@ class NoticeStore(private val file: File = noticeFile()) {
         val updated = (listOf(notice) + mutableNotices.value).take(MAX_NOTICES)
         writeNotices(updated)
         mutableNotices.value = updated
+        mutableNewNoticeEvents.tryEmit(notice)
         return notice
     }
 
@@ -125,6 +144,27 @@ class NoticeStore(private val file: File = noticeFile()) {
             writeNotices(updated)
             mutableNotices.value = updated
         }
+    }
+
+    fun setRead(id: Long, read: Boolean) = synchronized(lock) {
+        val current = mutableNotices.value
+        val index = current.indexOfFirst { it.id == id }
+        if (index < 0 || current[index].read == read) return@synchronized
+
+        val updated = current.map { notice ->
+            if (notice.id == id) notice.copy(read = read) else notice
+        }
+        writeNotices(updated)
+        mutableNotices.value = updated
+    }
+
+    fun delete(id: Long) = synchronized(lock) {
+        val current = mutableNotices.value
+        if (current.none { it.id == id }) return@synchronized
+
+        val updated = current.filterNot { it.id == id }
+        writeNotices(updated)
+        mutableNotices.value = updated
     }
 
     fun clear() = synchronized(lock) {
@@ -201,7 +241,8 @@ class NoticeStore(private val file: File = noticeFile()) {
             properties.setProperty("announced.$index.key", entry.key)
             properties.setProperty("announced.$index.at", entry.value.toString())
         }
-        val parent = file.parentFile ?: return
+        val parent = file.parentFile
+            ?: throw IOException("Notification file must have a parent directory: ${file.path}")
         Files.createDirectories(parent.toPath())
         val temporary = File(parent, "${file.name}.tmp")
         temporary.outputStream().use { properties.store(it, "AniLife notifications") }
@@ -230,6 +271,7 @@ class NoticeStore(private val file: File = noticeFile()) {
     companion object {
         private const val MAX_NOTICES = 200
         private const val MAX_ANNOUNCEMENTS = 5_000
+        private const val NOTICE_EVENT_BUFFER_CAPACITY = 64
         private const val ANNOUNCEMENT_RETENTION_MS = 90L * 24L * 60L * 60L * 1_000L
         private val AIRING_BODY = Regex("""Episode\s+(\d+)\s+is\s+out""", RegexOption.IGNORE_CASE)
 

@@ -30,6 +30,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -92,6 +93,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -112,6 +116,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.ServerPreference
+import me.enivzoy.anilife.app.data.ServerPriorityMode
+import me.enivzoy.anilife.app.data.orderedServerPreferences
 import me.enivzoy.anilife.app.data.applyChineseNewYear
 import me.enivzoy.anilife.app.data.chooseTheme
 import me.enivzoy.anilife.app.data.chooseUiLanguage
@@ -125,16 +131,23 @@ import me.enivzoy.anilife.app.data.UpdateChannel
 import me.enivzoy.anilife.app.data.AutoDetectCandidate
 import me.enivzoy.anilife.app.data.AutoDetectScan
 import me.enivzoy.anilife.app.data.AutoDetectService
+import me.enivzoy.anilife.app.data.AutoDetectStatus
+import me.enivzoy.anilife.app.data.AutoDetectSkipReason
+import me.enivzoy.anilife.app.data.AutoDetectSkipped
 import me.enivzoy.anilife.app.data.BackupDocument
 import me.enivzoy.anilife.app.data.DataTransfer
+import me.enivzoy.anilife.app.data.RestoreSummary
+import me.enivzoy.anilife.app.data.MalImportSummary
+import me.enivzoy.anilife.app.data.AccountTransferNotice
 import me.enivzoy.anilife.app.data.DirectMediaDownloader
 import me.enivzoy.anilife.app.data.RecapStoreInstance
+import me.enivzoy.anilife.app.data.RecapSummary
 import me.enivzoy.anilife.app.data.YtDlp
 import me.enivzoy.anilife.app.data.DiscordPresenceState
 import me.enivzoy.anilife.app.data.DiscordPresenceStatus
 import me.enivzoy.anilife.app.data.DefaultPlayerKeyBindings
 import me.enivzoy.anilife.app.data.PlayerAction
-import me.enivzoy.anilife.app.data.playerKeyLabel
+import me.enivzoy.anilife.app.data.isBindablePlayerKey
 import me.enivzoy.anilife.app.data.rebindPlayerKey
 import me.enivzoy.anilife.app.data.ANILIFE_ICON_URL
 import me.enivzoy.anilife.app.ui.AniLifeColors
@@ -146,8 +159,13 @@ import me.enivzoy.anilife.app.ui.ThemeEditor
 import me.enivzoy.anilife.app.ui.RemoteTheme
 import me.enivzoy.anilife.app.ui.RemoteThemeSource
 import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.uiText
+import me.enivzoy.anilife.app.ui.effectText
+import me.enivzoy.anilife.app.ui.playerActionText
+import me.enivzoy.anilife.app.ui.playerKeyText
+import me.enivzoy.anilife.app.ui.updateChannelText
 import me.enivzoy.anilife.app.ui.caveIcon
 import me.enivzoy.anilife.app.ui.englishOverrideEnabled
 import me.enivzoy.anilife.app.ui.fetchRemoteTheme
@@ -161,6 +179,19 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
+
+internal sealed interface UpdateCheckStatus {
+    data object Checking : UpdateCheckStatus
+    data class UpToDate(val version: String) : UpdateCheckStatus
+    data class Failed(val detail: String?) : UpdateCheckStatus
+}
+
+@Composable
+internal fun updateCheckText(status: UpdateCheckStatus): String = when (status) {
+    UpdateCheckStatus.Checking -> uiText(UiText.APP_CHECKING_STATUS)
+    is UpdateCheckStatus.UpToDate -> uiText(UiText.APP_UP_TO_DATE, status.version)
+    is UpdateCheckStatus.Failed -> uiText(UiText.APP_CHECK_FAILED, status.detail ?: uiText(UiText.APP_UNKNOWN_ERROR))
+}
 
 /**
  * Settings, laid out as a sidebar of pages and a scrolling panel of rows. Every control maps to a
@@ -176,33 +207,27 @@ internal fun SettingsScreen(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onDiscordConnect: () -> Unit,
     currentVersion: String = "unknown",
-    updateCheckStatus: String? = null,
+    updateCheckStatus: UpdateCheckStatus? = null,
     checkingForUpdates: Boolean = false,
     onCheckForUpdates: () -> Unit = {},
     autoDetect: AutoDetectService? = null,
     autoDetectScan: AutoDetectScan? = null,
     autoDetectRunning: Boolean = false,
-    autoDetectStatus: String? = null,
+    autoDetectStatus: AutoDetectStatus? = null,
+    releaseNotifier: me.enivzoy.anilife.app.data.ReleaseNotifier? = null,
     modifier: Modifier = Modifier,
 ) {
     var page by remember { mutableStateOf(SettingsPage.Player) }
     var query by remember { mutableStateOf("") }
     var appearancePresetTarget by remember { mutableStateOf<RemoteThemeSource?>(null) }
     var listeningForAction by remember { mutableStateOf<PlayerAction?>(null) }
-    var shortcutMessage by remember { mutableStateOf<String?>(null) }
+    var shortcutMessage by remember { mutableStateOf<ShortcutMessage?>(null) }
 
     LaunchedEffect(caveMode) {
         if (!caveMode && page == SettingsPage.Cave) page = SettingsPage.Player
     }
-    val results = remember(query, caveMode) {
-        val needle = query.trim()
-        if (needle.isEmpty()) emptyList()
-        else settingSearchEntries.filter { entry ->
-            (caveMode || entry.page != SettingsPage.Cave) &&
-                (!caveMode || entry.page !in setOf(SettingsPage.Servers, SettingsPage.Accounts, SettingsPage.Data, SettingsPage.Downloads)) &&
-                "${entry.label} ${entry.page.title} ${entry.keywords}".contains(needle, ignoreCase = true)
-        }
-    }
+    val language = LocalUiLanguage.current
+    val results = remember(query, caveMode, language) { searchSettings(query, caveMode, language) }
 
     Box(
         Modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -213,12 +238,12 @@ internal fun SettingsScreen(
                 shortcutMessage = null
                 return@onPreviewKeyEvent true
             }
+            if (event.isCtrlPressed || event.isAltPressed || event.isMetaPressed || !event.key.isBindablePlayerKey()) {
+                return@onPreviewKeyEvent true
+            }
             val rebind = rebindPlayerKey(settings.keyBindings, target, event.key)
             onSettingsChange { current -> current.copy(keyBindings = rebind.bindings) }
-            shortcutMessage = buildString {
-                append("Saved ${playerKeyLabel(event.key)} for ${target.label}")
-                rebind.conflictWith?.let { append("; swapped with ${it.label}") }
-            }
+            shortcutMessage = ShortcutMessage(event.key, target, rebind.conflictWith)
             listeningForAction = null
             true
         }
@@ -243,24 +268,16 @@ internal fun SettingsScreen(
                     SettingsHeader(
                         title = if (query.isBlank()) uiText(page.titleKey) else uiText(UiText.SEARCH_RESULTS),
                         subtitle = if (query.isBlank()) {
-                            page.subtitle
+                            uiText(page.subtitleKey)
                         } else {
-                            "${results.size} setting${if (results.size == 1) "" else "s"} matching “${query.trim()}”"
+                            uiText(if (results.size == 1) UiText.SETTINGS_SEARCH_ONE else UiText.SETTINGS_SEARCH_MANY, results.size, query.trim())
                         },
                     )
                     val settingsScrollState = rememberScrollState()
                     LaunchedEffect(page, query.isBlank()) {
                         if (page != SettingsPage.Appearance || appearancePresetTarget == null) settingsScrollState.scrollTo(0)
                     }
-                    val serverDrag = rememberServerPriorityDragState(settingsScrollState) { source, target ->
-                        onSettingsChange { current ->
-                            val rows = moveServerPriority(current.serverPriority, source, target)
-                            if (rows === current.serverPriority) current else current.copy(serverPriority = rows)
-                        }
-                    }
-                    Box(Modifier.weight(1f).fillMaxWidth().then(
-                        if (page == SettingsPage.Servers && query.isBlank()) Modifier.serverPriorityDragInput(serverDrag) else Modifier,
-                    )) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
                         Column(
                             Modifier.fillMaxSize()
                                 .padding(start = 4.dp, end = 8.dp)
@@ -306,14 +323,14 @@ internal fun SettingsScreen(
                                         autoDetectRunning = autoDetectRunning,
                                         autoDetectStatus = autoDetectStatus,
                                     )
-                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, serverDrag, onSettingsChange)
+                                    SettingsPage.Servers -> ServerSettings(settings, videoProviders, onSettingsChange)
                                     SettingsPage.Accounts -> AccountSettings(
                                         settings = settings,
                                         discordState = discordState,
                                         onSettingsChange = onSettingsChange,
                                         onDiscordConnect = onDiscordConnect,
                                     )
-                                    SettingsPage.Notifications -> NotificationSettings()
+                                    SettingsPage.Notifications -> NotificationSettings(settings, onSettingsChange, releaseNotifier, caveMode)
                                     SettingsPage.Content -> ContentSettings(settings, onSettingsChange)
                                     SettingsPage.Appearance -> AppearanceSettings(settings, onSettingsChange, appearancePresetTarget) { appearancePresetTarget = null }
                                     SettingsPage.Data -> DataSettings(settings, onSettingsChange, repository)
@@ -358,7 +375,7 @@ internal fun SettingsScreen(
     }
 }
 
-private enum class SettingsPage(
+internal enum class SettingsPage(
     val title: String,
     val subtitle: String,
     val icon: ImageVector,
@@ -396,75 +413,106 @@ private enum class SettingsPage(
         App -> UiText.APP
         About -> UiText.ABOUT
     }
+
+    val subtitleKey: UiText get() = when (this) {
+        Recommended -> UiText.SETTINGS_RECOMMENDED_DESCRIPTION
+        Player -> UiText.SETTINGS_PLAYER_DESCRIPTION
+        Cave -> UiText.SETTINGS_CAVE_DESCRIPTION
+        Subtitles -> UiText.SETTINGS_SUBTITLES_DESCRIPTION
+        Downloads -> UiText.SETTINGS_DOWNLOADS_DESCRIPTION
+        Servers -> UiText.SETTINGS_SERVERS_DESCRIPTION
+        Accounts -> UiText.ACCOUNT_SUBTITLE
+        Notifications -> UiText.SETTINGS_NOTIFICATIONS_DESCRIPTION
+        Content -> UiText.SETTINGS_CONTENT_DESCRIPTION
+        Appearance -> UiText.SETTINGS_APPEARANCE_DESCRIPTION
+        Data -> UiText.SETTINGS_DATA_DESCRIPTION
+        Diagnostics -> UiText.SETTINGS_DIAGNOSTICS_DESCRIPTION
+        App -> UiText.SETTINGS_APP_DESCRIPTION
+        About -> UiText.SETTINGS_ABOUT_DESCRIPTION
+    }
 }
 
-private data class SettingSearchEntry(
+internal data class SettingSearchEntry(
     val label: String,
     val page: SettingsPage,
     val keywords: String,
+    val display: UiText,
 )
 
+internal fun searchSettings(query: String, caveMode: Boolean, language: UiLanguage): List<SettingSearchEntry> {
+    val needle = query.trim()
+    if (needle.isEmpty()) return emptyList()
+    return settingSearchEntries.filter { entry ->
+        (caveMode || entry.page != SettingsPage.Cave) &&
+            (!caveMode || entry.page !in setOf(SettingsPage.Servers, SettingsPage.Accounts, SettingsPage.Data, SettingsPage.Downloads)) &&
+            "${entry.label} ${entry.page.title} ${entry.keywords} ${entry.display.inLanguage(language)} ${entry.page.titleKey.inLanguage(language)}".contains(needle, ignoreCase = true)
+    }
+}
+
 private val settingSearchEntries = listOf(
-    SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all"),
-    SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download"),
-    SettingSearchEntry("Menu Ambience", SettingsPage.App, "experimental relaxing music background soundtrack"),
-    SettingSearchEntry("Interface language", SettingsPage.App, "experimental chinese english translation preview"),
-    SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track"),
-    SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume"),
-    SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player"),
-    SettingSearchEntry("Autoplay next episode", SettingsPage.Player, "next episode countdown autoplay"),
-    SettingSearchEntry("Skip button", SettingsPage.Player, "opening ending intro outro forward"),
-    SettingSearchEntry("Skip button length", SettingsPage.Player, "seconds duration skip"),
-    SettingSearchEntry("Skip intro and recap automatically", SettingsPage.Player, "intro outro recap opening skip auto"),
-    SettingSearchEntry("Skip outro automatically", SettingsPage.Player, "intro outro recap ending skip auto"),
-    SettingSearchEntry("Screen size", SettingsPage.Player, "fit crop fill scaling display"),
-    SettingSearchEntry("Player volume", SettingsPage.Player, "audio sound volume"),
-SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebind shortcuts pause seek volume fullscreen"),
-    SettingSearchEntry("GPU acceleration", SettingsPage.Player, "hardware decoding gpu graphics card cpu decoder performance"),
-    SettingSearchEntry("Extended mpv buffering", SettingsPage.Player, "stream cache reconnect memory buffering"),
-    SettingSearchEntry("Screen fade transitions", SettingsPage.Appearance, "animation transitions cut instant gpu"),
-    SettingSearchEntry("Stable scroll keys", SettingsPage.Appearance, "list keys poster grid scrolling performance"),
-    SettingSearchEntry("Debounced search", SettingsPage.App, "search typing pause anilist debounce"),
-    SettingSearchEntry("Disk image cache", SettingsPage.Data, "poster artwork cache disk storage images"),
-    SettingSearchEntry("Diagnostic logging", SettingsPage.Diagnostics, "logs diagnostic troubleshooting debug support report"),
-    SettingSearchEntry("Disco mode", SettingsPage.Cave, "animation colors"),
-    SettingSearchEntry("Music", SettingsPage.Cave, "sound soundtrack"),
-    SettingSearchEntry("Incognito", SettingsPage.Cave, "privacy history progress discord logs"),
-    SettingSearchEntry("Show captions by default", SettingsPage.Subtitles, "captions subtitles text default"),
-    SettingSearchEntry("Preferred caption language", SettingsPage.Subtitles, "captions subtitles language"),
-    SettingSearchEntry("Caption size", SettingsPage.Subtitles, "captions subtitles text scale size"),
-    SettingSearchEntry("Download folder", SettingsPage.Downloads, "directory location path storage"),
-    SettingSearchEntry("Auto-detect downloads", SettingsPage.Downloads, "watch folder monitor auto import scan detect library"),
-    SettingSearchEntry("Watched folders", SettingsPage.Downloads, "auto detect watch directory downloads inbox"),
-    SettingSearchEntry("Wait before importing", SettingsPage.Downloads, "settle delay finish complete quiet auto detect"),
-    SettingSearchEntry("Video providers", SettingsPage.Servers, "providers servers streaming wasm extensions"),
-    SettingSearchEntry("Discord Rich Presence", SettingsPage.Accounts, "discord activity status watching idle connect"),
-    SettingSearchEntry("Discord Application ID", SettingsPage.Accounts, "discord developer application id"),
-    SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native"),
-    SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh"),
-    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview"),
-    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco rain cloud lantern bird insect leaves petals stars bubbles fireflies animation overlay"),
-    SettingSearchEntry("Smooth scrolling", SettingsPage.Appearance, "scroll animation programmatic jump fling"),
-    SettingSearchEntry("Scrollbar visibility", SettingsPage.Appearance, "scrollbar automatic always hidden rounded thumb"),
-    SettingSearchEntry("Scroll animation duration", SettingsPage.Appearance, "scroll speed short normal long"),
-    SettingSearchEntry("Reduced motion", SettingsPage.Appearance, "accessibility animation off no motion"),
-    SettingSearchEntry("Glass customization", SettingsPage.Appearance, "blur transparency highlight edge reflections"),
-    SettingSearchEntry("App font", SettingsPage.Appearance, "font typeface text sans serif mono"),
-    SettingSearchEntry("Theme colors", SettingsPage.Appearance, "css theme colors palette editor custom look style"),
-    SettingSearchEntry("Holiday preset", SettingsPage.Appearance, "seasonal recommendation holiday spring summer autumn winter"),
-    SettingSearchEntry("Community preset", SettingsPage.Appearance, "community recommendation theme colors"),
-    SettingSearchEntry("Playback buffer", SettingsPage.Data, "stream buffering memory"),
-    SettingSearchEntry("Back up to a file", SettingsPage.Data, "backup save export library settings json"),
-    SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json"),
-    SettingSearchEntry("Export MyAnimeList XML", SettingsPage.Data, "mal export xml list"),
-    SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list"),
-    SettingSearchEntry("Dopamine", SettingsPage.App, "streak flex privileges daily"),
-    SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup"),
-    SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background"),
-    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix candidate updates"),
-    SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup"),
-    SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check"),
-    SettingSearchEntry("About AniLife", SettingsPage.About, "app version metadata player credits links website discord shortcuts repository"),
+    SettingSearchEntry("Recommended settings", SettingsPage.Recommended, "suggested recommendations apply all", UiText.SETTINGS_SEARCH_RECOMMENDED),
+    SettingSearchEntry("Smart downloads", SettingsPage.App, "experimental automatic next episode download", UiText.RECOMMENDED_SMART),
+    SettingSearchEntry("Menu Ambience", SettingsPage.App, "experimental relaxing music background soundtrack", UiText.APP_AMBIENCE),
+    SettingSearchEntry("Interface language", SettingsPage.App, "experimental chinese english translation preview", UiText.INTERFACE_LANGUAGE),
+    SettingSearchEntry("Playback version", SettingsPage.Player, "audio sub dubbed language track", UiText.SETTINGS_SEARCH_PLAYBACK),
+    SettingSearchEntry("Resume where you left off", SettingsPage.Player, "continue progress resume", UiText.RECOMMENDED_RESUME),
+    SettingSearchEntry("Start playback in fullscreen", SettingsPage.Player, "fullscreen window border player", UiText.SETTING_FULLSCREEN),
+    SettingSearchEntry("Autoplay next episode", SettingsPage.Player, "next episode countdown autoplay", UiText.SETTING_AUTOPLAY),
+    SettingSearchEntry("Skip button", SettingsPage.Player, "opening ending intro outro forward", UiText.SETTING_SKIP),
+    SettingSearchEntry("Skip button length", SettingsPage.Player, "seconds duration skip", UiText.SETTING_SKIP_LENGTH),
+    SettingSearchEntry("Skip intro and recap automatically", SettingsPage.Player, "intro outro recap opening skip auto", UiText.SETTING_SKIP_INTRO),
+    SettingSearchEntry("Skip outro automatically", SettingsPage.Player, "intro outro recap ending skip auto", UiText.SETTING_SKIP_OUTRO),
+    SettingSearchEntry("Screen size", SettingsPage.Player, "fit crop fill scaling display", UiText.SETTING_SCREEN_SIZE),
+    SettingSearchEntry("Player volume", SettingsPage.Player, "audio sound volume", UiText.SETTINGS_SEARCH_VOLUME),
+    SettingSearchEntry("Keyboard shortcuts", SettingsPage.Player, "keys binding rebind shortcuts pause seek volume fullscreen", UiText.ABOUT_SHORTCUT_HEADING),
+    SettingSearchEntry("GPU acceleration", SettingsPage.Player, "hardware decoding gpu graphics card cpu decoder performance", UiText.SETTING_GPU),
+    SettingSearchEntry("Extended mpv buffering", SettingsPage.Player, "stream cache reconnect memory buffering", UiText.SETTING_MPV_BUFFER),
+    SettingSearchEntry("Screen fade transitions", SettingsPage.Appearance, "animation transitions cut instant gpu", UiText.APPEARANCE_FADE),
+    SettingSearchEntry("Stable scroll keys", SettingsPage.Appearance, "list keys poster grid scrolling performance", UiText.APPEARANCE_SCROLL_KEYS),
+    SettingSearchEntry("Debounced search", SettingsPage.App, "search typing pause anilist debounce", UiText.RECOMMENDED_SEARCH),
+    SettingSearchEntry("Disk image cache", SettingsPage.Data, "poster artwork cache disk storage images", UiText.DATA_CACHE),
+    SettingSearchEntry("Diagnostic logging", SettingsPage.Diagnostics, "logs diagnostic troubleshooting debug support report", UiText.DIAGNOSTIC_LOGGING),
+    SettingSearchEntry("Disco mode", SettingsPage.Cave, "animation colors", UiText.CAVE_DISCO),
+    SettingSearchEntry("Music", SettingsPage.Cave, "sound soundtrack", UiText.CAVE_MUSIC),
+    SettingSearchEntry("Incognito", SettingsPage.Cave, "privacy history progress discord logs", UiText.CAVE_INCOGNITO),
+    SettingSearchEntry("Show captions by default", SettingsPage.Subtitles, "captions subtitles text default", UiText.CAPTION_DEFAULT),
+    SettingSearchEntry("Preferred caption language", SettingsPage.Subtitles, "captions subtitles language", UiText.CAPTION_LANGUAGE),
+    SettingSearchEntry("Caption size", SettingsPage.Subtitles, "captions subtitles text scale size", UiText.SETTINGS_SEARCH_CAPTION_SIZE),
+    SettingSearchEntry("Download folder", SettingsPage.Downloads, "directory location path storage", UiText.DL_SETTING_FOLDER),
+    SettingSearchEntry("Auto-detect downloads", SettingsPage.Downloads, "watch folder monitor auto import scan detect library", UiText.DL_SETTING_AUTO),
+    SettingSearchEntry("Watched folders", SettingsPage.Downloads, "auto detect watch directory downloads inbox", UiText.SETTINGS_SEARCH_WATCHED),
+    SettingSearchEntry("Wait before importing", SettingsPage.Downloads, "settle delay finish complete quiet auto detect", UiText.DL_SETTING_WAIT),
+    SettingSearchEntry("Video providers", SettingsPage.Servers, "providers servers streaming wasm extensions", UiText.SETTINGS_SEARCH_PROVIDERS),
+    SettingSearchEntry("Discord Rich Presence", SettingsPage.Accounts, "discord activity status watching idle connect", UiText.SETTINGS_SEARCH_DISCORD),
+    SettingSearchEntry("Discord Application ID", SettingsPage.Accounts, "discord developer application id", UiText.SETTINGS_SEARCH_DISCORD_ID),
+    SettingSearchEntry("Episode notices", SettingsPage.Notifications, "airing release notifications check interval", UiText.NOTICE_SETTINGS_EPISODES),
+    SettingSearchEntry("Download notices", SettingsPage.Notifications, "download alerts success failure", UiText.NOTICE_SETTINGS_DOWNLOADS),
+    SettingSearchEntry("Desktop pop-ups", SettingsPage.Notifications, "notifications privacy hide playback quiet", UiText.NOTICE_SETTINGS_DESKTOP),
+    SettingSearchEntry("Title display language", SettingsPage.Content, "anime name title romaji english native", UiText.TITLE_LANGUAGE),
+    SettingSearchEntry("High Refresh Rate UI", SettingsPage.Appearance, "120fps animation frame rate smooth refresh", UiText.RECOMMENDED_REFRESH),
+    SettingSearchEntry("Appearance theme", SettingsPage.Appearance, "default frosted glass liquid glass christmas theme mode look preview", UiText.SETTINGS_SEARCH_THEME),
+    SettingSearchEntry("Effects", SettingsPage.Appearance, "snow snowfall disco rain cloud lantern bird insect leaves petals stars bubbles fireflies animation overlay", UiText.APPEARANCE_EFFECTS),
+    SettingSearchEntry("Smooth scrolling", SettingsPage.Appearance, "scroll animation programmatic jump fling", UiText.APPEARANCE_SMOOTH),
+    SettingSearchEntry("Scrollbar visibility", SettingsPage.Appearance, "scrollbar automatic always hidden rounded thumb", UiText.APPEARANCE_SCROLLBAR),
+    SettingSearchEntry("Scroll animation duration", SettingsPage.Appearance, "scroll speed short normal long", UiText.APPEARANCE_SCROLL_DURATION),
+    SettingSearchEntry("Reduced motion", SettingsPage.Appearance, "accessibility animation off no motion", UiText.APPEARANCE_REDUCED),
+    SettingSearchEntry("Glass customization", SettingsPage.Appearance, "blur transparency highlight edge reflections", UiText.APPEARANCE_GLASS),
+    SettingSearchEntry("App font", SettingsPage.Appearance, "font typeface text sans serif mono", UiText.APPEARANCE_FONT),
+    SettingSearchEntry("Theme colors", SettingsPage.Appearance, "css theme colors palette editor custom look style", UiText.APPEARANCE_THEME_COLORS),
+    SettingSearchEntry("Holiday preset", SettingsPage.Appearance, "seasonal recommendation holiday spring summer autumn winter", UiText.PRESET_HOLIDAY),
+    SettingSearchEntry("Community preset", SettingsPage.Appearance, "community recommendation theme colors", UiText.PRESET_COMMUNITY),
+    SettingSearchEntry("Playback buffer", SettingsPage.Data, "stream buffering memory", UiText.DATA_BUFFER),
+    SettingSearchEntry("Back up to a file", SettingsPage.Data, "backup save export library settings json", UiText.DATA_BACKUP),
+    SettingSearchEntry("Restore from a backup", SettingsPage.Data, "restore import backup android json", UiText.DATA_RESTORE),
+    SettingSearchEntry("Export MyAnimeList XML", SettingsPage.Data, "mal export xml list", UiText.DATA_EXPORT),
+    SettingSearchEntry("Import MyAnimeList XML", SettingsPage.Data, "mal import xml list", UiText.DATA_IMPORT),
+    SettingSearchEntry("Dopamine", SettingsPage.App, "streak flex privileges daily", UiText.APP_DOPAMINE),
+    SettingSearchEntry("Play startup intro", SettingsPage.App, "animation splash opening startup", UiText.APP_INTRO),
+    SettingSearchEntry("Minimize to System Tray", SettingsPage.App, "tray close window minimize background", UiText.APP_TRAY),
+    SettingSearchEntry("Update channel", SettingsPage.App, "release testing pre-release hotfix candidate updates", UiText.APP_CHANNEL),
+    SettingSearchEntry("Check for updates on launch", SettingsPage.App, "automatic updates release startup", UiText.RECOMMENDED_UPDATES),
+    SettingSearchEntry("Check for updates now", SettingsPage.App, "update version release check", UiText.SETTINGS_SEARCH_CHECK),
+    SettingSearchEntry("About AniLife", SettingsPage.About, "app version metadata player credits links website discord shortcuts repository", UiText.SETTINGS_SEARCH_ABOUT),
 )
 
 @Composable
@@ -584,7 +632,7 @@ private fun SettingsHeader(title: String, subtitle: String) {
 private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPage) -> Unit) {
     if (results.isEmpty()) {
         Text(
-            "No matching settings. Try captions, skipping, volume, Discord, or theme.",
+            uiText(UiText.SETTINGS_SEARCH_EMPTY),
             color = AniLifeColors.MutedForeground,
             fontSize = 13.sp,
             modifier = Modifier.padding(vertical = 12.dp),
@@ -600,7 +648,7 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(result.label, color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(if (LocalUiLanguage.current == UiLanguage.ENGLISH) result.label else uiText(result.display), color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(uiText(result.page.titleKey), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
             Icon(
@@ -613,31 +661,29 @@ private fun SearchResults(results: List<SettingSearchEntry>, onOpen: (SettingsPa
     }
 }
 
-private data class Recommendation(
+internal data class Recommendation(
     val setting: RecommendedSetting,
-    val title: String,
-    val description: String,
+    val title: UiText,
+    val description: UiText,
     val page: SettingsPage,
-    val location: String,
+    val location: UiText,
 )
 
-private val recommendations = listOf(
-    Recommendation(RecommendedSetting.SMART_DOWNLOADS, "Smart downloads",
-        "Prepare the next episode while you watch. Experimental: uses bandwidth and storage, may delete older smart downloads, and requires local diagnostic logging. Not active in the Cave.",
-        SettingsPage.App, "App > Experimental"),
-    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, "High Refresh Rate UI",
-        "Smoother interface motion on high-refresh displays; may use more resources. Reduced motion still takes precedence.",
-        SettingsPage.Appearance, "Appearance > Surface and motion"),
-    Recommendation(RecommendedSetting.RESUME_PLAYBACK, "Resume where you left off",
-        "Continue unfinished episodes from your saved position.", SettingsPage.Player, "Player"),
-    Recommendation(RecommendedSetting.CHECK_UPDATES, "Check for updates on launch",
-        "Find newer releases at startup; installation remains your choice.", SettingsPage.App, "App > Updates"),
-    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, "Debounced search",
-        "Wait until you pause typing before searching, reducing unnecessary requests.", SettingsPage.App, "App > Search"),
+internal val recommendations = listOf(
+    Recommendation(RecommendedSetting.SMART_DOWNLOADS, UiText.RECOMMENDED_SMART, UiText.RECOMMENDED_SMART_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_EXPERIMENTAL),
+    Recommendation(RecommendedSetting.HIGH_REFRESH_RATE_UI, UiText.RECOMMENDED_REFRESH, UiText.RECOMMENDED_REFRESH_HELP,
+        SettingsPage.Appearance, UiText.RECOMMENDED_LOCATION_MOTION),
+    Recommendation(RecommendedSetting.RESUME_PLAYBACK, UiText.RECOMMENDED_RESUME, UiText.RECOMMENDED_RESUME_HELP,
+        SettingsPage.Player, UiText.PLAYER),
+    Recommendation(RecommendedSetting.CHECK_UPDATES, UiText.RECOMMENDED_UPDATES, UiText.RECOMMENDED_UPDATES_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_UPDATES),
+    Recommendation(RecommendedSetting.DEBOUNCED_SEARCH, UiText.RECOMMENDED_SEARCH, UiText.RECOMMENDED_SEARCH_HELP,
+        SettingsPage.App, UiText.RECOMMENDED_LOCATION_SEARCH),
 )
 
 @Composable
-private fun RecommendedSettingsPage(
+internal fun RecommendedSettingsPage(
     settings: AppSettings,
     caveMode: Boolean,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
@@ -646,19 +692,19 @@ private fun RecommendedSettingsPage(
 ) {
     var pendingConfirmation by remember { mutableStateOf(false) }
     var applyAll by remember { mutableStateOf(false) }
-    SettingsSection("Suggested settings") {
-        SettingsNote("These are optional suggestions, not changes to your defaults. Use each switch or open its original settings page. Apply all turns on every suggestion below.")
-        if (caveMode) SettingsNote("These settings are shared with the rest of AniLife; Smart downloads do not run in the Cave.")
-        SettingsRow("Apply all", "Turn on all the recommendations below. Other settings stay as they are.") {
-            SettingsButton("Apply all", enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
+    SettingsSection(uiText(UiText.RECOMMENDED_SECTION)) {
+        SettingsNote(uiText(UiText.RECOMMENDED_NOTE))
+        if (caveMode) SettingsNote(uiText(UiText.RECOMMENDED_CAVE_NOTE))
+        SettingsRow(uiText(UiText.RECOMMENDED_APPLY_ALL), uiText(UiText.RECOMMENDED_APPLY_HELP)) {
+            SettingsButton(uiText(UiText.RECOMMENDED_APPLY_ALL), enabled = recommendations.any { !it.setting.isEnabled(settings) }) {
                 applyAll = true
                 pendingConfirmation = true
             }
         }
         recommendations.forEach { recommendation ->
-            SettingsRow(recommendation.title, "${recommendation.description} Recommended: On. ${recommendation.location}.") {
+            SettingsRow(uiText(recommendation.title), uiText(UiText.RECOMMENDED_ROW_HELP, uiText(recommendation.description), uiText(recommendation.location))) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SettingsButton("Open ${recommendation.page.title}") { onOpenPage(recommendation.page) }
+                    SettingsButton(uiText(UiText.RECOMMENDED_OPEN, uiText(recommendation.page.titleKey))) { onOpenPage(recommendation.page) }
                     SettingsSwitch(recommendation.setting.isEnabled(settings)) { enabled ->
                         if (recommendation.setting == RecommendedSetting.SMART_DOWNLOADS && enabled) {
                             applyAll = false
@@ -671,8 +717,8 @@ private fun RecommendedSettingsPage(
             }
         }
     }
-    SettingsSection("Recommended presets") {
-        SettingsNote("Applying a recommendation replaces your theme colors; Apply all above does not change them.")
+    SettingsSection(uiText(UiText.RECOMMENDED_PRESETS)) {
+        SettingsNote(uiText(UiText.RECOMMENDED_PRESETS_HELP))
         RemoteThemeSource.entries.forEach { source ->
             RemotePresetLoader(source, onSettingsChange, onOpenAppearance = { onOpenPreset(source) })
         }
@@ -684,11 +730,10 @@ private fun RecommendedSettingsPage(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text(if (applyAll) "Apply recommended settings?" else "Enable Smart downloads?", fontWeight = FontWeight.SemiBold) },
+            title = { Text(uiText(if (applyAll) UiText.RECOMMENDED_CONFIRM_ALL else UiText.RECOMMENDED_CONFIRM_SMART), fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "Smart downloads is experimental. It downloads the next episode using bandwidth and storage and may delete older smart-downloaded episodes according to your existing App > Experimental deletion setting. It also forces local diagnostic logging on while enabled; logs can contain private information. Smart downloads do not run in the Cave. " +
-                        if (applyAll) "Apply all also enables high refresh rate UI, resume playback, update checks, and debounced search." else "You can change these options later in App > Experimental.",
+                    uiText(UiText.RECOMMENDED_WARNING) + " " + uiText(if (applyAll) UiText.RECOMMENDED_WARNING_ALL else UiText.RECOMMENDED_WARNING_SINGLE),
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
                 )
@@ -699,54 +744,56 @@ private fun RecommendedSettingsPage(
                         if (applyAll) applyRecommendedSettings(current) else RecommendedSetting.SMART_DOWNLOADS.setEnabled(current, true)
                     }
                     pendingConfirmation = false
-                }) { Text(if (applyAll) "Apply all" else "Enable", color = AniLifeColors.Primary) }
+                }) { Text(uiText(if (applyAll) UiText.RECOMMENDED_APPLY_ALL else UiText.RECOMMENDED_ENABLE), color = AniLifeColors.Primary) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingConfirmation = false }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+                TextButton(onClick = { pendingConfirmation = false }) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             },
         )
     }
 }
 
+internal data class ShortcutMessage(val key: Key, val action: PlayerAction, val conflict: PlayerAction?)
+
 @Composable
-private fun PlayerSettings(
+internal fun PlayerSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     listeningForAction: PlayerAction?,
     onListen: (PlayerAction?) -> Unit,
-    shortcutMessage: String?,
+    shortcutMessage: ShortcutMessage?,
 ) {
     SettingsRow(
-        "Playback",
-        "Which version to start with. You can switch per episode.",
+        uiText(UiText.SETTING_PLAYBACK),
+        uiText(UiText.SETTING_PLAYBACK_HELP),
     ) {
         SettingsSegmented(
-            choices = listOf("sub" to "Subtitled", "dub" to "Dubbed"),
+            choices = listOf("sub" to uiText(UiText.SETTING_SUBTITLED), "dub" to uiText(UiText.SETTING_DUBBED)),
             selected = settings.audio,
             onSelect = { value -> onSettingsChange { it.copy(audio = value) } },
         )
     }
     SettingsRow(
-        "Resume where you left off",
-        "Start unfinished episodes from the saved position.",
+        uiText(UiText.RECOMMENDED_RESUME),
+        uiText(UiText.SETTING_RESUME_HELP),
     ) {
         SettingsSwitch(settings.resumePlayback) { enabled -> onSettingsChange { it.copy(resumePlayback = enabled) } }
     }
     SettingsRow(
-        "Start playback in fullscreen",
-        "Open the player fullscreen; turn off to keep the app window and its border.",
+        uiText(UiText.SETTING_FULLSCREEN),
+        uiText(UiText.SETTING_FULLSCREEN_HELP),
     ) {
         SettingsSwitch(settings.fullscreenOnPlayback) { enabled -> onSettingsChange { it.copy(fullscreenOnPlayback = enabled) } }
     }
     SettingsRow(
-        "Autoplay next episode",
-        "Offer the next episode in the last half-minute, and play it after a short countdown.",
+        uiText(UiText.SETTING_AUTOPLAY),
+        uiText(UiText.SETTING_AUTOPLAY_HELP),
     ) {
         SettingsSwitch(settings.autoplayNextEpisode) { enabled -> onSettingsChange { it.copy(autoplayNextEpisode = enabled) } }
     }
     SettingsRow(
-        "Submit AniList progress",
-        "Send an episode to AniList as watched once this share of it has been watched.",
+        uiText(UiText.SETTING_SUBMIT),
+        uiText(UiText.SETTING_SUBMIT_HELP),
     ) {
         SettingsStepper(
             value = settings.aniListSubmitPercent,
@@ -756,21 +803,21 @@ private fun PlayerSettings(
             onChange = { value -> onSettingsChange { it.copy(aniListSubmitPercent = value) } },
         )
     }
-    SettingsSection("Skipping") {
+    SettingsSection(uiText(UiText.SETTING_SKIPPING)) {
         SettingsRow(
-            "Skip button",
-            "A one-press jump in the player when a show has no skip timings.",
+            uiText(UiText.SETTING_SKIP),
+            uiText(UiText.SETTING_SKIP_HELP),
         ) {
             SettingsSwitch(settings.showSkipButton) { enabled -> onSettingsChange { it.copy(showSkipButton = enabled) } }
         }
         if (settings.showSkipButton) {
             SettingsRow(
-                "Skip button length",
-                "How far one press jumps. A TV anime opening is 85 seconds.",
+                uiText(UiText.SETTING_SKIP_LENGTH),
+                uiText(UiText.SETTING_SKIP_LENGTH_HELP),
             ) {
                 SettingsStepper(
                     value = settings.skipButtonSeconds,
-                    valueLabel = "${settings.skipButtonSeconds} seconds",
+                    valueLabel = uiText(UiText.SETTING_SECONDS, settings.skipButtonSeconds),
                     range = 10..180,
                     step = 5,
                     onChange = { value -> onSettingsChange { it.copy(skipButtonSeconds = value) } },
@@ -778,48 +825,48 @@ private fun PlayerSettings(
             }
         }
         SettingsRow(
-            "Skip intro and recap automatically",
-            "Jump over the recap and opening once they start, after a short countdown.",
+            uiText(UiText.SETTING_SKIP_INTRO),
+            uiText(UiText.SETTING_SKIP_INTRO_HELP),
         ) {
             SettingsSwitch(settings.autoSkipIntro) { enabled -> onSettingsChange { it.copy(autoSkipIntro = enabled) } }
         }
         SettingsRow(
-            "Skip outro automatically",
-            "Jump to the end of the episode when the credits reach the last quarter.",
+            uiText(UiText.SETTING_SKIP_OUTRO),
+            uiText(UiText.SETTING_SKIP_OUTRO_HELP),
         ) {
             SettingsSwitch(settings.autoSkipOutro) { enabled -> onSettingsChange { it.copy(autoSkipOutro = enabled) } }
         }
         SettingsRow(
-            "Anime details when paused",
-            "Show the series, the episode and its synopsis over a paused picture.",
+            uiText(UiText.SETTING_PAUSE_DETAILS),
+            uiText(UiText.SETTING_PAUSE_DETAILS_HELP),
         ) {
             SettingsSwitch(settings.pauseDetails) { enabled -> onSettingsChange { it.copy(pauseDetails = enabled) } }
         }
     }
-    SettingsSection("Picture") {
+    SettingsSection(uiText(UiText.SETTING_PICTURE)) {
         SettingsRow(
-            "Screen size",
-            "Fit shows the whole picture; Crop fills the window and cuts the edges; Fill stretches it.",
+            uiText(UiText.SETTING_SCREEN_SIZE),
+            uiText(UiText.SETTING_SCREEN_SIZE_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("fit" to "Fit", "crop" to "Crop", "fill" to "Fill"),
+                choices = listOf("fit" to uiText(UiText.SETTING_FIT), "crop" to uiText(UiText.SETTING_CROP), "fill" to uiText(UiText.SETTING_FILL)),
                 selected = settings.contentScale,
                 onSelect = { value -> onSettingsChange { it.copy(contentScale = value) } },
             )
         }
         SettingsRow(
-            "Screenshot resolution",
-            "Screenshots are saved to Pictures/AniLife. 4K and 8K upscale the frame with Real-ESRGAN and take a few seconds.",
+            uiText(UiText.SETTING_SCREENSHOT),
+            uiText(UiText.SETTING_SCREENSHOT_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("native" to "Native", "4k" to "4K", "8k" to "8K"),
+                choices = listOf("native" to uiText(UiText.SETTING_NATIVE), "4k" to "4K", "8k" to "8K"),
                 selected = settings.screenshotResolution,
                 onSelect = { value -> onSettingsChange { it.copy(screenshotResolution = value) } },
             )
         }
         SettingsRow(
-            "Volume",
-            "Default player volume.",
+            uiText(UiText.SETTING_VOLUME),
+            uiText(UiText.SETTING_VOLUME_HELP),
         ) {
             SettingsSliderRow(
                 value = settings.volume.toFloat(),
@@ -836,20 +883,20 @@ KeyboardShortcutsSection(
         message = shortcutMessage,
         onBindingsChange = { bindings -> onSettingsChange { it.copy(keyBindings = bindings) } },
     )
-    SettingsSection("Performance") {
+    SettingsSection(uiText(UiText.SETTING_PERFORMANCE)) {
         SettingsRow(
-            "GPU acceleration",
-            "Decode video on your graphics card to cut CPU use. Takes effect the next time a video starts. Turn it off if you see glitches or green frames.",
+            uiText(UiText.SETTING_GPU),
+            uiText(UiText.SETTING_GPU_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("auto" to "Auto", "off" to "Off"),
+                choices = listOf("auto" to uiText(UiText.SETTING_AUTO), "off" to uiText(UiText.SETTING_OFF)),
                 selected = settings.gpuAcceleration,
                 onSelect = { value -> onSettingsChange { it.copy(gpuAcceleration = value) } },
             )
         }
         SettingsRow(
-            "Extended mpv buffering",
-            "Use a larger stream cache and automatic reconnect. Turn off on low-memory machines.",
+            uiText(UiText.SETTING_MPV_BUFFER),
+            uiText(UiText.SETTING_MPV_BUFFER_HELP),
         ) {
             SettingsSwitch(settings.expMpvBuffering) { enabled -> onSettingsChange { it.copy(expMpvBuffering = enabled) } }
         }
@@ -861,11 +908,11 @@ private fun KeyboardShortcutsSection(
     bindings: Map<PlayerAction, Key>,
     listeningForAction: PlayerAction?,
     onListen: (PlayerAction?) -> Unit,
-    message: String?,
+    message: ShortcutMessage?,
     onBindingsChange: (Map<PlayerAction, Key>) -> Unit,
 ) {
-    SettingsSection("Keyboard Shortcuts") {
-        SettingsNote("Pick an action and press a key. A key already in use swaps its binding.")
+    SettingsSection(uiText(UiText.SHORTCUT_HEADING)) {
+        SettingsNote(uiText(UiText.SHORTCUT_HELP))
         val shape = RoundedCornerShape(12.dp)
         val shortcutListState = rememberLazyListState()
         Box(
@@ -895,9 +942,11 @@ private fun KeyboardShortcutsSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsButton("Restore Default Shortcuts") { onBindingsChange(DefaultPlayerKeyBindings) }
-            if (!message.isNullOrBlank()) {
-                Text(message, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            SettingsButton(uiText(UiText.SHORTCUT_RESTORE)) { onBindingsChange(DefaultPlayerKeyBindings) }
+            if (message != null) {
+                val text = uiText(UiText.SHORTCUT_SAVED, playerKeyText(message.key, LocalUiLanguage.current), uiText(playerActionText(message.action))) +
+                    (message.conflict?.let { uiText(UiText.SHORTCUT_SWAPPED, uiText(playerActionText(it))) } ?: "")
+                Text(text, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
         }
     }
@@ -915,14 +964,14 @@ private fun ShortcutBindingRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            action.label,
+            uiText(playerActionText(action)),
             Modifier.weight(1f).padding(end = 12.dp),
             color = AniLifeColors.Foreground,
             fontSize = 13.sp,
         )
-        ShortcutBadge(if (listening) "..." else playerKeyLabel(key))
+        ShortcutBadge(if (listening) "..." else playerKeyText(key, LocalUiLanguage.current))
         Spacer(Modifier.width(10.dp))
-        SettingsButton(if (listening) "Listening..." else "Change") {
+        SettingsButton(uiText(if (listening) UiText.SHORTCUT_LISTENING else UiText.SHORTCUT_CHANGE)) {
             onListen(if (listening) null else action)
         }
     }
@@ -945,8 +994,10 @@ private fun ShortcutBadge(label: String) {
 }
 
 @Composable
-private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
-    var fontError by remember { mutableStateOf<String?>(null) }
+internal fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+    var fontError by remember { mutableStateOf<UiText?>(null) }
+    val importTitle = uiText(UiText.CAPTION_IMPORT_TITLE)
+    val fontFilesLabel = uiText(UiText.CAPTION_FONT_FILES)
 
     fun updateCaption(transform: (AppSettings) -> AppSettings) {
         onSettingsChange { transform(it).copy(captionPreset = "custom") }
@@ -954,9 +1005,9 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
     fun importCustomFont() {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Import subtitle font"
+            dialogTitle = importTitle
             isAcceptAllFileFilterUsed = false
-            fileFilter = FileNameExtensionFilter("Font files (*.ttf, *.otf)", "ttf", "otf")
+            fileFilter = FileNameExtensionFilter(fontFilesLabel, "ttf", "otf")
         }
         if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
 
@@ -975,24 +1026,24 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
             updateCaption { it.copy(captionFont = family, captionFontFile = imported.absolutePath) }
             fontError = null
         } catch (_: Exception) {
-            fontError = "Couldn't import that font. Choose a valid TTF or OTF file."
+            fontError = UiText.CAPTION_FONT_ERROR
         }
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text("Caption appearance", color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.CAPTION_APPEARANCE), color = AniLifeColors.Foreground, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
         Text(
-            "For plain subtitles. Styled ASS subtitles keep their own look.",
+            uiText(UiText.CAPTION_HELP),
             color = AniLifeColors.MutedForeground,
             fontSize = 12.sp,
         )
         SubtitlePreview(settings)
         SettingsSegmented(
             choices = listOf(
-                "classic" to "Classic",
-                "boxed" to "Boxed",
-                "cinema" to "Cinema",
-                "high-contrast" to "High contrast",
+                "classic" to uiText(UiText.CAPTION_CLASSIC),
+                "boxed" to uiText(UiText.CAPTION_BOXED),
+                "cinema" to uiText(UiText.CAPTION_CINEMA),
+                "high-contrast" to uiText(UiText.CAPTION_CONTRAST),
             ),
             selected = settings.captionPreset.takeIf { it != "custom" },
             onSelect = { preset -> onSettingsChange { applyCaptionPreset(it, preset) } },
@@ -1000,13 +1051,13 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Font", settings.captionFont)
+                CaptionControlHeader(uiText(UiText.CAPTION_FONT), settings.captionFont)
                 captionFontOptions.chunked(3).forEach { row ->
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         row.forEach { (label, family) ->
                             CaptionOptionButton(
                                 modifier = Modifier.weight(1f),
-                                label = label,
+                                label = uiText(label),
                                 selected = settings.captionFont.equals(family, ignoreCase = true),
                                 onClick = {
                                     updateCaption { it.copy(captionFont = family, captionFontFile = "") }
@@ -1015,11 +1066,11 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                         }
                     }
                 }
-                SettingsButton("Import custom font", onClick = ::importCustomFont)
-                fontError?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 11.sp) }
+                SettingsButton(uiText(UiText.CAPTION_IMPORT), onClick = ::importCustomFont)
+                fontError?.let { Text(uiText(it), color = AniLifeColors.Destructive, fontSize = 11.sp) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Size", "${(settings.subtitleScale * 100).toInt()}%")
+                CaptionControlHeader(uiText(UiText.CAPTION_SIZE), "${(settings.subtitleScale * 100).toInt()}%")
                 CaptionSlider(
                     value = settings.subtitleScale,
                     range = 0.5f..2f,
@@ -1039,13 +1090,13 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Text colour", "${(settings.captionTextOpacity * 100).toInt()}% opacity")
+                CaptionControlHeader(uiText(UiText.CAPTION_TEXT_COLOR), uiText(UiText.CAPTION_OPACITY, (settings.captionTextOpacity * 100).toInt()))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     captionTextColors.forEach { color ->
                         CaptionColorSwatch(
                             color = color,
                             selected = settings.captionTextColor.equals(color, ignoreCase = true),
-                            description = "$color subtitle text",
+                            description = uiText(UiText.CAPTION_TEXT_SWATCH, color),
                             onClick = { updateCaption { it.copy(captionTextColor = color) } },
                         )
                     }
@@ -1059,12 +1110,12 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptionControlHeader(
-                    "Background",
-                    if (settings.captionBackgroundOpacity <= 0f) "None"
-                    else "${(settings.captionBackgroundOpacity * 100).toInt()}% opacity",
+                    uiText(UiText.CAPTION_BACKGROUND),
+                    if (settings.captionBackgroundOpacity <= 0f) uiText(UiText.EFFECT_NONE)
+                    else uiText(UiText.CAPTION_OPACITY, (settings.captionBackgroundOpacity * 100).toInt()),
                 )
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SettingsButton("None") {
+                    SettingsButton(uiText(UiText.EFFECT_NONE)) {
                         updateCaption { it.copy(captionBackgroundOpacity = 0f) }
                     }
                     captionBackgroundColors.forEach { color ->
@@ -1072,7 +1123,7 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                             color = color,
                             selected = settings.captionBackgroundOpacity > 0f &&
                                 settings.captionBackgroundColor.equals(color, ignoreCase = true),
-                            description = "$color subtitle background",
+                            description = uiText(UiText.CAPTION_BACKGROUND_SWATCH, color),
                             onClick = {
                                 updateCaption {
                                     it.copy(
@@ -1095,20 +1146,30 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 
         Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptionControlHeader("Edge", settings.captionEdgeStyle.replaceFirstChar(Char::uppercase))
+                val edge = when (settings.captionEdgeStyle) {
+                    "none" -> uiText(UiText.EFFECT_NONE)
+                    "outline" -> uiText(UiText.CAPTION_OUTLINE)
+                    "shadow" -> uiText(UiText.CAPTION_SHADOW)
+                    else -> settings.captionEdgeStyle.replaceFirstChar(Char::uppercase)
+                }
+                CaptionControlHeader(uiText(UiText.CAPTION_EDGE), edge)
                 SettingsSegmented(
-                    choices = listOf("none" to "None", "outline" to "Outline", "shadow" to "Shadow"),
+                    choices = listOf("none" to uiText(UiText.EFFECT_NONE), "outline" to uiText(UiText.CAPTION_OUTLINE), "shadow" to uiText(UiText.CAPTION_SHADOW)),
                     selected = settings.captionEdgeStyle,
                     onSelect = { value -> updateCaption { it.copy(captionEdgeStyle = value) } },
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CaptionControlHeader(
-                    "Position",
-                    "${settings.captionVerticalOffset.toInt()}% from the ${settings.captionVerticalPosition}",
+                    uiText(UiText.CAPTION_POSITION),
+                    when (settings.captionVerticalPosition) {
+                        "top" -> uiText(UiText.CAPTION_FROM_TOP, settings.captionVerticalOffset.toInt())
+                        "bottom" -> uiText(UiText.CAPTION_FROM_BOTTOM, settings.captionVerticalOffset.toInt())
+                        else -> "${settings.captionVerticalOffset.toInt()}% from the ${settings.captionVerticalPosition}"
+                    },
                 )
                 SettingsSegmented(
-                    choices = listOf("bottom" to "Bottom", "top" to "Top"),
+                    choices = listOf("bottom" to uiText(UiText.CAPTION_BOTTOM), "top" to uiText(UiText.CAPTION_TOP)),
                     selected = settings.captionVerticalPosition,
                     onSelect = { value -> updateCaption { it.copy(captionVerticalPosition = value) } },
                 )
@@ -1119,39 +1180,39 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
                     onChange = { value -> updateCaption { it.copy(captionVerticalOffset = value) } },
                 )
                 SettingsSegmented(
-                    choices = listOf("left" to "←", "center" to "Center", "right" to "→"),
+                    choices = listOf("left" to "←", "center" to uiText(UiText.CAPTION_CENTER), "right" to "→"),
                     selected = settings.captionAlignment,
                     onSelect = { value -> updateCaption { it.copy(captionAlignment = value) } },
                 )
             }
         }
 
-        SettingsSection("Playback") {
+        SettingsSection(uiText(UiText.SETTING_PLAYBACK)) {
             SettingsRow(
-                "Show captions by default",
-                "Start playback with text captions enabled.",
+                uiText(UiText.CAPTION_DEFAULT),
+                uiText(UiText.CAPTION_DEFAULT_HELP),
             ) {
                 SettingsSwitch(settings.subtitlesByDefault) {
                     enabled -> onSettingsChange { it.copy(subtitlesByDefault = enabled) }
                 }
             }
             SettingsRow(
-                "Preferred caption language",
-                "Ask the player to choose this language when a matching track is available.",
+                uiText(UiText.CAPTION_LANGUAGE),
+                uiText(UiText.CAPTION_LANGUAGE_HELP),
             ) {
                 SettingsDropdown(
                     choices = listOf(
-                        "en" to "English",
-                        "ja" to "Japanese",
-                        "es" to "Spanish",
-                        "pt" to "Portuguese",
-                        "fr" to "French",
-                        "de" to "German",
-                        "it" to "Italian",
-                        "ru" to "Russian",
-                        "ar" to "Arabic",
-                        "zh" to "Chinese",
-                        "none" to "No preference",
+                        "en" to uiText(UiText.CAPTION_ENGLISH),
+                        "ja" to uiText(UiText.CAPTION_JAPANESE),
+                        "es" to uiText(UiText.CAPTION_SPANISH),
+                        "pt" to uiText(UiText.CAPTION_PORTUGUESE),
+                        "fr" to uiText(UiText.CAPTION_FRENCH),
+                        "de" to uiText(UiText.CAPTION_GERMAN),
+                        "it" to uiText(UiText.CAPTION_ITALIAN),
+                        "ru" to uiText(UiText.CAPTION_RUSSIAN),
+                        "ar" to uiText(UiText.CAPTION_ARABIC),
+                        "zh" to uiText(UiText.CAPTION_CHINESE),
+                        "none" to uiText(UiText.CAPTION_NO_PREFERENCE),
                     ),
                     selected = settings.subtitleLanguage,
                     onSelect = { value -> onSettingsChange { it.copy(subtitleLanguage = value) } },
@@ -1162,12 +1223,12 @@ private fun SubtitleSettings(settings: AppSettings, onSettingsChange: ((AppSetti
 }
 
 private val captionFontOptions = listOf(
-    "Sans" to "sans-serif",
-    "Serif" to "serif",
-    "Mono" to "monospace",
-    "Narrow" to "Arial Narrow",
-    "Casual" to "Comic Sans MS",
-    "Script" to "cursive",
+    UiText.CAPTION_SANS to "sans-serif",
+    UiText.CAPTION_SERIF to "serif",
+    UiText.CAPTION_MONO to "monospace",
+    UiText.CAPTION_NARROW to "Arial Narrow",
+    UiText.CAPTION_CASUAL to "Comic Sans MS",
+    UiText.CAPTION_SCRIPT to "cursive",
 )
 
 private val captionTextColors = listOf("#FFFFFF", "#FFEB3B", "#4DD0E1", "#81C784", "#FF80AB")
@@ -1335,7 +1396,7 @@ private fun SubtitlePreview(settings: AppSettings) {
         "right" -> TextAlign.End
         else -> TextAlign.Center
     }
-    val sample = "This is how subtitles will look,\nover whatever is playing."
+    val sample = uiText(UiText.CAPTION_SAMPLE)
     val shadow = when (style.edgeStyle) {
         "none" -> null
         "shadow" -> Shadow(Color.Black.copy(alpha = 0.9f), Offset(2f, 2f), 4f)
@@ -1381,7 +1442,7 @@ private fun SubtitlePreview(settings: AppSettings) {
             )
         }
         Text(
-            "SUBTITLE PREVIEW",
+            uiText(UiText.CAPTION_PREVIEW),
             Modifier.align(Alignment.TopStart).padding(10.dp),
             color = Color.White.copy(alpha = 0.7f),
             fontSize = 10.sp,
@@ -1408,6 +1469,14 @@ private fun captionColor(hex: String, opacity: Float): Color {
     return Color(0xFF000000L or rgb).copy(alpha = opacity.coerceIn(0f, 1f))
 }
 
+internal data class SettingsFeedback(val key: UiText, val arguments: List<Any> = emptyList())
+
+@Composable
+private fun feedbackText(feedback: SettingsFeedback): String = uiText(
+    feedback.key,
+    *feedback.arguments.map { if (it is UiText) uiText(it) else it }.toTypedArray(),
+)
+
 @Composable
 private fun DownloadSettings(
     settings: AppSettings,
@@ -1415,25 +1484,37 @@ private fun DownloadSettings(
     autoDetect: AutoDetectService?,
     autoDetectScan: AutoDetectScan?,
     autoDetectRunning: Boolean,
-    autoDetectStatus: String?,
+    autoDetectStatus: AutoDetectStatus?,
 ) {
     val scope = rememberCoroutineScope()
-    var recapSummary by remember { mutableStateOf(RecapStoreInstance.summary()) }
-    var recapMessage by remember { mutableStateOf<String?>(null) }
+    var recapSummary by remember { mutableStateOf<RecapSummary?>(null) }
+    var recapMessage by remember { mutableStateOf<SettingsFeedback?>(null) }
+    var recapFailed by remember { mutableIntStateOf(0) }
     var clearingRecaps by remember { mutableStateOf(false) }
-    var ytDlpStatus by remember { mutableStateOf<String?>(null) }
+    var confirmClearRecaps by remember { mutableStateOf(false) }
+    var ytDlpStatus by remember { mutableStateOf<SettingsFeedback?>(null) }
     var updatingYtDlp by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        try {
+            recapSummary = withContext(Dispatchers.IO) { RecapStoreInstance.summary() }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            recapMessage = SettingsFeedback(UiText.DL_SETTING_RECAP_LOAD_ERROR, listOf(failure.message ?: UiText.SERVER_UNKNOWN_ERROR))
+        }
+    }
     val defaultDirectory = DirectMediaDownloader.defaultDownloadDirectory().toFile()
     val selectedDirectory = settings.downloadDirectory?.let(::File) ?: defaultDirectory
+    val chooseDownloadTitle = uiText(UiText.DL_SETTING_CHOOSE_TITLE)
     SettingsRow(
-        "Download folder",
+        uiText(UiText.DL_SETTING_FOLDER),
         selectedDirectory.absolutePath,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsButton("Choose folder") {
+            SettingsButton(uiText(UiText.DL_SETTING_CHOOSE)) {
                 val chooser = javax.swing.JFileChooser().apply {
                     fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
-                    dialogTitle = "Choose the download folder"
+                    dialogTitle = chooseDownloadTitle
                 }
                 if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
                     val selected = chooser.selectedFile
@@ -1445,44 +1526,77 @@ private fun DownloadSettings(
                 }
             }
             if (settings.downloadDirectory != null) {
-                SettingsButton("Use default") { onSettingsChange { it.copy(downloadDirectory = null) } }
+                SettingsButton(uiText(UiText.DL_SETTING_DEFAULT)) { onSettingsChange { it.copy(downloadDirectory = null) } }
             }
         }
     }
-    SettingsNote("Direct video URLs can be downloaded to this folder.")
+    SettingsNote(uiText(UiText.DL_SETTING_URL_HELP))
     SettingsRow(
-        "Generated recaps",
-        if (recapSummary.count == 0) "Recaps are saved under the download folder." else recapSummary.label(),
+        uiText(UiText.DL_SETTING_RECAPS),
+        recapSummary?.let {
+            if (it.count == 0) uiText(UiText.DL_SETTING_RECAPS_EMPTY)
+            else if (LocalUiLanguage.current == UiLanguage.ENGLISH) it.label()
+            else uiText(UiText.DL_SETTING_RECAP_COUNT, it.count, it.sizeLabel())
+        } ?: uiText(if (recapMessage == null) UiText.DL_SETTING_RECAPS_LOADING else UiText.DL_SETTING_RECAPS_UNAVAILABLE),
     ) {
         SettingsButton(
-            if (clearingRecaps) "Clearing…" else "Clear recaps",
-            enabled = !clearingRecaps && recapSummary.count > 0,
+            uiText(if (clearingRecaps) UiText.DL_SETTING_RECAPS_CLEARING else UiText.DL_SETTING_RECAPS_CLEAR),
+            enabled = !clearingRecaps && (recapSummary?.count ?: 0) > 0,
         ) {
-            clearingRecaps = true
-            scope.launch {
-                val result = withContext(Dispatchers.IO) { RecapStoreInstance.clear() }
-                recapSummary = RecapStoreInstance.summary()
-                recapMessage = if (result.count == 0) "No generated recaps were found." else
-                    "Removed ${result.count} recap${if (result.count == 1) "" else "s"} (${result.bytes / (1024.0 * 1024.0)} MB)."
-                clearingRecaps = false
-            }
+            confirmClearRecaps = true
         }
     }
-    recapMessage?.let { message -> SettingsNote(message) }
+    if (confirmClearRecaps) {
+        AlertDialog(
+            onDismissRequest = { confirmClearRecaps = false },
+            containerColor = AniLifeColors.Card,
+            titleContentColor = AniLifeColors.Foreground,
+            textContentColor = AniLifeColors.MutedForeground,
+            title = { Text(uiText(UiText.DL_SETTING_RECAPS_CONFIRM)) },
+            text = { Text(uiText(UiText.DL_SETTING_RECAPS_WARNING, recapSummary?.count ?: 0)) },
+            dismissButton = { TextButton(onClick = { confirmClearRecaps = false }) { Text(uiText(UiText.CANCEL)) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearRecaps = false
+                    clearingRecaps = true
+                    scope.launch {
+                        try {
+                            val result = withContext(Dispatchers.IO) { RecapStoreInstance.clear() }
+                            recapSummary = withContext(Dispatchers.IO) { RecapStoreInstance.summary() }
+                            recapMessage = SettingsFeedback(UiText.DL_SETTING_RECAP_REMOVED, listOf(result.count))
+                            recapFailed = result.failed
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            recapFailed = 0
+                            recapMessage = SettingsFeedback(UiText.DL_SETTING_RECAP_CLEAR_ERROR, listOf(failure.message ?: UiText.SERVER_UNKNOWN_ERROR))
+                        } finally {
+                            clearingRecaps = false
+                        }
+                    }
+                }) { Text(uiText(UiText.DL_SETTING_RECAPS_DELETE)) }
+            },
+        )
+    }
+    recapMessage?.let { message ->
+        SettingsNote(feedbackText(message) + if (recapFailed > 0) uiText(UiText.DL_SETTING_RECAP_FAILED, recapFailed) else "")
+    }
     SettingsRow(
         "yt-dlp",
-        ytDlpStatus ?: "Used for YouTube recaps. Update it if search or playback stops working.",
+        ytDlpStatus?.let { feedbackText(it) } ?: uiText(UiText.DL_SETTING_YTDLP_HELP),
     ) {
-        SettingsButton(if (updatingYtDlp) "Updating…" else "Update yt-dlp", enabled = !updatingYtDlp) {
+        SettingsButton(uiText(if (updatingYtDlp) UiText.DL_SETTING_YTDLP_UPDATING else UiText.DL_SETTING_YTDLP_UPDATE), enabled = !updatingYtDlp) {
             updatingYtDlp = true
-            ytDlpStatus = "Checking for the latest release…"
+            ytDlpStatus = SettingsFeedback(UiText.DL_SETTING_YTDLP_CHECKING)
             scope.launch {
                 ytDlpStatus = try {
                     val file = YtDlp.update()
                     val version = YtDlp.installedVersion()
-                    "Installed ${version ?: "yt-dlp"} at ${file.absolutePath}"
+                    SettingsFeedback(UiText.DL_SETTING_YTDLP_INSTALLED, listOf(version ?: "yt-dlp", file.absolutePath))
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
                 } catch (failure: Exception) {
-                    "Update failed: ${failure.message ?: "unknown error"}"
+                    SettingsFeedback(UiText.DL_SETTING_YTDLP_FAILED, listOf(failure.message ?: UiText.SERVER_UNKNOWN_ERROR))
                 } finally {
                     updatingYtDlp = false
                 }
@@ -1501,16 +1615,40 @@ private fun DownloadSettings(
 }
 
 @Composable
+internal fun autoDetectStatusText(status: AutoDetectStatus): String = when (status) {
+    AutoDetectStatus.NoFolders -> uiText(UiText.DL_STATUS_NO_FOLDERS)
+    is AutoDetectStatus.Watching -> uiText(if (status.folders == 1) UiText.DL_STATUS_WATCH_ONE else UiText.DL_STATUS_WATCH_MANY, status.folders)
+    is AutoDetectStatus.Failed -> uiText(UiText.DL_STATUS_FAILED, status.detail)
+    is AutoDetectStatus.Summary -> listOfNotNull(
+        if (status.ready > 0) uiText(UiText.DL_STATUS_READY, status.ready) else null,
+        if (status.confirmation > 0) uiText(UiText.DL_STATUS_CONFIRM, status.confirmation) else null,
+        if (status.pending > 0) uiText(UiText.DL_STATUS_PENDING, status.pending) else null,
+    ).joinToString(", ")
+}
+
+@Composable
+internal fun autoDetectSkippedText(skipped: AutoDetectSkipped): String = when (skipped.reason) {
+    AutoDetectSkipReason.NEXT_SCAN -> uiText(UiText.DL_SKIP_NEXT, skipped.name)
+    AutoDetectSkipReason.UNAVAILABLE -> uiText(UiText.DL_SKIP_UNAVAILABLE, skipped.name, skipped.detail.orEmpty())
+    AutoDetectSkipReason.NO_MATCH -> uiText(UiText.DL_SKIP_NO_MATCH, skipped.name, skipped.detail.orEmpty())
+    AutoDetectSkipReason.NO_VIDEO -> uiText(UiText.DL_SKIP_NO_VIDEO, skipped.name)
+    AutoDetectSkipReason.NO_EPISODE_NUMBER -> uiText(UiText.DL_SKIP_NO_NUMBER, skipped.name)
+    AutoDetectSkipReason.NO_EPISODES -> uiText(UiText.DL_SKIP_NO_EPISODES, skipped.name)
+    AutoDetectSkipReason.UNREADABLE -> uiText(UiText.DL_SKIP_UNREADABLE, skipped.name)
+}
+
+@Composable
 private fun AutoDetectSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     autoDetect: AutoDetectService?,
     autoDetectScan: AutoDetectScan?,
     autoDetectRunning: Boolean,
-    autoDetectStatus: String?,
+    autoDetectStatus: AutoDetectStatus?,
 ) {
     val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<SettingsFeedback?>(null) }
+    val chooseWatchTitle = uiText(UiText.DL_SETTING_WATCH_TITLE)
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -1526,14 +1664,13 @@ private fun AutoDetectSettings(
             Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AniLifeColors.Primary)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    "Auto-detect downloads",
+                    uiText(UiText.DL_SETTING_AUTO),
                     color = AniLifeColors.Foreground,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    "Watches your download folders and adds finished anime to your library. " +
-                        "Separate from the download folder above.",
+                    uiText(UiText.DL_SETTING_AUTO_HELP),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -1544,8 +1681,8 @@ private fun AutoDetectSettings(
             }
         }
         settings.autoDetectDirectories.forEach { directory ->
-            SettingsRow("Watched folder", directory) {
-                SettingsButton("Remove") {
+            SettingsRow(uiText(UiText.DL_SETTING_WATCHED), directory) {
+                SettingsButton(uiText(UiText.DL_SETTING_REMOVE)) {
                     onSettingsChange { current ->
                         current.copy(autoDetectDirectories = current.autoDetectDirectories - directory)
                     }
@@ -1553,18 +1690,18 @@ private fun AutoDetectSettings(
             }
         }
         SettingsRow(
-            if (settings.autoDetectDirectories.isEmpty()) "No folders yet" else "Add another folder",
+            uiText(if (settings.autoDetectDirectories.isEmpty()) UiText.DL_SETTING_NO_FOLDERS else UiText.DL_SETTING_ADD_FOLDER),
             if (settings.autoDetectDirectories.isEmpty()) {
-                "Pick the folder your downloads land in, or the parent of your anime folders."
+                uiText(UiText.DL_SETTING_FOLDER_HELP)
             } else {
                 null
             },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsButton("Choose folder") {
+                SettingsButton(uiText(UiText.DL_SETTING_CHOOSE)) {
                     val chooser = javax.swing.JFileChooser().apply {
                         fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
-                        dialogTitle = "Choose a folder to watch for downloads"
+                        dialogTitle = chooseWatchTitle
                     }
                     if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) {
                         val selected = chooser.selectedFile
@@ -1577,18 +1714,20 @@ private fun AutoDetectSettings(
                     }
                 }
                 if (settings.autoDetectEnabled && autoDetect != null) {
-                    SettingsButton("Scan now") {
+                    SettingsButton(uiText(UiText.DL_SETTING_SCAN)) {
                         scope.launch {
-                            val result = runCatching { autoDetect.scanOnce() }
-                                .getOrElse { failure ->
-                                    message = failure.message?.takeIf(String::isNotBlank)
-                                        ?: "Couldn't scan the watched folders."
-                                    return@launch
-                                }
+                            val result = try {
+                                autoDetect.scanOnce()
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                message = SettingsFeedback(UiText.DL_SETTING_SCAN_FAILED, listOf(failure.message?.takeIf(String::isNotBlank) ?: UiText.SERVER_UNKNOWN_ERROR))
+                                return@launch
+                            }
                             message = if (result.detected.isEmpty()) {
-                                "No finished downloads found yet."
+                                SettingsFeedback(UiText.DL_SETTING_SCAN_EMPTY)
                             } else {
-                                "${result.ready.size} added, ${result.needsConfirmation.size} need a choice."
+                                SettingsFeedback(UiText.DL_SETTING_SCAN_RESULT, listOf(result.ready.size, result.needsConfirmation.size))
                             }
                         }
                     }
@@ -1596,21 +1735,21 @@ private fun AutoDetectSettings(
             }
         }
         SettingsRow(
-            "Wait before importing",
-            "A folder is only imported once its files stop changing.",
+            uiText(UiText.DL_SETTING_WAIT),
+            uiText(UiText.DL_SETTING_WAIT_HELP),
         ) {
             SettingsStepper(
                 value = settings.autoDetectSettleSeconds,
-                valueLabel = "${settings.autoDetectSettleSeconds}s",
+                valueLabel = uiText(UiText.DL_SETTING_SECONDS, settings.autoDetectSettleSeconds),
                 range = 10..600,
                 step = 15,
             ) { onSettingsChange { current -> current.copy(autoDetectSettleSeconds = it) } }
         }
         val status = when {
-            autoDetectStatus != null -> autoDetectStatus
-            autoDetectRunning -> "Watching for new downloads."
-            settings.autoDetectEnabled -> "Add a folder to start watching."
-            else -> "Off. Turn it on to watch folders in the background."
+            autoDetectStatus != null -> autoDetectStatusText(autoDetectStatus)
+            autoDetectRunning -> uiText(UiText.DL_SETTING_WATCHING)
+            settings.autoDetectEnabled -> uiText(UiText.DL_SETTING_ADD_TO_WATCH)
+            else -> uiText(UiText.DL_SETTING_OFF)
         }
         Row(
             Modifier.fillMaxWidth().padding(vertical = 12.dp),
@@ -1629,12 +1768,12 @@ private fun AutoDetectSettings(
             Text(status, color = AniLifeColors.MutedForeground, fontSize = 12.sp, lineHeight = 17.sp)
         }
         message?.let { text ->
-            Text(text, color = AniLifeColors.Primary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
+            Text(feedbackText(text), color = AniLifeColors.Primary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 10.dp))
         }
         val folders = autoDetectScan?.folders.orEmpty()
         if (folders.isNotEmpty() && autoDetect != null) {
             Text(
-                "Detected",
+                uiText(UiText.DL_SETTING_DETECTED),
                 color = AniLifeColors.Foreground,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
@@ -1645,11 +1784,17 @@ private fun AutoDetectSettings(
                     folder = folder,
                     onImport = { index ->
                         scope.launch {
-                            val outcome = runCatching { autoDetect.importChosen(folder, index) }.getOrNull()
-                            message = if (outcome != null && outcome.importedEpisodes > 0) {
-                                "Added ${outcome.importedEpisodes} episode(s) of ${folder.matches.getOrNull(index)?.anime?.title ?: folder.folderName}."
-                            } else {
-                                "Nothing to add for ${folder.folderName}."
+                            try {
+                                val outcome = autoDetect.importChosen(folder, index)
+                                message = if (outcome.importedEpisodes > 0) {
+                                    SettingsFeedback(UiText.DL_SETTING_ADDED, listOf(outcome.importedEpisodes, folder.matches.getOrNull(index)?.anime?.title ?: folder.folderName))
+                                } else {
+                                    SettingsFeedback(UiText.DL_SETTING_NOTHING, listOf(folder.folderName))
+                                }
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (failure: Exception) {
+                                message = SettingsFeedback(UiText.DL_SETTING_IMPORT_FAILED, listOf(failure.message?.takeIf(String::isNotBlank) ?: UiText.SERVER_UNKNOWN_ERROR))
                             }
                         }
                     },
@@ -1660,7 +1805,7 @@ private fun AutoDetectSettings(
         val skipped = autoDetectScan?.skipped.orEmpty()
         if (skipped.isNotEmpty()) {
             Text(
-                skipped.take(3).joinToString("\n"),
+                skipped.take(3).map { autoDetectSkippedText(it) }.joinToString("\n"),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -1670,10 +1815,10 @@ private fun AutoDetectSettings(
         val ignored = autoDetectScan?.ignored.orEmpty()
         if (ignored.isNotEmpty() && autoDetect != null) {
             SettingsRow(
-                "Ignored folders",
-                "${ignored.size} folder${if (ignored.size == 1) "" else "s"} will never be imported.",
+                uiText(UiText.DL_SETTING_IGNORED),
+                uiText(if (ignored.size == 1) UiText.DL_SETTING_IGNORED_ONE else UiText.DL_SETTING_IGNORED_MANY, ignored.size),
             ) {
-                SettingsButton("Restore all") { ignored.forEach(autoDetect::unignore) }
+                SettingsButton(uiText(UiText.DL_SETTING_RESTORE_ALL)) { ignored.forEach(autoDetect::unignore) }
             }
         }
         Spacer(Modifier.height(4.dp))
@@ -1706,24 +1851,24 @@ private fun AutoDetectRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                selected?.anime?.title ?: "No match yet",
+                selected?.anime?.title ?: uiText(UiText.DL_SETTING_NO_MATCH),
                 color = AniLifeColors.Foreground,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val detail = buildString {
-                append("${folder.episodes.size} episode${if (folder.episodes.size == 1) "" else "s"}")
-                if (selected != null) append(" · ${"%.0f".format(selected.score * 100)}% match")
-                if (!folder.settled) append(" · still downloading")
-                if (folder.needsConfirmation && folder.matches.size > 1) append(" · pick the right title")
-            }
+            val detail = listOfNotNull(
+                uiText(if (folder.episodes.size == 1) UiText.DL_SETTING_EPISODE_ONE else UiText.DL_SETTING_EPISODES, folder.episodes.size),
+                selected?.let { uiText(UiText.DL_SETTING_MATCH, "%.0f".format(it.score * 100)) },
+                if (!folder.settled) uiText(UiText.DL_SETTING_DOWNLOADING) else null,
+                if (folder.needsConfirmation && folder.matches.size > 1) uiText(UiText.DL_SETTING_PICK_TITLE) else null,
+            ).joinToString(" · ")
             Text(detail, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (folder.matches.size > 1) {
             Box {
-                SettingsButton("Choose") { expanded = true }
+                SettingsButton(uiText(UiText.DL_SETTING_CHOOSE_MATCH)) { expanded = true }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     folder.matches.forEachIndexed { index, match ->
                         DropdownMenuItem(
@@ -1737,8 +1882,8 @@ private fun AutoDetectRow(
                 }
             }
         }
-        SettingsButton("Add", enabled = folder.settled && selected != null) { onImport(choice) }
-        SettingsButton("Ignore") { onIgnore() }
+        SettingsButton(uiText(UiText.DL_SETTING_ADD), enabled = folder.settled && selected != null) { onImport(choice) }
+        SettingsButton(uiText(UiText.DL_SETTING_IGNORE)) { onIgnore() }
     }
 }
 
@@ -1747,26 +1892,26 @@ private fun CaveSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
-    SettingsNote("Incognito is still being tested. It cannot hide your activity from websites or remove existing files and logs. With it off, your accounts and Discord can show Cave activity.")
-    SettingsRow("Incognito", "Don't save watching progress, update your accounts, or show what you're watching on Discord. App logging pauses until restart.") {
+    SettingsNote(uiText(UiText.CAVE_INCOGNITO_WARNING))
+    SettingsRow(uiText(UiText.CAVE_INCOGNITO), uiText(UiText.CAVE_INCOGNITO_HELP)) {
         SettingsSwitch(settings.caveIncognito) { enabled -> onSettingsChange { it.copy(caveIncognito = enabled) } }
     }
-    SettingsRow("Disco mode", "Animate the Cave with disco colours.") {
+    SettingsRow(uiText(UiText.CAVE_DISCO), uiText(UiText.CAVE_DISCO_HELP)) {
         SettingsSwitch(settings.caveDiscoMode) { enabled -> onSettingsChange { it.copy(caveDiscoMode = enabled) } }
     }
-    SettingsRow("Music", "Play the Cave soundtrack independently of disco mode.") {
+    SettingsRow(uiText(UiText.CAVE_MUSIC), uiText(UiText.CAVE_MUSIC_HELP)) {
         SettingsSwitch(settings.caveMusic) { enabled -> onSettingsChange { it.copy(caveMusic = enabled) } }
     }
-    SettingsSection("Cave providers") {
-        SettingsNote("Cave uses the same provider modules as the rest of the app, so anything that plays outside the Cave plays here too. Leave the Cave to add or remove modules on the Providers page.")
+    SettingsSection(uiText(UiText.CAVE_PROVIDERS)) {
+        SettingsNote(uiText(UiText.CAVE_PROVIDERS_HELP))
     }
-    SettingsSection("Cave servers") {
-        SettingsNote("Servers appear when you open episodes. Move your favourites to the top, or turn off any you don't want to use.")
-        if (settings.caveServerPriority.isEmpty()) SettingsNote("No Cave servers discovered yet.")
+    SettingsSection(uiText(UiText.CAVE_SERVERS)) {
+        SettingsNote(uiText(UiText.CAVE_SERVERS_HELP))
+        if (settings.caveServerPriority.isEmpty()) SettingsNote(uiText(UiText.CAVE_SERVERS_EMPTY))
         settings.caveServerPriority.forEachIndexed { index, item ->
             val activeIndex = settings.caveServerPriority.filter { it.enabled }.indexOf(item)
-            val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
-            SettingsRow("${item.provider} / ${item.server}", "$rank · ${serverAudioSummary(item)}") {
+            val rank = if (!item.enabled) UiText.SERVER_DISABLED else listOf(UiText.SERVER_PRIMARY, UiText.SERVER_SECONDARY, UiText.SERVER_TERTIARY).getOrNull(activeIndex) ?: UiText.SERVER_ACTIVE
+            SettingsRow("${item.provider} / ${item.server}", "${uiText(rank)} · ${serverAudioSummary(item, LocalUiLanguage.current)}") {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     SettingsSwitch(item.enabled) { enabled ->
                         onSettingsChange { current -> current.copy(caveServerPriority = current.caveServerPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = enabled) else it }) }
@@ -1793,31 +1938,32 @@ private fun CaveSettings(
     }
 }
 
-private fun serverAudioSummary(preference: ServerPreference): String {
+internal fun serverAudioSummary(preference: ServerPreference, language: UiLanguage): String {
     val audio = when {
-        "sub" in preference.audioKinds && "dub" in preference.audioKinds -> "Sub + Dub"
-        "dub" in preference.audioKinds -> "Dub"
-        "sub" in preference.audioKinds -> "Sub"
-        else -> return "Audio not discovered yet"
+        "sub" in preference.audioKinds && "dub" in preference.audioKinds -> UiText.SERVER_SUB_DUB
+        "dub" in preference.audioKinds -> UiText.SERVER_DUB
+        "sub" in preference.audioKinds -> UiText.SERVER_SUB
+        else -> return UiText.CAVE_AUDIO_UNDISCOVERED.inLanguage(language)
     }
-    val languages = preference.languages.sorted().joinToString(", ").ifBlank { "language unknown" }
-    return "$audio · $languages"
+    val languages = preference.languages.sorted().joinToString(", ").ifBlank { UiText.CAVE_LANGUAGE_UNKNOWN.inLanguage(language) }
+    return "${audio.inLanguage(language)} · $languages"
 }
 
 @Composable
 private fun ServerSettings(
     settings: AppSettings,
     providers: me.enivzoy.anilife.app.data.AnimeVideoProviders,
-    dragState: ServerPriorityDragState,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var discovering by remember { mutableStateOf(false) }
-    var discoveryMessage by remember { mutableStateOf<String?>(null) }
+    var discoveryMessage by remember { mutableStateOf<UiText?>(null) }
+    var discoveryError by remember { mutableStateOf<String?>(null) }
     fun discover() {
         if (discovering) return
         discovering = true
         discoveryMessage = null
+        discoveryError = null
         scope.launch {
             try {
                 val samples = listOf(Triple(20L, 20L, "Naruto"), Triple(21L, 21L, "One Piece"), Triple(1535L, 1535L, "Death Note"))
@@ -1827,11 +1973,12 @@ private fun ServerSettings(
                         found += providers.sources(id, mal, listOf(title), 1.0, dub, adult = false).size
                     }
                 }
-                discoveryMessage = if (found == 0) "No servers were found. Check your connection and try again, or open an episode to discover its servers." else "Discovery complete. More servers may appear as you open episodes."
+                discoveryMessage = if (found == 0) UiText.SERVER_DISCOVERY_EMPTY else UiText.SERVER_DISCOVERY_DONE
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                discoveryMessage = "Server discovery failed: ${failure.message ?: "unknown error"}"
+                discoveryError = failure.message
+                discoveryMessage = UiText.SERVER_DISCOVERY_FAILED
             } finally {
                 discovering = false
             }
@@ -1840,52 +1987,16 @@ private fun ServerSettings(
     LaunchedEffect(Unit) {
         if (settings.serverPriority.isEmpty() || settings.serverPriority.all { it.audioKinds.isEmpty() }) discover()
     }
-    SettingsSection("Server Priority") {
-        SettingsNote("Drag the handle to set the order; hold near the top or bottom to scroll. The first three active servers are primary, secondary and tertiary; other active servers follow. Click a server to enable or disable it for playback and downloads.")
-        SettingsNote("Servers depend on the episode. Discovery samples a few shows and adds other servers as you open episodes; the list cannot guarantee every server. Audio and language labels fill in from discovered streams, so run Discover servers to refresh them. Disabling a server does not stop a stream already playing.")
-        SettingsButton(if (discovering) "Discovering..." else "Discover servers", enabled = !discovering) { discover() }
-        discoveryMessage?.let { SettingsNote(it) }
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(12.dp))
-            .background(AniLifeColors.Card).border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(12.dp)).padding(8.dp)) {
-            if (settings.serverPriority.isEmpty()) SettingsNote(if (discovering) "Discovering available servers..." else "No servers discovered yet.")
-            settings.serverPriority.forEach { item ->
-                key(item.provider, item.server) {
-                    val activeIndex = settings.serverPriority.filter { it.enabled }.indexOf(item)
-                    val rank = if (!item.enabled) "Disabled" else listOf("Primary", "Secondary", "Tertiary").getOrNull(activeIndex) ?: "Active"
-                    val serverKey = ServerKey(item.provider, item.server)
-                    fun move(direction: Int) {
-                        onSettingsChange { current ->
-                            val rows = current.serverPriority.toMutableList()
-                            val from = rows.indexOfFirst { it.provider == item.provider && it.server == item.server }
-                            val to = from + direction
-                            if (from >= 0 && to in rows.indices) {
-                                rows.add(to, rows.removeAt(from))
-                                current.copy(serverPriority = rows)
-                            } else current
-                        }
-                    }
-                    Row(serverPriorityRowModifier(dragState, serverKey).fillMaxWidth().height(62.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("☰", color = AniLifeColors.MutedForeground, modifier = Modifier.serverPriorityHandle(dragState, serverKey).padding(8.dp))
-                        Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp))
-                            .background(if (item.enabled) AniLifeColors.SettingsControl else AniLifeColors.Background)
-                            .border(1.dp, AniLifeColors.SettingsControlBorder, RoundedCornerShape(8.dp))
-                            .clickable { onSettingsChange { current -> current.copy(serverPriority = current.serverPriority.map { if (it.provider == item.provider && it.server == item.server) it.copy(enabled = !it.enabled) else it }) } }
-                            .padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text("${item.provider} / ${item.server}", color = if (item.enabled) AniLifeColors.Foreground else AniLifeColors.MutedForeground, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(serverAudioSummary(item), color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Text(rank, color = if (item.enabled) AniLifeColors.Primary else AniLifeColors.MutedForeground, fontSize = 12.sp)
-                        }
-                        SettingsButton("↑") { move(-1) }
-                        SettingsButton("↓") { move(1) }
-                    }
-                }
-            }
-        }
-        SettingsNote("Playback does not automatically retry another server if the selected stream fails to play. Providers and modules can be managed on the Providers screen.")
+    ServerBrowser(settings, onSettingsChange) {
+        SettingsButton(uiText(if (discovering) UiText.SERVER_DISCOVERING else UiText.SERVER_DISCOVER_BUTTON), enabled = !discovering) { discover() }
     }
+    discoveryMessage?.let { key ->
+        SettingsNote(if (key == UiText.SERVER_DISCOVERY_FAILED) uiText(key, discoveryError ?: uiText(UiText.SERVER_UNKNOWN_ERROR)) else uiText(key))
+    }
+    Text(
+        uiText(UiText.SERVER_DISCOVERY_NOTE),
+        color = AniLifeColors.MutedForeground, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp),
+    )
 }
 
 @Composable
@@ -1897,14 +2008,14 @@ private fun AccountSettings(
 ) {
     SettingsRow(
         "Discord Rich Presence",
-        "Show \"Watching AniLife\" with an elapsed timer, or the anime open in the player, on your Discord profile.",
+        uiText(UiText.ACCOUNT_PRESENCE_DESCRIPTION),
     ) {
         SettingsSwitch(settings.discordPresenceEnabled) { enabled ->
             onSettingsChange { it.copy(discordPresenceEnabled = enabled) }
         }
     }
     Text(
-        text = "Example of how it looks on your Discord profile",
+        text = uiText(UiText.ACCOUNT_PREVIEW_DESCRIPTION),
         color = AniLifeColors.MutedForeground,
         fontSize = 12.sp,
         modifier = Modifier.padding(top = 6.dp, bottom = 10.dp),
@@ -1924,47 +2035,115 @@ private fun AccountSettings(
             onConnect = onDiscordConnect,
         )
     }
-    SettingsRow(
-        "Tracking provider",
-        "Which linked account supplies the library, list edits and profile. Progress still goes to every linked account.",
-    ) {
-        SettingsSegmented(
-            choices = listOf("AUTO" to "Auto", "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
-            selected = settings.trackingProvider,
-            onSelect = { value -> onSettingsChange { it.copy(trackingProvider = value) } },
-        )
-    }
-    SettingsNote("Link AniList or MyAnimeList from Profile. The selected provider drives the library, list editing and profile stats; playback progress is sent to every linked account.")
+    TrackingProviderSetting(settings.trackingProvider) { value -> onSettingsChange { it.copy(trackingProvider = value) } }
+    SettingsNote(uiText(UiText.ACCOUNT_TRACKING_NOTE))
 }
 
 @Composable
-private fun NotificationSettings() {
-    SettingsNote(
-        "New episodes for titles you follow, release reminders and AniList activity will appear in " +
-            "Notifications once accounts are connected.",
-    )
+internal fun TrackingProviderSetting(selected: String, onSelect: (String) -> Unit) {
+    SettingsRow(uiText(UiText.ACCOUNT_TRACKING_PROVIDER), uiText(UiText.ACCOUNT_TRACKING_DESCRIPTION)) {
+        SettingsSegmented(
+            choices = listOf("AUTO" to uiText(UiText.ACCOUNT_TRACKING_AUTO), "ANI_LIST" to "AniList", "MY_ANIME_LIST" to "MyAnimeList"),
+            selected = selected,
+            onSelect = onSelect,
+        )
+    }
+}
+
+internal fun notificationTestStatusKey(result: me.enivzoy.anilife.app.data.DesktopNotificationResult?): UiText = when (result) {
+    null -> UiText.NOTICE_SETTINGS_TEST_HELP
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Sent -> UiText.NOTICE_SETTINGS_SENT
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Unsupported -> UiText.NOTICE_SETTINGS_UNSUPPORTED
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Disabled -> UiText.NOTICE_SETTINGS_DISABLED
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.PrivateSuppressed -> UiText.NOTICE_SETTINGS_PRIVATE
+    me.enivzoy.anilife.app.data.DesktopNotificationResult.Failed -> UiText.NOTICE_SETTINGS_TEST_FAILED
+}
+
+@Composable
+internal fun NotificationSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    notifier: me.enivzoy.anilife.app.data.ReleaseNotifier?,
+    caveMode: Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    val status = notifier?.status?.collectAsState()?.value
+    var testStatus by remember { mutableStateOf<me.enivzoy.anilife.app.data.DesktopNotificationResult?>(null) }
+    SettingsNote(uiText(UiText.NOTICE_SETTINGS_INTRO))
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_EPISODES), uiText(UiText.NOTICE_SETTINGS_EPISODES_HELP)) {
+        SettingsSwitch(settings.episodeNotifications) { value -> onSettingsChange { it.copy(episodeNotifications = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_RUNNING), uiText(UiText.NOTICE_SETTINGS_RUNNING_HELP)) {
+        SettingsSwitch(settings.backgroundEpisodeChecks) { value -> onSettingsChange { it.copy(backgroundEpisodeChecks = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_INTERVAL), uiText(UiText.NOTICE_SETTINGS_INTERVAL_HELP)) {
+        SettingsSegmented(listOf("15", "30", "60").map { it to uiText(UiText.NOTICE_SETTINGS_MINUTES, it) }, settings.episodeCheckIntervalMinutes.toString()) { value ->
+            onSettingsChange { it.copy(episodeCheckIntervalMinutes = value.toInt()) }
+        }
+    }
+    val language = LocalUiLanguage.current
+    val lastCheck = status?.lastSuccess?.takeIf { it > 0 }?.let {
+        val formatter = if (language == UiLanguage.SIMPLIFIED_CHINESE) {
+            java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm", java.util.Locale.SIMPLIFIED_CHINESE)
+        } else {
+            java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm")
+        }
+        java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).format(formatter)
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_CHECK), when {
+        caveMode -> uiText(UiText.NOTICE_SETTINGS_UNAVAILABLE)
+        status?.checking == true -> uiText(UiText.NOTICE_SETTINGS_CHECKING)
+        status?.failed == true -> uiText(UiText.NOTICE_SETTINGS_FAILED) + (lastCheck?.let { uiText(UiText.NOTICE_SETTINGS_PREVIOUS, it) } ?: "")
+        lastCheck != null -> uiText(UiText.NOTICE_SETTINGS_SUCCESS, lastCheck, status?.added ?: 0)
+        else -> uiText(UiText.NOTICE_SETTINGS_NONE)
+    }) {
+        SettingsButton(uiText(UiText.NOTICE_SETTINGS_CHECK_NOW), enabled = notifier != null && settings.episodeNotifications && !caveMode && status?.checking != true) {
+            scope.launch {
+                try { notifier?.check() } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) { /* The notifier exposes the failure in its status. */ }
+            }
+        }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_DOWNLOADS), uiText(UiText.NOTICE_SETTINGS_DOWNLOADS_HELP)) {
+        SettingsSwitch(settings.downloadNotifications) { value -> onSettingsChange { it.copy(downloadNotifications = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_DESKTOP), uiText(UiText.NOTICE_SETTINGS_DESKTOP_HELP)) {
+        SettingsSwitch(settings.desktopNotifications) { value -> onSettingsChange { it.copy(desktopNotifications = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_HIDE), uiText(UiText.NOTICE_SETTINGS_HIDE_HELP)) {
+        SettingsSwitch(settings.hideDesktopNotificationDetails) { value -> onSettingsChange { it.copy(hideDesktopNotificationDetails = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_QUIET), uiText(UiText.NOTICE_SETTINGS_QUIET_HELP)) {
+        SettingsSwitch(settings.muteNotificationsDuringPlayback) { value -> onSettingsChange { it.copy(muteNotificationsDuringPlayback = value) } }
+    }
+    SettingsRow(uiText(UiText.NOTICE_SETTINGS_TEST), uiText(notificationTestStatusKey(testStatus))) {
+        SettingsButton(uiText(UiText.NOTICE_SETTINGS_TEST_BUTTON), enabled = settings.desktopNotifications && !caveMode) {
+            testStatus = me.enivzoy.anilife.app.data.DesktopNotifications.notify(me.enivzoy.anilife.app.data.DesktopNotificationRequest())
+        }
+    }
+    SettingsNote(uiText(UiText.NOTICE_SETTINGS_FOOTER))
 }
 
 @Composable
 private fun ContentSettings(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     SettingsRow(
-        "Title display language",
-        "Choose which AniList title to show across browse, search, library and the player.",
+        uiText(UiText.TITLE_LANGUAGE),
+        uiText(UiText.TITLE_LANGUAGE_DESCRIPTION),
     ) {
         SettingsSegmented(
-            choices = listOf("english" to "English", "romaji" to "Romaji", "native" to "Native"),
+            choices = listOf("english" to uiText(UiText.TITLE_ENGLISH), "romaji" to uiText(UiText.TITLE_ROMAJI), "native" to uiText(UiText.TITLE_NATIVE)),
             selected = settings.titleLanguage,
             onSelect = { value -> onSettingsChange { it.copy(titleLanguage = value) } },
         )
     }
-    SettingsRow("Disco Disco", "party all night") {
+    SettingsRow(uiText(UiText.SETTINGS_DISCO_DISCO), uiText(UiText.SETTINGS_DISCO_HELP)) {
         SettingsSwitch(settings.showDiscoButton) { enabled ->
             onSettingsChange { it.copy(showDiscoButton = enabled) }
         }
     }
     SettingsRow(
-        "Strict Filter",
-        "Blocks Ecchi and 18+ content. Ignored when Disco Mode is active.",
+        uiText(UiText.SETTINGS_STRICT_FILTER),
+        uiText(UiText.SETTINGS_STRICT_FILTER_HELP),
     ) {
         SettingsSwitch(settings.strictFilter) { enabled ->
             onSettingsChange { it.copy(strictFilter = enabled) }
@@ -1996,13 +2175,17 @@ internal fun RemotePresetLoader(
 ) {
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(false) }
-    var themeError by remember { mutableStateOf<String?>(null) }
-    var themeNotice by remember { mutableStateOf<String?>(null) }
+    var themeError by remember { mutableStateOf<Pair<UiText, String?>?>(null) }
+    var themeNotice by remember { mutableStateOf<UiText?>(null) }
     var pendingTheme by remember { mutableStateOf<RemoteTheme?>(null) }
-    SettingsRow("${source.label} preset", "Fetch the latest ${source.label.lowercase()} recommendation from the developer's index.") {
+    val sourceName = uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_SOURCE_HOLIDAY else UiText.PRESET_SOURCE_COMMUNITY)
+    SettingsRow(
+        uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_HOLIDAY else UiText.PRESET_COMMUNITY),
+        uiText(if (source == RemoteThemeSource.HOLIDAY) UiText.PRESET_HOLIDAY_HELP else UiText.PRESET_COMMUNITY_HELP),
+    ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (onOpenAppearance != null) SettingsButton("Open Appearance", onClick = onOpenAppearance)
-            SettingsButton(if (loading) "Loading…" else "Load", enabled = !loading) {
+            if (onOpenAppearance != null) SettingsButton(uiText(UiText.PRESET_OPEN_APPEARANCE), onClick = onOpenAppearance)
+            SettingsButton(uiText(if (loading) UiText.PRESET_LOADING else UiText.PRESET_LOAD), enabled = !loading) {
                 loading = true
                 themeError = null
                 themeNotice = null
@@ -2011,14 +2194,14 @@ internal fun RemotePresetLoader(
                         val theme = loadTheme(source)
                         if (theme == null) {
                             pendingTheme = null
-                            themeNotice = "No holiday preset is scheduled for today."
+                            themeNotice = UiText.PRESET_NO_HOLIDAY
                         } else {
                             pendingTheme = theme
                         }
                     } catch (failure: java.io.IOException) {
-                        themeError = "Could not load ${source.label.lowercase()} preset: ${failure.message}"
+                        themeError = UiText.PRESET_LOAD_FAILED to failure.message
                     } catch (failure: IllegalArgumentException) {
-                        themeError = "Invalid ${source.label.lowercase()} preset: ${failure.message}"
+                        themeError = UiText.PRESET_INVALID to failure.message
                     } finally {
                         loading = false
                     }
@@ -2026,8 +2209,11 @@ internal fun RemotePresetLoader(
             }
         }
     }
-    themeNotice?.let { message -> Text(message, color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
-    themeError?.let { message -> Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp) }
+    themeNotice?.let { message -> Text(uiText(message), color = AniLifeColors.MutedForeground, fontSize = 12.sp) }
+    themeError?.let { (key, detail) ->
+        val message = if (key == UiText.PRESET_EXPIRED) uiText(key) else uiText(key, sourceName, detail.toString())
+        Text(message, color = AniLifeColors.Destructive, fontSize = 12.sp)
+    }
     pendingTheme?.let { theme ->
         AlertDialog(
             onDismissRequest = { pendingTheme = null },
@@ -2035,29 +2221,27 @@ internal fun RemotePresetLoader(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Apply ${theme.preset.name}?") },
+            title = { Text(uiText(UiText.PRESET_CONFIRM, theme.preset.name)) },
             text = {
                 val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
-                val details = if (holiday != null) {
-                    "\n\nThis also enables the incomplete Simplified Chinese interface preview and local diagnostic logging. After ${holiday.endDate}, the previous stylesheet and language are restored unless you change them yourself."
-                } else ""
-                Text("${theme.preset.description}\n\nThis replaces your current color stylesheet. Suggested effect: ${theme.effect.label}. Your theme mode and effect preference are unchanged.$details")
+                val details = if (holiday != null) "\n\n" + uiText(UiText.PRESET_HOLIDAY_WARNING, holiday.endDate) else ""
+                Text(theme.preset.description + "\n\n" + uiText(UiText.PRESET_CONFIRM_HELP, uiText(effectText(theme.effect))) + details)
             },
             confirmButton = {
                 TextButton(onClick = {
                     val holiday = theme.chineseNewYear.takeIf { source == RemoteThemeSource.HOLIDAY }
                     val today = java.time.LocalDate.now()
                     if (holiday != null && today !in holiday.startDate..holiday.endDate) {
-                        themeError = "The scheduled holiday is no longer active. Load the preset again."
+                        themeError = UiText.PRESET_EXPIRED to null
                     } else {
                         onSettingsChange { settings -> applyConfirmedRemotePreset(settings, source, theme, today) }
                         onApplied()
                     }
                     pendingTheme = null
-                }) { Text("Apply", color = AniLifeColors.Primary) }
+                }) { Text(uiText(UiText.PRESET_APPLY), color = AniLifeColors.Primary) }
             },
             dismissButton = {
-                TextButton(onClick = { pendingTheme = null }) { Text("Cancel", color = AniLifeColors.MutedForeground) }
+                TextButton(onClick = { pendingTheme = null }) { Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground) }
             },
         )
     }
@@ -2088,8 +2272,8 @@ internal fun AppearanceSettings(
         }
     }
 
-    SettingsSection("Theme") {
-        SettingsNote("Default keeps the original AniLife look. Glass themes apply instantly and are remembered in your app settings.")
+    SettingsSection(uiText(UiText.APPEARANCE_THEME)) {
+        SettingsNote(uiText(UiText.APPEARANCE_THEME_HELP))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ThemeMode.entries.forEach { mode ->
                 ThemePreviewCard(
@@ -2102,63 +2286,71 @@ internal fun AppearanceSettings(
         }
         }
 
-        SettingsSection("Surface and motion") {
+        SettingsSection(uiText(UiText.APPEARANCE_MOTION)) {
         SettingsRow(
-            "High Refresh Rate UI",
-            "Drives hover, reveal, scroll and loading motion from a 120 Hz frame clock. Only used on high-refresh displays.",
+            uiText(UiText.RECOMMENDED_REFRESH),
+            uiText(UiText.APPEARANCE_REFRESH_HELP),
         ) {
             SettingsSwitch(settings.highRefreshRateUi) { enabled ->
                 onSettingsChange { it.copy(highRefreshRateUi = enabled) }
             }
         }
         SettingsRow(
-            "Reduced motion",
-            "Skip decorative animation and jump straight to the final state.",
+            uiText(UiText.APPEARANCE_REDUCED),
+            uiText(UiText.APPEARANCE_REDUCED_HELP),
         ) {
             SettingsSwitch(settings.reducedMotion) { enabled ->
                 onSettingsChange { it.copy(reducedMotion = enabled) }
             }
         }
         SettingsRow(
-            "Smooth scrolling",
-            "Animate programmatic jumps, row arrows and scroll-to-item requests.",
+            uiText(UiText.APPEARANCE_SMOOTH),
+            uiText(UiText.APPEARANCE_SMOOTH_HELP),
         ) {
             SettingsSwitch(settings.smoothScrolling) { enabled ->
                 onSettingsChange { it.copy(smoothScrolling = enabled) }
             }
         }
         SettingsRow(
-            "Screen fade transitions",
-            "Animate screen changes. Turn off for instant cuts and less GPU work.",
+            uiText(UiText.APPEARANCE_FADE),
+            uiText(UiText.APPEARANCE_FADE_HELP),
         ) {
             SettingsSwitch(settings.expFadeTransitions) { enabled ->
                 onSettingsChange { it.copy(expFadeTransitions = enabled) }
             }
         }
         SettingsRow(
-            "Stable scroll keys",
-            "Reuse list items by anime id while scrolling for smoother poster grids.",
+            uiText(UiText.APPEARANCE_SCROLL_KEYS),
+            uiText(UiText.APPEARANCE_SCROLL_KEYS_HELP),
         ) {
             SettingsSwitch(settings.expHardwareScrolling) { enabled ->
                 onSettingsChange { it.copy(expHardwareScrolling = enabled) }
             }
         }
         SettingsRow(
-            "Scrollbar visibility",
-            "When the rounded scrollbar appears on scrolling surfaces.",
+            uiText(UiText.APPEARANCE_SCROLLBAR),
+            uiText(UiText.APPEARANCE_SCROLLBAR_HELP),
         ) {
             SettingsSegmented(
-                choices = ScrollbarVisibility.entries.map { it.storageKey to it.label },
+                choices = ScrollbarVisibility.entries.map { it.storageKey to uiText(when (it) {
+                    ScrollbarVisibility.AUTOMATIC -> UiText.APPEARANCE_AUTOMATIC
+                    ScrollbarVisibility.ALWAYS -> UiText.APPEARANCE_ALWAYS
+                    ScrollbarVisibility.HIDDEN -> UiText.APPEARANCE_HIDDEN
+                }) },
                 selected = settings.scrollbarVisibility,
                 onSelect = { value -> onSettingsChange { it.copy(scrollbarVisibility = value) } },
             )
         }
         SettingsRow(
-            "Scroll animation duration",
-            "Length of animated scroll-to and scroll-to-item requests.",
+            uiText(UiText.APPEARANCE_SCROLL_DURATION),
+            uiText(UiText.APPEARANCE_SCROLL_DURATION_HELP),
         ) {
             SettingsSegmented(
-                choices = ScrollAnimationDuration.entries.map { it.storageKey to it.label },
+                choices = ScrollAnimationDuration.entries.map { it.storageKey to uiText(when (it) {
+                    ScrollAnimationDuration.SHORT -> UiText.APPEARANCE_SHORT
+                    ScrollAnimationDuration.NORMAL -> UiText.APPEARANCE_NORMAL
+                    ScrollAnimationDuration.LONG -> UiText.APPEARANCE_LONG
+                }) },
                 selected = settings.scrollAnimationDuration,
                 onSelect = { value -> onSettingsChange { it.copy(scrollAnimationDuration = value) } },
             )
@@ -2166,9 +2358,9 @@ internal fun AppearanceSettings(
     }
 
     if (themeMode == ThemeMode.FROSTED_GLASS || themeMode == ThemeMode.LIQUID_GLASS) {
-        SettingsSection("Glass customization") {
-            SettingsNote("Conservative adjustments keep legibility and performance intact. Themes with limited blur support fall back to tinted surfaces.")
-            SettingsRow("Blur strength", "Strength of the backdrop blur on glass surfaces.") {
+        SettingsSection(uiText(UiText.APPEARANCE_GLASS)) {
+            SettingsNote(uiText(UiText.APPEARANCE_GLASS_HELP))
+            SettingsRow(uiText(UiText.APPEARANCE_BLUR), uiText(UiText.APPEARANCE_BLUR_HELP)) {
                 SettingsSliderRow(
                     value = settings.glassBlurIntensity,
                     valueRange = 0.5f..2f,
@@ -2176,7 +2368,7 @@ internal fun AppearanceSettings(
                     onChange = { value -> onSettingsChange { it.copy(glassBlurIntensity = value) } },
                 )
             }
-            SettingsRow("Transparency", "How much of the surface tint is blended in.") {
+            SettingsRow(uiText(UiText.APPEARANCE_TRANSPARENCY), uiText(UiText.APPEARANCE_TRANSPARENCY_HELP)) {
                 SettingsSliderRow(
                     value = settings.glassTransparency,
                     valueRange = 0.25f..0.85f,
@@ -2186,7 +2378,7 @@ internal fun AppearanceSettings(
             }
             // Edge highlights drive the liquid refraction shader, so they only apply to Liquid Glass.
             if (themeMode == ThemeMode.LIQUID_GLASS) {
-                SettingsRow("Edge highlights", "Brightness of borders and reflections on glass surfaces.") {
+                SettingsRow(uiText(UiText.APPEARANCE_HIGHLIGHTS), uiText(UiText.APPEARANCE_HIGHLIGHTS_HELP)) {
                     SettingsSliderRow(
                         value = settings.glassHighlightIntensity,
                         valueRange = 0f..1.5f,
@@ -2198,27 +2390,28 @@ internal fun AppearanceSettings(
         }
     }
 
-    SettingsSection("Typeface") {
+    val chooseFontTitle = uiText(UiText.APPEARANCE_CHOOSE_FONT)
+    SettingsSection(uiText(UiText.APPEARANCE_TYPEFACE)) {
         SettingsRow(
-            "App font",
-            "Typeface used across the interface.",
+            uiText(UiText.APPEARANCE_FONT),
+            uiText(UiText.APPEARANCE_FONT_HELP),
         ) {
             SettingsDropdown(
-                choices = AppSettingsStore.fontFamilies.map { it to fontLabel(it) },
+                choices = AppSettingsStore.fontFamilies.map { it to uiText(fontLabel(it)) },
                 selected = settings.appFont,
                 onSelect = { value -> onSettingsChange { it.copy(appFont = value) } },
             )
         }
         SettingsRow(
-            "Custom font file",
-            "Point the app typeface at a .ttf or .otf file on this computer.",
+            uiText(UiText.APPEARANCE_CUSTOM_FONT),
+            uiText(UiText.APPEARANCE_CUSTOM_FONT_HELP),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
                         val parent = java.awt.Frame()
                         parent.isVisible = false
-                        val dialog = java.awt.FileDialog(parent, "Choose the app font", java.awt.FileDialog.LOAD)
+                        val dialog = java.awt.FileDialog(parent, chooseFontTitle, java.awt.FileDialog.LOAD)
                         dialog.isVisible = true
                         val selected = dialog.file?.let { java.io.File(dialog.directory, it) }
                         parent.dispose()
@@ -2226,15 +2419,15 @@ internal fun AppearanceSettings(
                             onSettingsChange { it.copy(appFontFile = selected.absolutePath) }
                         }
                     },
-                ) { Text("Choose font file") }
+                ) { Text(uiText(UiText.APPEARANCE_CHOOSE_FONT_FILE)) }
                 if (settings.appFontFile.isNotBlank()) {
-                    OutlinedButton(onClick = { onSettingsChange { it.copy(appFontFile = "") } }) { Text("Clear") }
+                    OutlinedButton(onClick = { onSettingsChange { it.copy(appFontFile = "") } }) { Text(uiText(UiText.APPEARANCE_CLEAR_FONT)) }
                 }
             }
         }
     }
 
-    SettingsSection("Theme colors") {
+    SettingsSection(uiText(UiText.APPEARANCE_THEME_COLORS)) {
         ThemeEditor(
             css = settings.themeCss,
             onChange = { css -> onSettingsChange { it.chooseTheme(css) } },
@@ -2243,26 +2436,26 @@ internal fun AppearanceSettings(
         )
     }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(holidayRequester).onGloballyPositioned { holidayPositioned = true }) {
-        SettingsSection("Holiday preset") {
-            SettingsNote("Load the index recommendation for today's local date and confirm before applying it. Chinese New Year temporarily changes colors and interface language; other presets remain until changed.")
+        SettingsSection(uiText(UiText.PRESET_HOLIDAY)) {
+            SettingsNote(uiText(UiText.APPEARANCE_HOLIDAY_HELP))
             RemotePresetLoader(RemoteThemeSource.HOLIDAY, onSettingsChange, onApplied = { presetReplacementVersion++ })
         }
     }
     Column(Modifier.fillMaxWidth().bringIntoViewRequester(communityRequester).onGloballyPositioned { communityPositioned = true }) {
-        SettingsSection("Community preset") {
+        SettingsSection(uiText(UiText.PRESET_COMMUNITY)) {
             RemotePresetLoader(RemoteThemeSource.COMMUNITY, onSettingsChange, onApplied = { presetReplacementVersion++ })
         }
     }
-    SettingsSection("Effects") {
-        SettingsNote("Choose one overlay. Follow preset uses the effect included with the selected preset. Disco remains controlled separately in The Cave.")
-        SettingsRow("Effects", "Show decorative overlays such as snowfall and disco. Reduced motion also disables these effects; music is unaffected.") {
+    SettingsSection(uiText(UiText.APPEARANCE_EFFECTS)) {
+        SettingsNote(uiText(UiText.APPEARANCE_EFFECTS_NOTE))
+        SettingsRow(uiText(UiText.APPEARANCE_EFFECTS), uiText(UiText.APPEARANCE_EFFECTS_HELP)) {
             SettingsSwitch(settings.visualEffectsEnabled) { enabled ->
                 onSettingsChange { it.copy(visualEffectsEnabled = enabled) }
             }
         }
-        SettingsRow("Appearance overlay", "Snow, rain, clouds, lanterns, birds, insects, leaves, petals, stars, bubbles and fireflies. The Effects switch and reduced motion can pause all overlays.") {
+        SettingsRow(uiText(UiText.APPEARANCE_OVERLAY), uiText(UiText.APPEARANCE_OVERLAY_HELP)) {
             SettingsDropdown(
-                choices = AppearanceEffect.entries.map { it.name to it.label },
+                choices = AppearanceEffect.entries.map { it.name to uiText(effectText(it)) },
                 selected = settings.appearanceEffect.name,
                 onSelect = { value -> onSettingsChange { it.copy(appearanceEffect = AppearanceEffect.parse(value)) } },
             )
@@ -2308,7 +2501,11 @@ private fun ThemePreviewCard(
             }
         }
         Text(
-            mode.label,
+            uiText(when (mode) {
+                ThemeMode.DEFAULT -> UiText.APPEARANCE_THEME_DEFAULT
+                ThemeMode.FROSTED_GLASS -> UiText.APPEARANCE_THEME_FROSTED
+                ThemeMode.LIQUID_GLASS -> UiText.APPEARANCE_THEME_LIQUID
+            }),
             color = if (selected) AniLifeColors.Primary else AniLifeColors.Foreground,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -2317,8 +2514,82 @@ private fun ThemePreviewCard(
     }
 }
 
-/** What the last Data action did, for the line under the buttons. */
-private data class DataResult(val message: String, val isError: Boolean = false)
+@Composable
+internal fun backupDescription(document: BackupDocument): String {
+    if (LocalUiLanguage.current == UiLanguage.ENGLISH) return document.describe()
+    return listOfNotNull(
+        document.settings.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_SETTINGS, it) },
+        document.watchlist.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_SAVED, it) },
+        document.customListCount.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_LISTS, it) },
+        document.watchedCount.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_WATCHED, it) },
+        document.history.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_HISTORY, it) },
+        document.searchHistory.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_SEARCH, it) },
+        document.loginServices.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_LOGINS, it) },
+    ).joinToString(" · ").ifEmpty { uiText(UiText.DATA_COUNT_NOTHING) }
+}
+
+internal sealed interface DataResult {
+    data object Empty : DataResult
+    data class Message(val feedback: SettingsFeedback, val isError: Boolean = false) : DataResult
+    data class ExternalError(val detail: String?) : DataResult
+    data class Saved(val document: BackupDocument, val fileName: String) : DataResult
+    data class Restored(val summary: RestoreSummary, val document: BackupDocument) : DataResult
+    data class Exported(val count: Int, val fileName: String, val skipped: Int, val note: String?, val unavailableService: String?) : DataResult
+    data class Imported(val summary: MalImportSummary) : DataResult
+}
+
+@Composable
+private fun accountNoticeText(notice: AccountTransferNotice): String {
+    if (notice.unreachable) return uiText(UiText.DATA_ACCOUNT_UNREACHABLE, notice.service)
+    return listOfNotNull(
+        if (notice.added > 0) uiText(UiText.DATA_ACCOUNT_ADDED, notice.added, notice.service) else null,
+        if (notice.failed > 0) uiText(UiText.DATA_ACCOUNT_FAILED, notice.failed) else null,
+        if (notice.withoutId > 0) uiText(UiText.DATA_ACCOUNT_NO_ID, notice.withoutId, notice.service) else null,
+    ).joinToString(", ") + "."
+}
+
+@Composable
+internal fun dataResultText(result: DataResult): String = when (result) {
+    DataResult.Empty -> ""
+    is DataResult.Message -> feedbackText(result.feedback)
+    is DataResult.ExternalError -> result.detail ?: uiText(UiText.DATA_FAILED)
+    is DataResult.Saved -> uiText(UiText.DATA_SAVED_RESULT, backupDescription(result.document), result.fileName)
+    is DataResult.Restored -> {
+        val summary = result.summary
+        val description = if (LocalUiLanguage.current == UiLanguage.ENGLISH) summary.describe() else listOfNotNull(
+            summary.settings.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_SETTINGS, it) },
+            summary.watchlist.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_SAVED, it) },
+            summary.history.takeIf { it > 0 }?.let { uiText(UiText.DATA_COUNT_HISTORY, it) },
+        ).joinToString(" · ").ifEmpty { uiText(UiText.DATA_NOTHING_NEW) }
+        val notRestored = if (LocalUiLanguage.current == UiLanguage.ENGLISH) summary.notRestored else listOfNotNull(
+            (result.document.settings.size - summary.settings).takeIf { it > 0 }?.let { uiText(UiText.DATA_ANDROID_ONLY, it) },
+            result.document.customListCount.takeIf { it > 0 }?.let { uiText(UiText.DATA_CUSTOM_LISTS, it) },
+            result.document.watchedCount.takeIf { it > 0 }?.let { uiText(UiText.DATA_WATCHED_MARKS, it) },
+            result.document.searchHistory.size.takeIf { it > 0 }?.let { uiText(UiText.DATA_RECENT_SEARCHES, it) },
+            if (result.document.loginServices.isNotEmpty()) uiText(UiText.DATA_LOGINS_SKIPPED) else null,
+        )
+        val extras = buildList {
+            if (notRestored.isNotEmpty()) add(uiText(UiText.DATA_NOT_CARRIED, notRestored.joinToString(", ")))
+            if (summary.detailsUnavailable) add(uiText(UiText.DATA_DETAILS_UNAVAILABLE)) else addAll(summary.warnings)
+            (summary.accountNotice?.let { accountNoticeText(it) } ?: summary.accountNote)?.let(::add)
+        }
+        (uiText(UiText.DATA_RESTORED_RESULT, description) + " " + extras.joinToString(" ")).trim()
+    }
+    is DataResult.Exported -> listOfNotNull(
+        uiText(UiText.DATA_EXPORTED_RESULT, result.count, result.fileName),
+        if (result.skipped > 0) uiText(UiText.DATA_EXPORT_SKIPPED, result.skipped) else null,
+        result.unavailableService?.let { uiText(UiText.DATA_EXPORT_ACCOUNT_UNREACHABLE, it) } ?: result.note,
+    ).joinToString(" ")
+    is DataResult.Imported -> {
+        val summary = result.summary
+        val parts = listOfNotNull(
+            uiText(UiText.DATA_IMPORTED_ADDED, summary.added),
+            if (summary.alreadySaved > 0) uiText(UiText.DATA_IMPORTED_SAVED, summary.alreadySaved) else null,
+            if (summary.unmatched > 0) uiText(UiText.DATA_IMPORTED_MISSING, summary.unmatched) else null,
+        )
+        listOfNotNull(uiText(UiText.DATA_IMPORTED_RESULT, summary.totalEntries, parts.joinToString(", ")), summary.accountNotice?.let { accountNoticeText(it) } ?: summary.accountNote).joinToString(" ")
+    }
+}
 
 /** Backups and MyAnimeList files: the same four actions, and the same files, as the Android app's Data screen. */
 @Composable
@@ -2330,168 +2601,157 @@ private fun DataSettings(
     val scope = rememberCoroutineScope()
     val latestSettings by rememberUpdatedState(settings)
     val transfer = remember(repository) { DataTransfer(repository, syncSaved = { latestSettings.syncSavedToAccount }) }
-    var busy by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf<Pair<UiText, Pair<Int, Int>?>?>(null) }
     var result by remember { mutableStateOf<DataResult?>(null) }
     var pendingRestore by remember { mutableStateOf<BackupDocument?>(null) }
+    val saveTitle = uiText(UiText.DATA_SAVE_TITLE)
+    val chooseTitle = uiText(UiText.DATA_CHOOSE_TITLE)
+    val exportTitle = uiText(UiText.DATA_EXPORT_TITLE)
+    val importTitle = uiText(UiText.DATA_IMPORT_TITLE)
 
-    fun run(label: String, work: suspend () -> DataResult) {
-        busy = label
+    fun run(label: UiText, work: suspend () -> DataResult) {
+        busy = label to null
         result = null
         scope.launch {
             result = try {
                 work()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (failure: Throwable) {
-                DataResult(failure.message?.takeIf(String::isNotBlank) ?: "That didn't work.", isError = true)
+            } catch (failure: Exception) {
+                DataResult.ExternalError(failure.message?.takeIf(String::isNotBlank))
             } finally {
                 busy = null
             }
         }
     }
 
-    fun progressLabel(prefix: String): (Int, Int) -> Unit = { done, total ->
-        if (total > 0) busy = "$prefix ($done/$total)"
+    fun progressLabel(prefix: UiText): (Int, Int) -> Unit = { done, total ->
+        if (total > 0) busy = prefix to (done to total)
     }
 
     fun backUp() {
-        val target = chooseDataFile("Save an Anilife backup", save = true, suggested = AppBackup.fileName(), extension = ".json") ?: return
-        run("Backing up") {
+        val target = chooseDataFile(saveTitle, save = true, suggested = AppBackup.fileName(), extension = ".json") ?: return
+        run(UiText.DATA_BUSY_BACKUP) {
             withContext(Dispatchers.IO) {
                 val document = transfer.createBackup(settings)
                 java.nio.file.Files.writeString(target, AppBackup.encode(document))
-                DataResult("Saved ${document.describe()} to ${target.fileName}.")
+                DataResult.Saved(document, target.fileName.toString())
             }
         }
     }
 
     fun chooseBackup() {
-        val source = chooseDataFile("Choose an Anilife backup", save = false) ?: return
-        run("Reading") {
-            withContext(Dispatchers.IO) {
-                if (java.nio.file.Files.size(source) > AppBackup.MAX_SOURCE_BYTES) {
-                    throw IllegalArgumentException("That file is too large to be an Anilife backup.")
-                }
-                pendingRestore = AppBackup.decode(java.nio.file.Files.readString(source))
-            }
-            DataResult("")
+        val source = chooseDataFile(chooseTitle, save = false) ?: return
+        run(UiText.DATA_BUSY_READING) {
+            val document = withContext(Dispatchers.IO) {
+                if (java.nio.file.Files.size(source) > AppBackup.MAX_SOURCE_BYTES) null
+                else AppBackup.decode(java.nio.file.Files.readString(source))
+            } ?: return@run DataResult.Message(SettingsFeedback(UiText.DATA_BACKUP_TOO_LARGE), isError = true)
+            pendingRestore = document
+            DataResult.Empty
         }
     }
 
     fun restore(document: BackupDocument) {
-        run("Restoring") {
-            val summary = transfer.restore(document, applySettings = onSettingsChange, onProgress = progressLabel("Restoring"))
-            val extras = buildList {
-                if (summary.notRestored.isNotEmpty()) add("Not carried over: ${summary.notRestored.joinToString(", ")}.")
-                addAll(summary.warnings)
-                summary.accountNote?.let(::add)
-            }
-            DataResult(("Restored ${summary.describe()}. " + extras.joinToString(" ")).trim())
+        run(UiText.DATA_BUSY_RESTORING) {
+            val summary = transfer.restore(document, applySettings = onSettingsChange, onProgress = progressLabel(UiText.DATA_BUSY_RESTORING))
+            DataResult.Restored(summary, document)
         }
     }
 
     fun exportMal() {
-        run("Exporting") {
-            val export = transfer.buildMalExport(progressLabel("Exporting"))
+        run(UiText.DATA_BUSY_EXPORTING) {
+            val export = transfer.buildMalExport(progressLabel(UiText.DATA_BUSY_EXPORTING))
             if (export.exportedCount == 0) {
-                return@run DataResult(
-                    if (export.skippedCount > 0) "None of your ${export.skippedCount} titles has a MyAnimeList id yet, so there is nothing to export."
-                    else "There is nothing to export yet. Save some anime to your library first.",
+                return@run DataResult.Message(
+                    if (export.skippedCount > 0) SettingsFeedback(UiText.DATA_EXPORT_NONE_IDS, listOf(export.skippedCount))
+                    else SettingsFeedback(UiText.DATA_EXPORT_EMPTY),
                     isError = true,
                 )
             }
-            val target = chooseDataFile("Save a MyAnimeList export", save = true, suggested = export.fileName, extension = ".xml")
-                ?: return@run DataResult("Export cancelled.")
+            val target = chooseDataFile(exportTitle, save = true, suggested = export.fileName, extension = ".xml")
+                ?: return@run DataResult.Message(SettingsFeedback(UiText.DATA_EXPORT_CANCELLED))
             withContext(Dispatchers.IO) { java.nio.file.Files.writeString(target, export.xml) }
-            val skipped = if (export.skippedCount > 0) " ${export.skippedCount} without a MyAnimeList id were left out." else ""
-            val note = export.note?.let { " $it" }.orEmpty()
-            DataResult("Exported ${export.exportedCount} anime to ${target.fileName}.$skipped$note")
+            DataResult.Exported(export.exportedCount, target.fileName.toString(), export.skippedCount, export.note, export.unavailableService)
         }
     }
 
     fun importMal() {
-        val source = chooseDataFile("Choose a MyAnimeList export (.xml or .xml.gz)", save = false) ?: return
-        run("Importing") {
+        val source = chooseDataFile(importTitle, save = false) ?: return
+        run(UiText.DATA_BUSY_IMPORTING) {
             val bytes = withContext(Dispatchers.IO) {
-                if (java.nio.file.Files.size(source) > me.enivzoy.anilife.app.data.MalImport.MAX_SOURCE_BYTES) {
-                    throw IllegalArgumentException("The MAL export is larger than the 16 MB safety limit.")
-                }
-                java.nio.file.Files.readAllBytes(source)
-            }
-            val summary = transfer.importMalXml(bytes, progressLabel("Matching titles"))
-            val parts = buildList {
-                add("${summary.added} added")
-                if (summary.alreadySaved > 0) add("${summary.alreadySaved} already saved")
-                if (summary.unmatched > 0) add("${summary.unmatched} not found on AniList")
-            }
-            val account = summary.accountNote?.let { " $it" }.orEmpty()
-            DataResult("Imported ${summary.totalEntries} entries: ${parts.joinToString(", ")}.$account")
+                if (java.nio.file.Files.size(source) > me.enivzoy.anilife.app.data.MalImport.MAX_SOURCE_BYTES) null
+                else java.nio.file.Files.readAllBytes(source)
+            } ?: return@run DataResult.Message(SettingsFeedback(UiText.DATA_MAL_TOO_LARGE), isError = true)
+            val summary = transfer.importMalXml(bytes, progressLabel(UiText.DATA_BUSY_MATCHING))
+            DataResult.Imported(summary)
         }
     }
 
-    SettingsSection("Backup and restore") {
+    SettingsSection(uiText(UiText.DATA_BACKUP_SECTION)) {
         SettingsRow(
-            "Back up to a file",
-            "Saved anime and Continue Watching, plus the settings both apps share. The file opens in the Android app too.",
-        ) { SettingsButton(text = "Back up", enabled = busy == null, onClick = ::backUp) }
+            uiText(UiText.DATA_BACKUP),
+            uiText(UiText.DATA_BACKUP_HELP),
+        ) { SettingsButton(text = uiText(UiText.DATA_BACKUP_BUTTON), enabled = busy == null, onClick = ::backUp) }
         SettingsRow(
-            "Restore from a backup",
-            "Replaces the shared settings; adds saved anime and history to this PC. Works with files from the Android app.",
-        ) { SettingsButton(text = "Restore", enabled = busy == null, onClick = ::chooseBackup) }
+            uiText(UiText.DATA_RESTORE),
+            uiText(UiText.DATA_RESTORE_HELP),
+        ) { SettingsButton(text = uiText(UiText.DATA_RESTORE_BUTTON), enabled = busy == null, onClick = ::chooseBackup) }
     }
-    SettingsSection("Saved titles and your account") {
+    SettingsSection(uiText(UiText.DATA_SAVED_SECTION)) {
         SettingsRow(
-            "Add saved titles to my account",
-            "After a restore or an import, titles saved here that your signed-in MyAnimeList or AniList " +
-                "account does not have are added to its Plan to Watch. Titles already on your list are never changed.",
+            uiText(UiText.DATA_SAVED_SYNC),
+            uiText(UiText.DATA_SAVED_SYNC_HELP),
         ) {
             SettingsSwitch(settings.syncSavedToAccount) { enabled ->
                 onSettingsChange { it.copy(syncSavedToAccount = enabled) }
             }
         }
     }
-    SettingsSection("MyAnimeList files") {
+    SettingsSection(uiText(UiText.DATA_MAL_SECTION)) {
         SettingsRow(
-            "Export MyAnimeList XML",
-            "Save your list as a MAL-compatible file you can import on myanimelist.net.",
-        ) { SettingsButton(text = "Export", enabled = busy == null, onClick = ::exportMal) }
+            uiText(UiText.DATA_EXPORT),
+            uiText(UiText.DATA_EXPORT_HELP),
+        ) { SettingsButton(text = uiText(UiText.DATA_EXPORT_BUTTON), enabled = busy == null, onClick = ::exportMal) }
         SettingsRow(
-            "Import MyAnimeList XML",
-            "Add a MAL export to your library. Titles you already saved are left alone.",
-        ) { SettingsButton(text = "Import", enabled = busy == null, onClick = ::importMal) }
+            uiText(UiText.DATA_IMPORT),
+            uiText(UiText.DATA_IMPORT_HELP),
+        ) { SettingsButton(text = uiText(UiText.DATA_IMPORT_BUTTON), enabled = busy == null, onClick = ::importMal) }
     }
-    busy?.let { SettingsNote("$it…") }
-    result?.takeIf { it.message.isNotBlank() }?.let { outcome ->
+    busy?.let { (label, progress) ->
+        SettingsNote(uiText(label) + (progress?.let { " (${it.first}/${it.second})" } ?: "") + "…")
+    }
+    result?.takeIf { it != DataResult.Empty }?.let { outcome ->
         Text(
-            outcome.message,
-            color = if (outcome.isError) AniLifeColors.Destructive else AniLifeColors.Primary,
+            dataResultText(outcome),
+            color = if (outcome is DataResult.ExternalError || (outcome is DataResult.Message && outcome.isError)) AniLifeColors.Destructive else AniLifeColors.Primary,
             fontSize = 13.sp,
             lineHeight = 18.sp,
             modifier = Modifier.padding(vertical = 10.dp),
         )
     }
 
-    SettingsSection("Playback") {
+    SettingsSection(uiText(UiText.SETTING_PLAYBACK)) {
         SettingsRow(
-            "Playback buffer",
-            "Larger buffers use more memory and can help unstable connections.",
+            uiText(UiText.DATA_BUFFER),
+            uiText(UiText.DATA_BUFFER_HELP),
         ) {
             SettingsSegmented(
-                choices = listOf("auto" to "Auto", "small" to "Small", "medium" to "Medium", "large" to "Large"),
+                choices = listOf("auto" to uiText(UiText.SETTING_AUTO), "small" to uiText(UiText.DATA_SMALL), "medium" to uiText(UiText.DATA_MEDIUM), "large" to uiText(UiText.DATA_LARGE)),
                 selected = settings.playbackBufferSize,
                 onSelect = { value -> onSettingsChange { it.copy(playbackBufferSize = value) } },
             )
         }
     }
-    SettingsSection("Storage") {
+    SettingsSection(uiText(UiText.DATA_STORAGE)) {
         SettingsRow(
-            "Disk image cache",
-            "Keep downloaded posters on disk so they reappear instantly on the next launch.",
+            uiText(UiText.DATA_CACHE),
+            uiText(UiText.DATA_CACHE_HELP),
         ) {
             SettingsSwitch(settings.expImageCaching) { enabled -> onSettingsChange { it.copy(expImageCaching = enabled) } }
         }
     }
-    SettingsNote("Downloads are stored in the download folder chosen on the Downloads page.")
+    SettingsNote(uiText(UiText.DATA_DOWNLOADS_HELP))
 
     pendingRestore?.let { document ->
         AlertDialog(
@@ -2500,23 +2760,22 @@ private fun DataSettings(
             containerColor = AniLifeColors.Card,
             titleContentColor = AniLifeColors.Foreground,
             textContentColor = AniLifeColors.MutedForeground,
-            title = { Text("Restore this backup?", fontWeight = FontWeight.SemiBold) },
+            title = { Text(uiText(UiText.DATA_RESTORE_CONFIRM), fontWeight = FontWeight.SemiBold) },
             text = {
                 Text(
-                    "The file holds ${document.describe()}. Settings both apps share are replaced; saved anime " +
-                        "and Continue Watching are added to what is already here, never removed.",
+                    uiText(UiText.DATA_RESTORE_CONFIRM_HELP, backupDescription(document)),
                     fontSize = 14.sp,
                     lineHeight = 21.sp,
                 )
             },
             confirmButton = {
                 TextButton(onClick = { pendingRestore = null; restore(document) }) {
-                    Text("Restore", color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold)
+                    Text(uiText(UiText.DATA_RESTORE_BUTTON), color = AniLifeColors.Primary, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestore = null }) {
-                    Text("Cancel", color = AniLifeColors.MutedForeground)
+                    Text(uiText(UiText.CANCEL), color = AniLifeColors.MutedForeground)
                 }
             },
         )
@@ -2548,17 +2807,17 @@ private fun AppSettingsPage(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     currentVersion: String,
-    updateCheckStatus: String?,
+    updateCheckStatus: UpdateCheckStatus?,
     checkingForUpdates: Boolean,
     onCheckForUpdates: () -> Unit,
 ) {
-    SettingsSection("Updates") {
+    SettingsSection(uiText(UiText.APP_UPDATES)) {
         SettingsRow(
-            "Update channel",
-            "Choose which release tags to check. Release is the stable default; other channels may contain less-tested builds. Candidate follows publication chronology across every channel.",
+            uiText(UiText.APP_CHANNEL),
+            uiText(UiText.APP_CHANNEL_HELP),
         ) {
             SettingsDropdown(
-                choices = UpdateChannel.entries.map { it.name to it.label },
+                choices = UpdateChannel.entries.map { it.name to uiText(updateChannelText(it)) },
                 selected = settings.updateChannel.name,
                 onSelect = { value ->
                     val channel = UpdateChannel.parse(value)
@@ -2567,54 +2826,54 @@ private fun AppSettingsPage(
             )
         }
         SettingsRow(
-            "Check for updates on launch",
-            "Look for a newer AniLife release when the app starts. You choose whether to install it.",
+            uiText(UiText.RECOMMENDED_UPDATES),
+            uiText(UiText.APP_UPDATES_LAUNCH_HELP),
         ) {
             SettingsSwitch(settings.checkUpdatesOnLaunch) { enabled ->
                 onSettingsChange { it.copy(checkUpdatesOnLaunch = enabled) }
             }
         }
         SettingsRow(
-            "Check now",
-            updateCheckStatus ?: "Installed version $currentVersion",
+            uiText(UiText.NOTICE_SETTINGS_CHECK_NOW),
+            updateCheckStatus?.let { updateCheckText(it) } ?: uiText(UiText.APP_INSTALLED, currentVersion),
         ) {
             SettingsButton(
-                text = if (checkingForUpdates) "Checking…" else "Check for updates",
+                text = uiText(if (checkingForUpdates) UiText.NOTICE_SETTINGS_CHECKING else UiText.APP_CHECK_UPDATES),
                 enabled = !checkingForUpdates,
                 onClick = onCheckForUpdates,
             )
         }
     }
-    SettingsSection("Preferences") {
+    SettingsSection(uiText(UiText.APP_PREFERENCES)) {
         SettingsRow(
-            "Dopamine",
-            "Flex privileges",
+            uiText(UiText.APP_DOPAMINE),
+            uiText(UiText.APP_DOPAMINE_HELP),
         ) {
             SettingsSwitch(settings.dopamineEnabled) { enabled ->
                 onSettingsChange { it.copy(dopamineEnabled = enabled) }
             }
         }
     }
-    SettingsSection("Startup") {
+    SettingsSection(uiText(UiText.APP_STARTUP)) {
         SettingsRow(
-            "Play startup intro",
-            "Show the AniLife animation when the app opens.",
+            uiText(UiText.APP_INTRO),
+            uiText(UiText.APP_INTRO_HELP),
         ) {
             SettingsSwitch(settings.playIntro) { enabled -> onSettingsChange { it.copy(playIntro = enabled) } }
         }
         SettingsRow(
-            "Minimize to System Tray",
-            "Closing the window will hide AniLife in the system tray instead of quitting. Use the tray icon to reopen or quit.",
+            uiText(UiText.APP_TRAY),
+            uiText(UiText.APP_TRAY_HELP),
         ) {
             SettingsSwitch(settings.minimizeToTray) { enabled ->
                 onSettingsChange { it.copy(minimizeToTray = enabled) }
             }
         }
     }
-    SettingsSection("Search") {
+    SettingsSection(uiText(UiText.APP_SEARCH)) {
         SettingsRow(
-            "Debounced search",
-            "Wait for a pause in typing before asking AniList, instead of searching on every keystroke.",
+            uiText(UiText.RECOMMENDED_SEARCH),
+            uiText(UiText.APP_SEARCH_HELP),
         ) {
             SettingsSwitch(settings.expDebouncedSearch) { enabled -> onSettingsChange { it.copy(expDebouncedSearch = enabled) } }
         }
@@ -2645,8 +2904,7 @@ private fun AppSettingsPage(
                 .padding(14.dp),
         ) {
             Text(
-                "These features are unfinished and may change or break between releases. " +
-                    "Turn them off if the app misbehaves.",
+                uiText(UiText.APP_EXPERIMENTAL_WARNING),
                 color = AniLifeColors.Destructive,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -2661,52 +2919,52 @@ private fun AppSettingsPage(
         }
         if (englishOverrideEnabled()) SettingsNote(uiText(UiText.LANGUAGE_FORCED))
         ExperimentalRow(
-            title = "Menu Ambience",
-            description = "Play calming music in menus. Stops for video and Cave music; resumes after leaving video. Enables local diagnostic logging while active.",
+            title = uiText(UiText.APP_AMBIENCE),
+            description = uiText(UiText.APP_AMBIENCE_HELP),
             checked = settings.expMenuAmbience,
         ) { enabled -> onSettingsChange { it.copy(expMenuAmbience = enabled) } }
         ExperimentalRow(
-            title = "Async fetching",
-            description = "Keep the previous results on screen while the next request is loading.",
+            title = uiText(UiText.APP_ASYNC),
+            description = uiText(UiText.APP_ASYNC_HELP),
             checked = settings.expAsyncFetching,
         ) { enabled -> onSettingsChange { it.copy(expAsyncFetching = enabled) } }
         ExperimentalRow(
-            title = "Infinite pagination",
-            description = "Load additional search pages as you scroll toward the bottom.",
+            title = uiText(UiText.APP_PAGINATION),
+            description = uiText(UiText.APP_PAGINATION_HELP),
             checked = settings.expPagination,
         ) { enabled -> onSettingsChange { it.copy(expPagination = enabled) } }
         ExperimentalRow(
-            title = "Infinite homepage rows",
-            description = "Replace numbered homepage pages with continuous rows that load more titles as you scroll.",
+            title = uiText(UiText.APP_HOME_ROWS),
+            description = uiText(UiText.APP_HOME_ROWS_HELP),
             checked = settings.expInfiniteHome,
         ) { enabled -> onSettingsChange { it.copy(expInfiniteHome = enabled) } }
         ExperimentalRow(
-            title = "Server Selection Availability",
-            description = "When enabled, selecting an episode opens the server list. When off, it plays immediately using the best available server.",
+            title = uiText(UiText.APP_SERVER_SELECTION),
+            description = uiText(UiText.APP_SERVER_SELECTION_HELP),
             checked = settings.expServerSelectionAvailability,
         ) { enabled -> onSettingsChange { it.copy(expServerSelectionAvailability = enabled) } }
         ExperimentalRow(
-            title = "Smart downloads",
-            description = "Queue the next episode at the halfway point and remove the episodes you have moved past.",
+            title = uiText(UiText.RECOMMENDED_SMART),
+            description = uiText(UiText.APP_SMART_HELP),
             checked = settings.expSmartDownloads,
         ) { enabled -> onSettingsChange { it.copy(expSmartDownloads = enabled) } }
         ExperimentalRow(
-            title = "Fast 4K after smart downloads",
-            description = "Off by default. Requires Smart downloads. Convert newly downloaded next episodes using Fast 4K, not AI. Uses extra GPU/CPU and disk space. Manual/existing downloads are unchanged; cancel existing conversions in Downloads.",
+            title = uiText(UiText.APP_FAST4K),
+            description = uiText(UiText.APP_FAST4K_HELP),
             checked = settings.expSmartDownloadsFast4K,
             enabled = settings.expSmartDownloads,
         ) { enabled -> onSettingsChange { it.copy(expSmartDownloadsFast4K = enabled) } }
         if (settings.expSmartDownloads) {
             SettingsRow(
-                "Delete old downloads after",
-                "How many episodes you can move past before the oldest download is removed. Zero never deletes.",
+                uiText(UiText.APP_DELETE_OLD),
+                uiText(UiText.APP_DELETE_OLD_HELP),
             ) {
                 SettingsStepper(
                     value = settings.expSmartDownloadsStartAfter,
                     valueLabel = if (settings.expSmartDownloadsStartAfter == 0) {
-                        "Never"
+                        uiText(UiText.APP_NEVER)
                     } else {
-                        "${settings.expSmartDownloadsStartAfter} episodes"
+                        uiText(UiText.APP_EPISODES, settings.expSmartDownloadsStartAfter)
                     },
                     range = 0..3,
                     step = 1,
@@ -2735,14 +2993,10 @@ private fun DiagnosticsSettings(
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
 ) {
     val requiredByExperiment = settings.diagnosticsLocked
-    SettingsSection("Diagnostics") {
+    SettingsSection(uiText(UiText.DIAGNOSTICS)) {
         SettingsRow(
-            "Diagnostic logging",
-            if (requiredByExperiment) {
-                "Diagnostics are required while experimental features are enabled. Disable all experimental features to change this setting."
-            } else {
-                "Record app, provider, server, updater and Discord diagnostics for troubleshooting. Existing logs remain when turned off; review them for private information before sharing. JVM crash dumps may still be created."
-            },
+            uiText(UiText.DIAGNOSTIC_LOGGING),
+            uiText(if (requiredByExperiment) UiText.DIAGNOSTIC_REQUIRED else UiText.DIAGNOSTIC_HELP),
         ) {
             SettingsSwitch(
                 checked = settings.effectiveDiagnosticsEnabled,
@@ -2751,20 +3005,12 @@ private fun DiagnosticsSettings(
                 onSettingsChange { it.copy(diagnosticsEnabled = enabled) }
             }
         }
-        SettingsNote(
-            "Diagnostic logs stay on this device. AniLife does not upload them automatically. " +
-                "Review logs before sharing; tokens, authorization headers and credentials are not written to the diagnostic files.",
-        )
+        SettingsNote(uiText(UiText.DIAGNOSTIC_PRIVACY))
         if (requiredByExperiment) {
-            SettingsNote(
-                "Turn off every opt-in experimental feature under App > Experimental to unlock this setting again. " +
-                    "Your saved preference is restored when the last experimental feature is disabled.",
-            )
+            SettingsNote(uiText(UiText.DIAGNOSTIC_UNLOCK))
         }
         if (me.enivzoy.anilife.app.data.DiagnosticLogging.suppressedForSession) {
-            SettingsNote(
-                "Diagnostic logging is paused for this session after using Cave incognito. Restart AniLife to resume diagnostics.",
-            )
+            SettingsNote(uiText(UiText.DIAGNOSTIC_PAUSED))
         }
     }
 }
@@ -2802,19 +3048,19 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text("AniLife", color = AniLifeColors.Foreground, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("Version $currentVersion", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                    Text(uiText(UiText.ABOUT_VERSION, currentVersion), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                 }
             }
 
-            AboutLinkRow("W", "Website", "anilife.cc") {
+            AboutLinkRow("W", uiText(UiText.ABOUT_WEBSITE), "anilife.cc") {
                 openLink("https://anilife.cc")
             }
-            AboutLinkRow("D", "Discord server", "Community, support, and release news") {
+            AboutLinkRow("D", uiText(UiText.ABOUT_DISCORD), uiText(UiText.ABOUT_COMMUNITY)) {
                 openLink("https://discord.gg/C3EUYzdfZZ")
             }
 
             Text(
-                "An anime app for finding episodes, keeping track of what you watch, and picking up where you left off.",
+                uiText(UiText.ABOUT_DESCRIPTION),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 lineHeight = 20.sp,
@@ -2827,7 +3073,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     modifier = Modifier.size(17.dp),
                 )
                 Text(
-                    "  Made with love",
+                    uiText(UiText.ABOUT_LOVE),
                     color = AniLifeColors.Foreground,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -2846,7 +3092,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                     modifier = Modifier.size(15.dp),
                 )
                 Text(
-                    "  Star the repo",
+                    uiText(UiText.ABOUT_STAR),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -2854,7 +3100,7 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
             }
             if (linkError) {
                 Text(
-                    "Couldn't open that link. Please try again or open it in your browser.",
+                    uiText(UiText.ABOUT_LINK_ERROR),
                     color = AniLifeColors.Destructive,
                     fontSize = 12.sp,
                 )
@@ -2862,9 +3108,9 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
         }
 
         AboutCard {
-            Text("Keyboard shortcuts", color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(uiText(UiText.ABOUT_SHORTCUT_HEADING), color = AniLifeColors.Foreground, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "Player shortcuts work while a video is open. Change them under Player settings.",
+                uiText(UiText.ABOUT_SHORTCUT_HELP),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
             )
@@ -2874,8 +3120,8 @@ private fun AboutSettings(currentVersion: String, settings: AppSettings) {
                         actions.forEach { action ->
                             AboutShortcut(
                                 Modifier.weight(1f),
-                                playerKeyLabel(settings.keyBindings[action] ?: DefaultPlayerKeyBindings.getValue(action)),
-                                action.label,
+                                playerKeyText(settings.keyBindings[action] ?: DefaultPlayerKeyBindings.getValue(action), LocalUiLanguage.current),
+                                uiText(playerActionText(action)),
                             )
                         }
                     }
@@ -2931,7 +3177,7 @@ private fun AboutLinkRow(
         }
         Icon(
             Icons.Rounded.Link,
-            contentDescription = "Open $title",
+            contentDescription = uiText(UiText.ABOUT_OPEN, title),
             tint = AniLifeColors.MutedForeground,
             modifier = Modifier.size(17.dp),
         )
@@ -2964,11 +3210,11 @@ private fun AboutShortcut(modifier: Modifier, keyLabel: String, description: Str
     }
 }
 
-private fun fontLabel(value: String): String = when (value) {
-    "Serif" -> "Serif"
-    "Monospaced" -> "Mono"
-    "Cursive" -> "Cursive"
-    else -> "Sans"
+private fun fontLabel(value: String): UiText = when (value) {
+    "Serif" -> UiText.CAPTION_SERIF
+    "Monospaced" -> UiText.CAPTION_MONO
+    "Cursive" -> UiText.APPEARANCE_FONT_CURSIVE
+    else -> UiText.CAPTION_SANS
 }
 
 @Composable
@@ -3009,7 +3255,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsNote(text: String) {
+internal fun SettingsNote(text: String) {
     Text(
         text,
         color = AniLifeColors.MutedForeground,
@@ -3052,9 +3298,9 @@ private fun SettingsSegmented(
 }
 
 @Composable
-private fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
     Box(
-        Modifier.width(34.dp)
+        modifier.width(34.dp)
             .height(20.dp)
             .clip(CircleShape)
             .background(
@@ -3064,7 +3310,7 @@ private fun SettingsSwitch(checked: Boolean, enabled: Boolean = true, onChange: 
                     AniLifeColors.SettingsSwitchTrack.copy(alpha = if (enabled) 1f else 0.55f)
                 },
             )
-            .clickable(enabled = enabled) { onChange(!checked) },
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange),
     ) {
         Box(
             Modifier.offset(x = if (checked) 16.dp else 2.dp, y = 2.dp)
@@ -3136,7 +3382,7 @@ private fun SettingsSliderRow(
 }
 
 @Composable
-private fun SettingsDropdown(
+internal fun SettingsDropdown(
     choices: List<Pair<String, String>>,
     selected: String,
     onSelect: (String) -> Unit,
@@ -3176,7 +3422,7 @@ private fun SettingsDropdown(
 }
 
 @Composable
-private fun SettingsButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(8.dp))
             .background(AniLifeColors.SettingsControl)
@@ -3195,31 +3441,27 @@ private fun SettingsButton(text: String, enabled: Boolean = true, onClick: () ->
 
 
 
+internal fun discordConnectionLabel(state: DiscordPresenceState, enabled: Boolean, language: UiLanguage): String = when {
+    !enabled -> UiText.ACCOUNT_PRESENCE_OFF.inLanguage(language)
+    state.status == DiscordPresenceStatus.Connected && state.accountName != null ->
+        String.format(java.util.Locale.ROOT, UiText.ACCOUNT_CONNECTED_AS.inLanguage(language), state.accountName)
+    state.status == DiscordPresenceStatus.Connected -> UiText.ACCOUNT_CONNECTED_DISCORD.inLanguage(language)
+    state.status == DiscordPresenceStatus.Connecting -> UiText.ACCOUNT_CONNECTING_DISCORD.inLanguage(language)
+    else -> UiText.ACCOUNT_DISCORD_UNAVAILABLE.inLanguage(language)
+}
+
 @Composable
-private fun DiscordConnectionRow(
+internal fun DiscordConnectionRow(
     state: DiscordPresenceState,
     enabled: Boolean,
     onConnect: () -> Unit,
 ) {
-    val dot: Color
-    val label: String
-    when {
-        !enabled -> {
-            dot = AniLifeColors.MutedForeground
-            label = "Presence is off"
-        }
-        state.status == DiscordPresenceStatus.Connected -> {
-            dot = AniLifeColors.Success
-            label = state.accountName?.let { "Connected as $it" } ?: "Connected to Discord"
-        }
-        state.status == DiscordPresenceStatus.Connecting -> {
-            dot = AniLifeColors.Warning
-            label = "Connecting to Discord…"
-        }
-        else -> {
-            dot = AniLifeColors.Destructive
-            label = "Discord isn't running"
-        }
+    val label = discordConnectionLabel(state, enabled, me.enivzoy.anilife.app.ui.LocalUiLanguage.current)
+    val dot = when {
+        !enabled -> AniLifeColors.MutedForeground
+        state.status == DiscordPresenceStatus.Connected -> AniLifeColors.Success
+        state.status == DiscordPresenceStatus.Connecting -> AniLifeColors.Warning
+        else -> AniLifeColors.Destructive
     }
 
     Row(
@@ -3234,7 +3476,7 @@ private fun DiscordConnectionRow(
         Spacer(Modifier.width(8.dp))
         Text(label, color = AniLifeColors.MutedForeground, fontSize = 12.sp)
         Spacer(Modifier.weight(1f))
-        SettingsButton(if (state.status == DiscordPresenceStatus.Connected) "Reconnect" else "Connect") {
+        SettingsButton(uiText(if (state.status == DiscordPresenceStatus.Connected) UiText.ACCOUNT_RECONNECT else UiText.ACCOUNT_CONNECT)) {
             onConnect()
         }
     }

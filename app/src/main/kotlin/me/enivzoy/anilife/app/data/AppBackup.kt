@@ -83,6 +83,8 @@ data class RestoreSummary(
     val warnings: List<String> = emptyList(),
     /** What happened to the signed-in account's Plan to Watch, when this restore touched it. */
     val accountNote: String? = null,
+    val accountNotice: AccountTransferNotice? = null,
+    val detailsUnavailable: Boolean = false,
 ) {
     fun describe(): String = buildList {
         if (settings > 0) add("$settings setting${plural(settings)}")

@@ -71,9 +71,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.enivzoy.anilife.app.data.AccountService
+import me.enivzoy.anilife.app.data.AniListListStatus
 import me.enivzoy.anilife.app.data.AniListSync
 import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.MyAnimeListSync
@@ -83,19 +85,27 @@ import me.enivzoy.anilife.app.data.TrackingProfile
 import me.enivzoy.anilife.app.data.trackingSettingFor
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.GlassButton
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiLanguage
+import me.enivzoy.anilife.app.ui.UiText
 import me.enivzoy.anilife.app.ui.hoverScale
 import me.enivzoy.anilife.app.ui.liquidGlass
+import me.enivzoy.anilife.app.ui.uiText
 import java.awt.Desktop
 import java.net.URI
+import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+private val profileLogger = KotlinLogging.logger {}
 
 sealed interface ProfileState {
     data object Loading : ProfileState
@@ -108,7 +118,7 @@ data class UnifiedProfile(
     val name: String,
     val avatar: String?,
     val banner: String?,
-    val joined: String,
+    val joined: YearMonth?,
     val profileUrl: String,
     val animeCount: Int,
     val watchHours: Int?,
@@ -122,14 +132,17 @@ data class WatchingItem(
     val anime: me.enivzoy.anilife.core.model.AnimeCard,
     val title: String,
     val cover: String?,
-    val progressText: String,
+    val watchedEpisodes: Int,
+    val totalEpisodes: Int,
     val progress: Float,
 )
 
-private data class MetricSlice(val label: String, val count: Int, val color: Color)
+private data class MetricSlice(val label: String, val count: Int, val color: Color, val textKey: UiText? = null) {
+    fun display(language: UiLanguage): String = profileMetricDisplay(label, textKey, language)
+}
 private data class YearBucket(val label: String, val count: Int)
 private data class ActivityDay(val date: LocalDate, val count: Int)
-private data class ActivityItem(val key: String, val anime: me.enivzoy.anilife.core.model.AnimeCard, val action: String, val updatedAt: Long)
+private data class ActivityItem(val key: String, val anime: me.enivzoy.anilife.core.model.AnimeCard, val status: AniListListStatus, val progress: Int, val updatedAt: Long)
 
 private data class ProfileMetrics(
     val daysWatched: Double,
@@ -308,7 +321,7 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
     name = profile.identity.name,
     avatar = profile.identity.avatar,
     banner = profile.identity.banner ?: profile.identity.avatar,
-    joined = joinedLabel(profile.identity.joinedAt ?: 0L),
+    joined = profileJoinedMonth(profile.identity.joinedAt, ZoneId.systemDefault()),
     profileUrl = profile.identity.profileUrl,
     animeCount = profile.animeCount ?: 0,
     watchHours = profile.watchHours,
@@ -320,14 +333,15 @@ private fun unifiedProfile(profile: TrackingProfile) = UnifiedProfile(
             anime = item.anime,
             title = item.anime.title,
             cover = item.anime.cover,
-            progressText = item.progressText,
+            watchedEpisodes = item.watchedEpisodes,
+            totalEpisodes = item.totalEpisodes,
             progress = item.progress,
         )
     },
 )
 
 @Composable
-private fun UnlinkedProfile(
+internal fun UnlinkedProfile(
     retryAvailable: Boolean,
     onRetry: () -> Unit,
     error: String?,
@@ -348,19 +362,19 @@ private fun UnlinkedProfile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Your profile", color = AniLifeColors.Foreground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(uiText(UiText.PROFILE_TITLE), color = AniLifeColors.Foreground, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Link an AniList or MyAnimeList account to see your stats, history, and continue watching.",
+                uiText(UiText.PROFILE_LINK_HELP),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
                 textAlign = TextAlign.Center,
             )
-            if (retryAvailable) ProfileButton("Retry loading profile", onClick = onRetry, modifier = Modifier.fillMaxWidth())
-            ProfileButton("Link AniList", onClick = onAniList, modifier = Modifier.fillMaxWidth())
+            if (retryAvailable) ProfileButton(uiText(UiText.PROFILE_RETRY), onClick = onRetry, modifier = Modifier.fillMaxWidth())
+            ProfileButton(uiText(UiText.PROFILE_LINK_ANILIST), onClick = onAniList, modifier = Modifier.fillMaxWidth())
             if (showTokenField) {
                 Text(
-                    "After approving in your browser, paste the access token from the redirect URL.",
+                    uiText(UiText.PROFILE_TOKEN_HELP),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     lineHeight = 16.sp,
@@ -370,18 +384,18 @@ private fun UnlinkedProfile(
                     value = token,
                     onValueChange = onTokenChange,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("AniList access token or redirect URL") },
+                    label = { Text(uiText(UiText.PROFILE_TOKEN_LABEL)) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                 )
                 ProfileButton(
-                    "Save token",
+                    uiText(UiText.PROFILE_SAVE_TOKEN),
                     onClick = onAniListToken,
                     enabled = token.isNotBlank() && !connecting,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            ProfileButton("Link MyAnimeList", onClick = onMal, enabled = !connecting, modifier = Modifier.fillMaxWidth())
+            ProfileButton(uiText(UiText.PROFILE_LINK_MAL), onClick = onMal, enabled = !connecting, modifier = Modifier.fillMaxWidth())
             error?.let { Text(it, color = AniLifeColors.Destructive, fontSize = 12.sp, textAlign = TextAlign.Center) }
         }
     }
@@ -485,13 +499,13 @@ private fun ProfileHeader(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("View profile", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROFILE_VIEW), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                     IconButton(onClick = onRefresh) {
-                        Icon(Icons.Rounded.Refresh, "Refresh profile", tint = AniLifeColors.MutedForeground)
+                        Icon(Icons.Rounded.Refresh, uiText(UiText.PROFILE_REFRESH), tint = AniLifeColors.MutedForeground)
                     }
                     IconButton(onClick = onLogout) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, "Log out", tint = AniLifeColors.MutedForeground)
+                        Icon(Icons.AutoMirrored.Rounded.Logout, uiText(UiText.PROFILE_LOGOUT), tint = AniLifeColors.MutedForeground)
                     }
                 }
             }
@@ -506,7 +520,7 @@ private fun ProfileHeader(
 
 @Composable
 private fun ProviderBadge(data: UnifiedProfile) {
-    val joined = data.joined.takeIf(String::isNotBlank)?.let { "Joined $it" }
+    val joined = data.joined?.let { uiText(UiText.PROFILE_JOINED, profileJoinedLabel(it, LocalUiLanguage.current)) }
     Row(
         Modifier.clip(CircleShape)
             .background(AniLifeColors.Primary.copy(alpha = 0.12f))
@@ -539,8 +553,8 @@ private fun ProviderPill(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
-    val labels = listOf("Overview", "Stats", "Activity")
+internal fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf(UiText.PROFILE_OVERVIEW, UiText.PROFILE_STATS, UiText.PROFILE_ACTIVITY)
     Row(
         Modifier.fillMaxWidth()
             .liquidGlass(shape = CircleShape, alpha = 0.38f)
@@ -557,7 +571,7 @@ private fun TabPills(selected: Int, onSelect: (Int) -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    label,
+                    uiText(label),
                     color = if (selected == index) AniLifeColors.PrimaryForeground else AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                     fontWeight = if (selected == index) FontWeight.Bold else FontWeight.Medium,
@@ -578,23 +592,23 @@ private fun LazyListScope.overviewItems(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            MetricTile(data.animeCount.toString(), "Anime", Modifier.weight(1f))
-            MetricTile(data.watchHours?.let { "$it h" } ?: "—", "Watch time", Modifier.weight(1f))
-            MetricTile(data.meanScore?.let { String.format(Locale.ENGLISH, "%.1f", it) } ?: "—", "Mean score", Modifier.weight(1f))
+            MetricTile(data.animeCount.toString(), uiText(UiText.PROFILE_ANIME), Modifier.weight(1f))
+            MetricTile(data.watchHours?.let { "$it h" } ?: "—", uiText(UiText.PROFILE_WATCH_TIME), Modifier.weight(1f))
+            MetricTile(data.meanScore?.let { String.format(Locale.ENGLISH, "%.1f", it) } ?: "—", uiText(UiText.PROFILE_MEAN_SCORE), Modifier.weight(1f))
         }
     }
     item(key = "overview-status-title") {
-        SectionHeader("Your anime", "View all", Modifier.padding(horizontal = 24.dp), onAction = { onOpenProfile(data.profileUrl) })
+        SectionHeader(uiText(UiText.PROFILE_YOUR_ANIME), uiText(UiText.PROFILE_VIEW_ALL), Modifier.padding(horizontal = 24.dp), onAction = { onOpenProfile(data.profileUrl) })
     }
     item(key = "overview-status") {
         StatusBreakdown(metrics.list, Modifier.padding(horizontal = 24.dp))
     }
     item(key = "overview-watching-title") {
-        SectionHeader("Continue watching", null, Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
+        SectionHeader(uiText(UiText.CONTINUE_WATCHING), null, Modifier.padding(horizontal = 24.dp, vertical = 18.dp))
     }
     item(key = "overview-watching") {
         if (data.watching.isEmpty()) {
-            EmptyState("Nothing in progress right now.", Modifier.padding(horizontal = 24.dp))
+            EmptyState(uiText(UiText.PROFILE_NOT_WATCHING), Modifier.padding(horizontal = 24.dp))
         } else {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 24.dp),
@@ -607,10 +621,10 @@ private fun LazyListScope.overviewItems(
         }
     }
     item(key = "overview-recent-title") {
-        SectionHeader("Recent activity", null, Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
+        SectionHeader(uiText(UiText.PROFILE_RECENT_ACTIVITY), null, Modifier.padding(horizontal = 24.dp, vertical = 20.dp))
     }
     if (metrics.recent.isEmpty()) {
-        item(key = "overview-recent-empty") { EmptyState("No recent activity yet.", Modifier.padding(horizontal = 24.dp)) }
+        item(key = "overview-recent-empty") { EmptyState(uiText(UiText.PROFILE_NO_ACTIVITY), Modifier.padding(horizontal = 24.dp)) }
     } else {
         items(metrics.recent.take(5), key = { it.key }) { item ->
             ActivityRow(item, Modifier.padding(horizontal = 24.dp), onOpenAnime)
@@ -625,10 +639,10 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp),
             horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            MetricTile(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), "Days watched", Modifier.weight(1f), 24.sp)
-            MetricTile(metrics.episodes.toString(), "Episodes", Modifier.weight(1f), 24.sp)
-            MetricTile("${metrics.completionRate}%", "Completion", Modifier.weight(1f), 24.sp)
-            MetricTile(metrics.episodesToGo.toString(), "To go", Modifier.weight(1f), 24.sp)
+            MetricTile(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), uiText(UiText.PROFILE_DAYS_WATCHED), Modifier.weight(1f), 24.sp)
+            MetricTile(metrics.episodes.toString(), uiText(UiText.PLAYER_EPISODES), Modifier.weight(1f), 24.sp)
+            MetricTile("${metrics.completionRate}%", uiText(UiText.PROFILE_COMPLETION), Modifier.weight(1f), 24.sp)
+            MetricTile(metrics.episodesToGo.toString(), uiText(UiText.PROFILE_TO_GO), Modifier.weight(1f), 24.sp)
         }
     }
     item(key = "stats-list-formats") {
@@ -636,11 +650,11 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MetricCard("Your list", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.list, metrics.list.sumOf { it.count }, "No list data.")
+            MetricCard(uiText(UiText.PROFILE_YOUR_LIST), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.list, metrics.list.sumOf { it.count }, uiText(UiText.PROFILE_NO_LIST))
             }
-            MetricCard("Formats", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.formats, metrics.formats.sumOf { it.count }, "No format data.")
+            MetricCard(uiText(UiText.PROFILE_FORMATS), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.formats, metrics.formats.sumOf { it.count }, uiText(UiText.PROFILE_NO_FORMAT))
             }
         }
     }
@@ -649,11 +663,11 @@ private fun LazyListScope.statsItems(metrics: ProfileMetrics) {
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp).height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            MetricCard("Top genres", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.genres, listTotal, "No genre data.")
+            MetricCard(uiText(UiText.PROFILE_TOP_GENRES), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.genres, listTotal, uiText(UiText.PROFILE_NO_GENRE))
             }
-            MetricCard("Top studios", Modifier.weight(1f).fillMaxHeight()) {
-                MetricBars(metrics.studios, listTotal, "No studio data.")
+            MetricCard(uiText(UiText.PROFILE_TOP_STUDIOS), Modifier.weight(1f).fillMaxHeight()) {
+                MetricBars(metrics.studios, listTotal, uiText(UiText.PROFILE_NO_STUDIO))
             }
         }
     }
@@ -673,16 +687,18 @@ private fun LazyListScope.activityItems(
         HeatmapCard(metrics.activity, metrics.activeDays, metrics.streak, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp))
     }
     item(key = "activity-title") {
-        SectionHeader("Recent activity", null, Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
+        SectionHeader(uiText(UiText.PROFILE_RECENT_ACTIVITY), null, Modifier.padding(horizontal = 24.dp, vertical = 10.dp))
     }
     if (metrics.recent.isEmpty()) {
-        item(key = "activity-empty") { EmptyState("No recent activity yet.", Modifier.padding(horizontal = 24.dp)) }
+        item(key = "activity-empty") { EmptyState(uiText(UiText.PROFILE_NO_ACTIVITY), Modifier.padding(horizontal = 24.dp)) }
     } else {
-        val groups = metrics.recent.groupBy { relativeDay(it.updatedAt) }
+        val today = LocalDate.now()
+        val zone = ZoneId.systemDefault()
+        val groups = metrics.recent.groupBy { profileRelativeDay(it.updatedAt, today, zone, UiLanguage.ENGLISH) }
         groups.forEach { (label, itemsForDay) ->
             item(key = "activity-day-$label") {
                 Text(
-                    label,
+                    profileRelativeDay(itemsForDay.first().updatedAt, today, zone, LocalUiLanguage.current),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -696,16 +712,16 @@ private fun LazyListScope.activityItems(
     }
     val listTotal = metrics.list.sumOf { it.count }.coerceAtLeast(metrics.formats.sumOf { it.count })
     item(key = "activity-favorite-genres") {
-        MetricCard("Favorite Genres", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
-            MetricBars(metrics.genres.take(3), listTotal, "No genre data.")
+        MetricCard(uiText(UiText.PROFILE_FAVORITE_GENRES), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 18.dp)) {
+            MetricBars(metrics.genres.take(3), listTotal, uiText(UiText.PROFILE_NO_GENRE))
         }
     }
     item(key = "activity-all-time") {
-        MetricCard("All-Time Stats", Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
+        MetricCard(uiText(UiText.PROFILE_ALL_TIME), Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AllTimeStat(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), "Days watched", Modifier.weight(1f))
-                AllTimeStat(metrics.longestStreak.toString(), "Longest streak", Modifier.weight(1f))
-                AllTimeStat(metrics.episodes.toString(), "Total episodes", Modifier.weight(1f))
+                AllTimeStat(String.format(Locale.ENGLISH, "%.1f", metrics.daysWatched), uiText(UiText.PROFILE_DAYS_WATCHED), Modifier.weight(1f))
+                AllTimeStat(metrics.longestStreak.toString(), uiText(UiText.PROFILE_LONGEST_STREAK), Modifier.weight(1f))
+                AllTimeStat(metrics.episodes.toString(), uiText(UiText.PROFILE_TOTAL_EPISODES), Modifier.weight(1f))
             }
         }
     }
@@ -757,7 +773,7 @@ private fun MetricBars(slices: List<MetricSlice>, total: Int, empty: String) {
         slices.forEach { slice ->
             val fraction = if (total > 0) slice.count.toFloat() / total.toFloat() else 0f
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(slice.label, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(82.dp))
+                Text(slice.display(LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(82.dp))
                 Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(AniLifeColors.Border)) {
                     Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(CircleShape).background(slice.color))
                 }
@@ -795,7 +811,7 @@ private fun StatusLegend(slices: List<MetricSlice>) {
         slices.forEach { slice ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(slice.color))
-                Text("${slice.label} ${slice.count}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                Text("${slice.display(LocalUiLanguage.current)} ${slice.count}", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             }
         }
     }
@@ -805,10 +821,10 @@ private fun StatusLegend(slices: List<MetricSlice>) {
 private fun ReleaseYearsCard(years: List<YearBucket>, modifier: Modifier = Modifier) {
     val maximum = years.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(20.dp)) {
-        Text("Release years", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_RELEASE_YEARS), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(18.dp))
         if (years.isEmpty()) {
-            Text("No release year data.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            Text(uiText(UiText.PROFILE_NO_YEARS), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Bottom) {
                 years.forEach { bucket ->
@@ -837,10 +853,10 @@ private fun ScoresCard(scores: List<Int>, modifier: Modifier = Modifier) {
     val maximum = scores.maxOrNull()?.coerceAtLeast(1) ?: 1
     val best = scores.maxOrNull() ?: 0
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(20.dp)) {
-        Text("Your scores", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_SCORES), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(16.dp))
         if (scores.sum() == 0) {
-            Text("No scores yet.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+            Text(uiText(UiText.PROFILE_NO_SCORES), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
             return
         }
         Row(Modifier.fillMaxWidth().height(124.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
@@ -872,7 +888,7 @@ private fun HeatmapCard(
     var hovered by remember { mutableStateOf<ActivityDay?>(null) }
     val weeks = activity.chunked(7)
     Column(modifier.liquidGlass(shape = RoundedCornerShape(22.dp)).padding(18.dp)) {
-        Text("Activity", color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(uiText(UiText.PROFILE_ACTIVITY), color = AniLifeColors.Foreground, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             weeks.forEach { week ->
@@ -897,15 +913,15 @@ private fun HeatmapCard(
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            hovered?.let { day -> "${formatHeatDate(day.date)} · ${day.count} episode${if (day.count == 1) "" else "s"}" }
-                ?: "Hover a square for daily activity",
+            hovered?.let { day -> uiText(if (day.count == 1) UiText.PROFILE_HEATMAP_ONE else UiText.PROFILE_HEATMAP_MANY, profileHeatDate(day.date, LocalUiLanguage.current), day.count) }
+                ?: uiText(UiText.PROFILE_HEATMAP_HINT),
             color = if (hovered != null) AniLifeColors.Foreground else AniLifeColors.MutedForeground,
             fontSize = 11.sp,
             minLines = 1,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "${if (streak == 0) "No streak yet" else "$streak-day streak"} · $activeDays active days",
+            if (streak == 0) uiText(UiText.PROFILE_NO_STREAK, activeDays) else uiText(UiText.PROFILE_STREAK, streak, activeDays),
             color = AniLifeColors.MutedForeground,
             fontSize = 11.sp,
         )
@@ -944,7 +960,7 @@ private fun WatchingCard(item: WatchingItem, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(Modifier.height(3.dp))
-        Text(item.progressText, color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1)
+        Text(uiText(UiText.PROFILE_WATCH_PROGRESS, item.watchedEpisodes, item.totalEpisodes), color = AniLifeColors.MutedForeground, fontSize = 10.sp, maxLines = 1)
         Spacer(Modifier.height(5.dp))
         LinearProgressIndicator(
             progress = { item.progress.coerceIn(0f, 1f) },
@@ -978,9 +994,9 @@ private fun ActivityRow(
         )
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(item.anime.title, color = AniLifeColors.Foreground, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.action, color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
+            Text(profileActivityLabel(item.status, item.progress, LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 11.sp, maxLines = 1)
         }
-        Text(relativeTime(item.updatedAt), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
+        Text(profileRelativeTime(item.updatedAt, Instant.now().epochSecond, ZoneId.systemDefault(), LocalUiLanguage.current), color = AniLifeColors.MutedForeground, fontSize = 10.sp)
     }
 }
 
@@ -1028,16 +1044,15 @@ private fun ProfileButton(
 
 private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, longestStreak: Int): ProfileMetrics {
     val status = statusCounts(data.statuses, entries)
-    val list = statusOrder.map { bucket -> MetricSlice(bucket.label, status[bucket.label] ?: 0, bucket.color) }
+    val list = statusOrder.map { bucket -> MetricSlice(bucket.label, status[bucket.label] ?: 0, bucket.color, bucket.textKey) }
         .filter { it.count > 0 }
     val total = list.sumOf { it.count }.coerceAtLeast(entries.size)
     val completed = status["Completed"] ?: 0
     val episodes = entries.sumOf { it.progress.coerceAtLeast(0) }
     val episodesToGo = entries.filter { it.status.apiValue != "COMPLETED" && it.status.apiValue != "DROPPED" }
         .sumOf { entry -> max(0, (entry.anime.episodes ?: 0) - entry.progress) }
-    val formats = entries.groupingBy { formatLabel(it.anime.format) }.eachCount()
-        .map { (label, count) -> MetricSlice(label, count, AniLifeColors.Primary) }
-        .sortedByDescending { it.count }
+    val formats = profileFormatBuckets(entries.map { it.anime.format })
+        .map { bucket -> MetricSlice(bucket.label, bucket.count, AniLifeColors.Primary, bucket.textKey) }
     val genres = entries.flatMap { it.anime.genres }.filter(String::isNotBlank).groupingBy { it }.eachCount()
         .map { (label, count) -> MetricSlice(label, count, AniLifeColors.Primary) }
         .sortedByDescending { it.count }
@@ -1056,7 +1071,8 @@ private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, lon
             ActivityItem(
                 key = "${entry.entryId}-${entry.updatedAt}",
                 anime = entry.anime,
-                action = activityLabel(entry),
+                status = entry.status,
+                progress = entry.progress,
                 updatedAt = entry.updatedAt,
             )
         }
@@ -1077,6 +1093,25 @@ private fun buildMetrics(entries: List<TrackingEntry>, data: UnifiedProfile, lon
         streak = streak(activity),
         longestStreak = longestStreak.coerceAtLeast(streak(activity)),
     )
+}
+
+internal fun profileMetricDisplay(label: String, textKey: UiText?, language: UiLanguage): String =
+    textKey?.inLanguage(language) ?: label
+
+internal data class ProfileFormatBucket(val label: String, val count: Int, val textKey: UiText?)
+
+internal fun profileFormatBuckets(formats: List<String?>): List<ProfileFormatBucket> =
+    formats.groupBy(::formatLabel).map { (label, values) ->
+        val keys = values.map(::profileFormatKey).distinct()
+        ProfileFormatBucket(label, values.size, keys.singleOrNull())
+    }.sortedByDescending { it.count }
+
+private fun profileFormatKey(value: String?): UiText? = when (value?.uppercase(Locale.ROOT)) {
+    null -> UiText.PROFILE_UNKNOWN_FORMAT
+    "MOVIE" -> UiText.SCHEDULE_MOVIE
+    "SPECIAL" -> UiText.SCHEDULE_SPECIAL
+    "MUSIC" -> UiText.PROFILE_MUSIC_FORMAT
+    else -> null
 }
 
 private fun formatLabel(value: String?): String = when (value?.uppercase(Locale.ROOT)) {
@@ -1145,53 +1180,65 @@ private fun streak(activity: List<ActivityDay>): Int {
     return value
 }
 
-private fun activityLabel(entry: TrackingEntry): String = when (entry.status.apiValue) {
-    "CURRENT" -> "Watched episode ${entry.progress.coerceAtLeast(1)}"
-    "REPEATING" -> "Rewatching episode ${entry.progress.coerceAtLeast(1)}"
-    "COMPLETED" -> "Completed"
-    "PLANNING" -> "Plans to watch"
-    "PAUSED" -> "Paused at episode ${entry.progress}"
-    "DROPPED" -> "Dropped"
-    else -> "Updated"
+internal fun profileActivityLabel(status: AniListListStatus, progress: Int, language: UiLanguage): String {
+    val key = when (status) {
+        AniListListStatus.CURRENT -> UiText.PROFILE_WATCHED_EPISODE
+        AniListListStatus.REPEATING -> UiText.PROFILE_REWATCHING_EPISODE
+        AniListListStatus.COMPLETED -> UiText.LIBRARY_COMPLETED
+        AniListListStatus.PLANNING -> UiText.PROFILE_PLANS_TO_WATCH
+        AniListListStatus.PAUSED -> UiText.PROFILE_PAUSED_EPISODE
+        AniListListStatus.DROPPED -> UiText.LIBRARY_DROPPED
+    }
+    val displayedProgress = if (status == AniListListStatus.CURRENT || status == AniListListStatus.REPEATING) progress.coerceAtLeast(1) else progress
+    return String.format(Locale.ROOT, key.inLanguage(language), displayedProgress)
 }
 
-private fun relativeDay(epochSeconds: Long): String {
-    if (epochSeconds <= 0L) return "Earlier"
-    val date = Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
-    val days = ChronoUnit.DAYS.between(date, LocalDate.now()).coerceAtLeast(0)
+internal fun profileRelativeDay(epochSeconds: Long, today: LocalDate, zone: ZoneId, language: UiLanguage): String {
+    if (epochSeconds <= 0L) return UiText.PROFILE_EARLIER.inLanguage(language)
+    val date = Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate()
+    val days = ChronoUnit.DAYS.between(date, today).coerceAtLeast(0)
     return when {
-        days == 0L -> "Today"
-        days == 1L -> "1d ago"
-        days <= 7L -> "${days}d ago"
-        else -> date.format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
+        days == 0L -> UiText.SCHEDULE_TODAY.inLanguage(language)
+        days <= 7L -> String.format(Locale.ROOT, UiText.PROFILE_DAYS_AGO.inLanguage(language), days)
+        else -> profileShortDate(date, language)
     }
 }
 
-private fun relativeTime(epochSeconds: Long): String {
+internal fun profileRelativeTime(epochSeconds: Long, now: Long, zone: ZoneId, language: UiLanguage): String {
     if (epochSeconds <= 0L) return ""
-    val delta = (Instant.now().epochSecond - epochSeconds).coerceAtLeast(0L)
-    return when {
-        delta < 60L -> "now"
-        delta < 3600L -> "${delta / 60L}m ago"
-        delta < 86_400L -> "${delta / 3600L}h ago"
-        delta < 7 * 86_400L -> "${delta / 86_400L}d ago"
-        else -> Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
+    val delta = (now - epochSeconds).coerceAtLeast(0L)
+    val key = when {
+        delta < 60L -> return UiText.PROFILE_NOW.inLanguage(language)
+        delta < 3600L -> UiText.PROFILE_MINUTES_AGO
+        delta < 86_400L -> UiText.PROFILE_HOURS_AGO
+        delta < 7 * 86_400L -> UiText.PROFILE_DAYS_AGO
+        else -> return profileShortDate(Instant.ofEpochSecond(epochSeconds).atZone(zone).toLocalDate(), language)
     }
+    val amount = when (key) {
+        UiText.PROFILE_MINUTES_AGO -> delta / 60L
+        UiText.PROFILE_HOURS_AGO -> delta / 3600L
+        else -> delta / 86_400L
+    }
+    return String.format(Locale.ROOT, key.inLanguage(language), amount)
 }
 
-private fun formatHeatDate(date: LocalDate): String = date.format(DateTimeFormatter.ofPattern("MMM d, uuuu", Locale.ENGLISH))
+private fun profileShortDate(date: LocalDate, language: UiLanguage): String =
+    date.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "M月d日" else "MMM d", Locale.ENGLISH))
 
-private data class StatusBucket(val label: String, val color: Color)
+internal fun profileHeatDate(date: LocalDate, language: UiLanguage): String =
+    date.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "uuuu年M月d日" else "MMM d, uuuu", Locale.ENGLISH))
 
-private val statusOrder = listOf(
-    StatusBucket("Watching", Color(0xFF60A5FA)),
-    StatusBucket("Completed", Color(0xFF4ADE80)),
-    StatusBucket("Planned", Color(0xFFF59E0B)),
-    StatusBucket("Paused", Color(0xFFFBBF24)),
-    StatusBucket("Dropped", Color(0xFFF87171)),
+internal data class StatusBucket(val label: String, val color: Color, val textKey: UiText)
+
+internal val statusOrder = listOf(
+    StatusBucket("Watching", Color(0xFF60A5FA), UiText.LIBRARY_WATCHING),
+    StatusBucket("Completed", Color(0xFF4ADE80), UiText.LIBRARY_COMPLETED),
+    StatusBucket("Planned", Color(0xFFF59E0B), UiText.PROFILE_PLANNED),
+    StatusBucket("Paused", Color(0xFFFBBF24), UiText.LIBRARY_PAUSED),
+    StatusBucket("Dropped", Color(0xFFF87171), UiText.LIBRARY_DROPPED),
 )
 
-private fun statusCounts(statuses: Map<String, Int>, entries: List<TrackingEntry>): Map<String, Int> {
+internal fun statusCounts(statuses: Map<String, Int>, entries: List<TrackingEntry>): Map<String, Int> {
     val counts = statusOrder.associate { it.label to 0 }.toMutableMap()
     statuses.forEach { (key, count) ->
         val label = statusLabelFor(key) ?: return@forEach
@@ -1215,11 +1262,15 @@ private fun statusLabelFor(key: String): String? = when (key.trim().uppercase(Lo
     else -> null
 }
 
-private fun joinedLabel(epochSeconds: Long): String {
-    if (epochSeconds <= 0L) return ""
-    return runCatching {
-        Instant.ofEpochSecond(epochSeconds)
-            .atZone(ZoneId.systemDefault())
-            .format(DateTimeFormatter.ofPattern("MMMM uuuu", Locale.ENGLISH))
-    }.getOrDefault("")
+internal fun profileJoinedMonth(epochSeconds: Long?, zone: ZoneId): YearMonth? {
+    if (epochSeconds == null || epochSeconds <= 0L) return null
+    return try {
+        YearMonth.from(Instant.ofEpochSecond(epochSeconds).atZone(zone))
+    } catch (invalidDate: DateTimeException) {
+        profileLogger.warn { "Profile joined date is outside the supported range." }
+        null
+    }
 }
+
+internal fun profileJoinedLabel(month: YearMonth, language: UiLanguage): String =
+    month.format(DateTimeFormatter.ofPattern(if (language == UiLanguage.SIMPLIFIED_CHINESE) "uuuu年M月" else "MMMM uuuu", Locale.ENGLISH))

@@ -67,6 +67,8 @@ import me.enivzoy.anilife.app.ui.DownloadConfig
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
 import me.enivzoy.anilife.app.ui.Resolution
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.core.model.AnimeDetail
 import java.io.File
 
@@ -152,10 +154,10 @@ fun DownloadConfigDialog(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel("Audio")
+                        SectionLabel(uiText(UiText.PLAYER_AUDIO))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SelectChip("Sub", selectedAudio == AudioType.Sub) { selectedAudio = AudioType.Sub }
-                            SelectChip("Dub", selectedAudio == AudioType.Dub) { selectedAudio = AudioType.Dub }
+                            SelectChip(uiText(UiText.SERVER_SUB), selectedAudio == AudioType.Sub) { selectedAudio = AudioType.Sub }
+                            SelectChip(uiText(UiText.SERVER_DUB), selectedAudio == AudioType.Dub) { selectedAudio = AudioType.Dub }
                         }
                     }
 
@@ -166,9 +168,9 @@ fun DownloadConfigDialog(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SectionLabel("Quality")
+                        SectionLabel(uiText(UiText.DOWNLOAD_CONFIG_QUALITY))
                         Text(
-                            "The best rendition at or below the resolution chosen.",
+                            uiText(UiText.DOWNLOAD_CONFIG_QUALITY_HELP),
                             color = AniLifeColors.MutedForeground,
                             fontSize = 12.sp,
                             lineHeight = 17.sp,
@@ -176,7 +178,7 @@ fun DownloadConfigDialog(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Resolution.values().forEach { resolution ->
                                 SelectChip(
-                                    label = if (resolution == Resolution.Auto) "Best" else resolution.label,
+                                    label = if (resolution == Resolution.Auto) uiText(UiText.DOWNLOAD_CONFIG_BEST) else resolution.label,
                                     selected = selectedResolution == resolution,
                                     onClick = { selectedResolution = resolution },
                                 )
@@ -185,26 +187,26 @@ fun DownloadConfigDialog(
                     }
 
                     ToggleRow(
-                        title = "Switch servers per episode",
-                        subtitle = "When an episode's server has nothing at 360p or below, try others for that episode. Slower, and the subtitle style may differ.",
+                        title = uiText(UiText.DOWNLOAD_CONFIG_SWITCH),
+                        subtitle = uiText(UiText.DOWNLOAD_CONFIG_SWITCH_HELP),
                         checked = switchServers,
                         onCheckedChange = { switchServers = it },
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel("Episodes")
+                        SectionLabel(uiText(UiText.PLAYER_EPISODES))
                         ToggleRow(
-                            title = "Skip filler episodes",
-                            subtitle = if (skipFiller) "Filler episodes are skipped when a provider marks them." else "None of these are marked as filler.",
+                            title = uiText(UiText.DOWNLOAD_CONFIG_SKIP_FILLER),
+                            subtitle = uiText(if (skipFiller) UiText.DOWNLOAD_CONFIG_FILLER_ON else UiText.DOWNLOAD_CONFIG_FILLER_OFF),
                             checked = skipFiller,
                             onCheckedChange = { skipFiller = it },
                         )
 
                         if ((detail.episodes ?: 0) <= 0 && unknownEpisodeFallback > 0) {
-                            Text("Episode count is unknown; only episode 1 is available here.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                            Text(uiText(UiText.DOWNLOAD_CONFIG_UNKNOWN_COUNT), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                         }
                         if (episodes.isEmpty()) {
-                            Text("No episodes available.", color = AniLifeColors.MutedForeground, fontSize = 13.sp)
+                            Text(uiText(UiText.DOWNLOAD_CONFIG_NO_EPISODES), color = AniLifeColors.MutedForeground, fontSize = 13.sp)
                         } else {
                             Row(
                                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -223,11 +225,7 @@ fun DownloadConfigDialog(
                                 activeReady.all { it in selectedEpisodes }
                             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                                 QuickAction(
-                                    label = if (allActiveSelected) {
-                                        "Clear these ${activeReady.size}"
-                                    } else {
-                                        "Select these ${activeReady.size}"
-                                    },
+                                    label = uiText(if (allActiveSelected) UiText.DOWNLOAD_CONFIG_CLEAR_RANGE else UiText.DOWNLOAD_CONFIG_SELECT_RANGE, activeReady.size),
                                     onClick = {
                                         if (allActiveSelected) {
                                             selectedEpisodes.removeAll(activeReady.toSet())
@@ -236,9 +234,9 @@ fun DownloadConfigDialog(
                                         }
                                     },
                                 )
-                                QuickAction("Unwatched") { selectFrom(startEpisode) }
-                                QuickAction("From episode $startEpisode") { selectFrom(startEpisode) }
-                                QuickAction("Clear all") { selectedEpisodes.clear() }
+                                QuickAction(uiText(UiText.DOWNLOAD_CONFIG_UNWATCHED)) { selectFrom(startEpisode) }
+                                QuickAction(uiText(UiText.DOWNLOAD_CONFIG_FROM, startEpisode)) { selectFrom(startEpisode) }
+                                QuickAction(uiText(UiText.DOWNLOAD_CONFIG_CLEAR_ALL)) { selectedEpisodes.clear() }
                             }
 
                             EpisodeGrid(
@@ -252,7 +250,7 @@ fun DownloadConfigDialog(
                             )
 
                             Text(
-                                "$selectedCount of ${episodes.size} selected · fetched one at a time; you can keep using the app while they run.",
+                                uiText(UiText.DOWNLOAD_CONFIG_SELECTION, selectedCount, episodes.size),
                                 color = AniLifeColors.MutedForeground,
                                 fontSize = 12.sp,
                                 lineHeight = 17.sp,
@@ -261,7 +259,7 @@ fun DownloadConfigDialog(
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel("Storage")
+                        SectionLabel(uiText(UiText.DOWNLOAD_CONFIG_STORAGE))
                         StorageCard(
                             sizeText = selectedSizeText,
                             selectedCount = selectedCount,
@@ -278,7 +276,7 @@ fun DownloadConfigDialog(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                "Saved as files in $displayedSaveDirectory",
+                                uiText(UiText.DOWNLOAD_CONFIG_DIRECTORY, displayedSaveDirectory),
                                 color = AniLifeColors.MutedForeground,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -286,7 +284,7 @@ fun DownloadConfigDialog(
                             )
                         }
                         if (episodes.isNotEmpty() && episodes.all { it in downloadedEpisodeNumbers }) {
-                            Text("All episodes are already downloaded.", color = AniLifeColors.MutedForeground, fontSize = 12.sp)
+                            Text(uiText(UiText.DOWNLOAD_CONFIG_ALL_DOWNLOADED), color = AniLifeColors.MutedForeground, fontSize = 12.sp)
                         }
                     }
                 }
@@ -349,7 +347,7 @@ private fun Header(detail: AnimeDetail, totalEpisodes: Int, onClose: () -> Unit)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    "DOWNLOAD EPISODES",
+                    uiText(UiText.DOWNLOAD_CONFIG_TITLE),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -364,10 +362,10 @@ private fun Header(detail: AnimeDetail, totalEpisodes: Int, onClose: () -> Unit)
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("$totalEpisodes episodes", color = AniLifeColors.MutedForeground, fontSize = 14.sp)
+                Text(uiText(UiText.UPSCALE_EPISODES, totalEpisodes), color = AniLifeColors.MutedForeground, fontSize = 14.sp)
             }
             IconButton(onClick = onClose, modifier = Modifier.size(28.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "Close", tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Close, contentDescription = uiText(UiText.CLOSE), tint = AniLifeColors.MutedForeground, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -452,9 +450,9 @@ private fun ServerRow(selected: String, options: List<String>, onSelect: (String
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("First-choice server", color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(uiText(UiText.DOWNLOAD_CONFIG_SERVER), color = AniLifeColors.Foreground, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text(
-                "Tried first for each episode. If it fails, another may be used for the same audio.",
+                uiText(UiText.DOWNLOAD_CONFIG_SERVER_HELP),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
@@ -494,7 +492,7 @@ private fun ServerRow(selected: String, options: List<String>, onSelect: (String
 }
 
 @Composable
-private fun EpisodeGrid(
+internal fun EpisodeGrid(
     episodes: List<Int>,
     downloaded: Set<Int>,
     selected: androidx.compose.runtime.snapshots.SnapshotStateList<Int>,
@@ -564,14 +562,14 @@ private fun StorageCard(
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "≈ $sizeText · $selectedCount ${if (selectedCount == 1) "episode" else "episodes"}",
+                    uiText(if (selectedCount == 1) UiText.DOWNLOAD_CONFIG_ESTIMATE_ONE else UiText.DOWNLOAD_CONFIG_ESTIMATE_MANY, sizeText, selectedCount),
                     color = AniLifeColors.Foreground,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "${formatBytes(freeBytes)} free · ${formatBytes(afterBytes)} after",
+                    uiText(UiText.DOWNLOAD_CONFIG_SPACE, formatBytes(freeBytes), formatBytes(afterBytes)),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                 )
@@ -588,7 +586,7 @@ private fun StorageCard(
 }
 
 @Composable
-private fun Footer(
+internal fun Footer(
     selectedCount: Int,
     enabled: Boolean,
     onCancel: () -> Unit,
@@ -611,7 +609,7 @@ private fun Footer(
                 ),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
             ) {
-                Text("Cancel", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                Text(uiText(UiText.CANCEL), fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }
             Button(
                 onClick = onConfirm,
@@ -627,7 +625,7 @@ private fun Footer(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
             ) {
                 Text(
-                    "Download $selectedCount ${if (selectedCount == 1) "episode" else "episodes"}",
+                    uiText(if (selectedCount == 1) UiText.DOWNLOAD_CONFIG_DOWNLOAD_ONE else UiText.DOWNLOAD_CONFIG_DOWNLOAD_MANY, selectedCount),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -648,8 +646,9 @@ private fun usableBytes(path: String): Long =
 private fun totalBytes(path: String): Long =
     existingAncestor(path)?.totalSpace ?: 0L
 
+@Composable
 private fun formatBytes(bytes: Long): String = when {
-    bytes <= 0L -> "unknown"
+    bytes <= 0L -> uiText(UiText.DOWNLOAD_CONFIG_UNKNOWN)
     bytes >= 1024L * 1024 * 1024 -> "%.1f GB".format(bytes / (1024f * 1024 * 1024))
     else -> "${bytes / (1024 * 1024)} MB"
 }

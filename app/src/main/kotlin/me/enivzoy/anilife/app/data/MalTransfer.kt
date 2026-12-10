@@ -32,6 +32,7 @@ data class MalExportFile(
     val skippedCount: Int,
     /** Something to tell the viewer about how the file was made, such as an account that was unreachable. */
     val note: String? = null,
+    val unavailableService: String? = null,
 )
 
 object MalExport {
@@ -150,6 +151,7 @@ data class MalImportSummary(
     val unmatched: Int,
     /** What happened to the signed-in account's Plan to Watch, when this import touched it. */
     val accountNote: String? = null,
+    val accountNotice: AccountTransferNotice? = null,
 )
 
 object MalImport {

@@ -3,6 +3,24 @@ package me.enivzoy.anilife.app.data
 import kotlinx.coroutines.CancellationException
 import me.enivzoy.anilife.core.model.AnimeCard
 
+data class AccountTransferNotice(
+    val service: String,
+    val unreachable: Boolean = false,
+    val added: Int = 0,
+    val failed: Int = 0,
+    val withoutId: Int = 0,
+) {
+    fun english(): String = if (unreachable) {
+        "$service could not be reached, so saved titles were not added to its Plan to Watch."
+    } else {
+        buildList {
+            if (added > 0) add("$added added to $service Plan to Watch")
+            if (failed > 0) add("$failed could not be added")
+            if (withoutId > 0) add("$withoutId have no $service id")
+        }.joinToString(", ") + "."
+    }
+}
+
 /**
  * The four actions on the Data page: back up to a file, restore from a backup, export a
  * MyAnimeList XML and import one. It reads and writes the same stores the rest of the app uses,
@@ -117,7 +135,8 @@ class DataTransfer(
                 add("Some titles were saved without their full details because AniList could not be reached. They fill in the next time you use Export MyAnimeList XML while online.")
             }
         }
-        return RestoreSummary(settingsApplied, added, restoredHistory, notRestored, warnings, pushSavedToAccount())
+        val accountNotice = pushSavedToAccount()
+        return RestoreSummary(settingsApplied, added, restoredHistory, notRestored, warnings, accountNotice?.english(), accountNotice, lookup.failedBatches > 0)
     }
 
     /**
@@ -136,6 +155,7 @@ class DataTransfer(
     ): MalExportFile {
         val service = accounts.active()
         var note: String? = null
+        var unavailableService: String? = null
         val accountEntries: List<AccountEntry> = if (service == null) {
             emptyList()
         } else {
@@ -145,6 +165,7 @@ class DataTransfer(
                 throw cancelled
             } catch (_: Throwable) {
                 note = "${service.label} could not be reached, so this file lists the titles saved on this PC instead."
+                unavailableService = service.label
                 emptyList()
             }
         }
@@ -197,7 +218,7 @@ class DataTransfer(
             username = accounts.accountName().takeIf { accountEntries.isNotEmpty() },
             entries = entries,
             skippedCount = skipped,
-        ).copy(note = note)
+        ).copy(note = note, unavailableService = unavailableService)
     }
 
     /**
@@ -219,12 +240,14 @@ class DataTransfer(
         val byMalId = lookup.cards.filter { it.malId != null }.associateBy { it.malId!! }
         val matched = parsed.mapNotNull { byMalId[it.malId] }
         val added = repository.library.addNew(matched)
+        val accountNotice = pushSavedToAccount()
         return MalImportSummary(
             totalEntries = parsed.size,
             added = added,
             alreadySaved = matched.distinctBy(AnimeCard::id).size - added,
             unmatched = parsed.size - matched.size,
-            accountNote = pushSavedToAccount(),
+            accountNote = accountNotice?.english(),
+            accountNotice = accountNotice,
         )
     }
 
@@ -233,7 +256,7 @@ class DataTransfer(
      * the way the Android app does. Only titles the account lacks are added; one already on the list
      * keeps its status, and nothing is removed. Null when there is nothing to say.
      */
-    private suspend fun pushSavedToAccount(): String? {
+    private suspend fun pushSavedToAccount(): AccountTransferNotice? {
         val service = accounts.active() ?: return null
         if (!syncSaved()) return null
         val result = try {
@@ -241,14 +264,11 @@ class DataTransfer(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Throwable) {
-            return "${service.label} could not be reached, so saved titles were not added to its Plan to Watch."
+            return AccountTransferNotice(service.label, unreachable = true)
         }
-        val parts = buildList {
-            if (result.added > 0) add("${result.added} added to ${service.label} Plan to Watch")
-            if (result.failed > 0) add("${result.failed} could not be added")
-            if (result.withoutId > 0) add("${result.withoutId} have no ${service.label} id")
-        }
-        return parts.joinToString(", ").takeIf(String::isNotEmpty)?.plus(".")
+        return if (result.added > 0 || result.failed > 0 || result.withoutId > 0) {
+            AccountTransferNotice(service.label, added = result.added, failed = result.failed, withoutId = result.withoutId)
+        } else null
     }
 
     private companion object {

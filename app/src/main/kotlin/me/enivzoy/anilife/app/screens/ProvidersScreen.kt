@@ -4,15 +4,15 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.ExtensionOff
 import androidx.compose.material3.Button
@@ -48,16 +47,17 @@ import androidx.compose.ui.draganddrop.awtTransferable
 import androidx.compose.ui.draganddrop.dragData
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import me.enivzoy.anilife.app.data.AppSettings
 import me.enivzoy.anilife.app.data.ExtensionIndexer
 import me.enivzoy.anilife.app.data.ImportedProviderStatus
-import me.enivzoy.anilife.app.data.ImportedProviderState
 import me.enivzoy.anilife.app.data.ProviderCatalog
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.uiText
 import java.awt.datatransfer.DataFlavor
 import java.io.File
 
@@ -66,10 +66,12 @@ import java.io.File
  *
  * AniLife ships with none; a fresh install shows the empty state until a module is added.
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProvidersScreen(
     catalog: ProviderCatalog,
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var imported by remember { mutableStateOf<List<ImportedProviderStatus>>(emptyList()) }
@@ -137,7 +139,7 @@ fun ProvidersScreen(
     }
 
     val scrollState = rememberScrollState()
-    Box(Modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -155,9 +157,9 @@ fun ProvidersScreen(
             )
             Spacer(Modifier.width(13.dp))
             Column {
-                Text("Providers", color = AniLifeColors.Foreground, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+                Text(uiText(UiText.PROVIDERS), color = AniLifeColors.Foreground, fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "The video providers AniLife plays through.",
+                    uiText(UiText.PROVIDER_SCREEN_DESCRIPTION),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -175,7 +177,7 @@ fun ProvidersScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    "Provider system is currently disabled by the developer. No extensions will load.",
+                    uiText(UiText.PROVIDER_DISABLED),
                     color = AniLifeColors.Destructive,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -189,7 +191,7 @@ fun ProvidersScreen(
                 CircularProgressIndicator(color = AniLifeColors.MutedForeground, modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    if (indexSyncing) "Checking provider status…" else "Loading provider status…",
+                    uiText(if (indexSyncing) UiText.PROVIDER_CHECKING else UiText.PROVIDER_LOADING_STATUS),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                 )
@@ -200,7 +202,7 @@ fun ProvidersScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(color = AniLifeColors.Foreground, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(12.dp))
-                Text("Loading providers…", color = AniLifeColors.MutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
+                Text(uiText(UiText.PROVIDER_LOADING), color = AniLifeColors.MutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
 
@@ -222,7 +224,7 @@ fun ProvidersScreen(
                         modifier = Modifier.size(52.dp),
                     )
                     Text(
-                        "Provider modules on disk are not loaded while the kill switch is active.",
+                        uiText(UiText.PROVIDER_DISABLED_DETAIL),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -230,7 +232,7 @@ fun ProvidersScreen(
                         modifier = Modifier.widthIn(max = 460.dp),
                     )
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Re-check provider status", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.PROVIDER_RECHECK), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
             } else if (imported.isEmpty()) {
@@ -245,9 +247,9 @@ fun ProvidersScreen(
                         tint = AniLifeColors.MutedForeground,
                         modifier = Modifier.size(52.dp),
                     )
-                    Text("No Providers Installed", color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text(uiText(UiText.PROVIDER_EMPTY), color = AniLifeColors.Foreground, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "AniLife ships without default providers. Click 'Import' to add a .wasm or .json extension.",
+                        uiText(UiText.PROVIDER_EMPTY_DETAIL),
                         color = AniLifeColors.MutedForeground,
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -268,37 +270,31 @@ fun ProvidersScreen(
                             contentColor = AniLifeColors.PrimaryForeground,
                         ),
                     ) {
-                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROVIDER_IMPORT), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.REFRESH), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
             } else {
-                ProviderGroup(
-                    title = "Installed",
-                    note = "Imported providers are checked before running: modules over 4 MiB, or ones that import WASI HTTP/sockets (typically JavaScript providers), are unsupported. Status here means the module passed those checks; it does not guarantee streams work.",
-                    rows = imported.map { status ->
-                        val module = status.module
-                        ProviderRowData(
-                            name = module.name,
-                            note = "Imported · ${module.sizeBytes / 1024} KB · " + when (status.state) {
-                                ImportedProviderState.Ready -> "Ready"
-                                ImportedProviderState.Unsupported -> "Unsupported: ${status.reason.orEmpty()}"
-                                ImportedProviderState.Invalid -> "Invalid: ${status.reason.orEmpty()}"
-                            },
-                            onRemove = {
-                                scope.launch {
-                                    runCatching { catalog.remove(module) }
-                                        .onFailure { error = it.message ?: "Couldn't remove the provider." }
-                                    refresh()
-                                }
-                            },
-                        )
-                    },
+                ProviderBrowser(imported, settings.providerGridDensity, { density -> onSettingsChange { it.copy(providerGridDensity = density) } }) { status ->
+                    scope.launch {
+                        try {
+                            catalog.remove(status.module)
+                            refresh()
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (failure: Exception) {
+                            error = failure.message ?: "Couldn't remove the provider."
+                        }
+                    }
+                }
+                Text(
+                    uiText(UiText.PROVIDER_LIMITS),
+                    color = AniLifeColors.MutedForeground, fontSize = 12.sp, lineHeight = 17.sp,
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
                             val selected = chooseProviderFiles()
@@ -313,15 +309,15 @@ fun ProvidersScreen(
                             contentColor = AniLifeColors.PrimaryForeground,
                         ),
                     ) {
-                        Text("Import provider (.wasm or .json)", fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(uiText(UiText.PROVIDER_IMPORT), fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold)
                     }
                     OutlinedButton(onClick = { syncAndRefresh() }) {
-                        Text("Refresh", fontSize = 14.sp, lineHeight = 18.sp)
+                        Text(uiText(UiText.REFRESH), fontSize = 14.sp, lineHeight = 18.sp)
                     }
                 }
 
                 Text(
-                    "Imported WebAssembly providers are sandboxed. JSON imports contain an encoded WebAssembly module.",
+                    uiText(UiText.PROVIDER_SANDBOX),
                     color = AniLifeColors.MutedForeground,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -330,79 +326,5 @@ fun ProvidersScreen(
         }
     }
     PageScrollbar(scrollState, Modifier.align(Alignment.CenterEnd))
-    }
-}
-
-@Composable
-private fun ProviderGroup(
-    title: String,
-    note: String,
-    rows: List<ProviderRowData>,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, color = AniLifeColors.Foreground, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text(note, color = AniLifeColors.MutedForeground, fontSize = 12.sp, lineHeight = 17.sp)
-        if (rows.isEmpty()) {
-            Text("None yet.", color = AniLifeColors.MutedForeground, fontSize = 13.sp, lineHeight = 18.sp)
-        }
-        rows.forEach { row ->
-            ProviderRow(name = row.name, note = row.note, onRemove = row.onRemove)
-        }
-    }
-}
-
-private data class ProviderRowData(
-    val name: String,
-    val note: String,
-    val onRemove: (() -> Unit)?,
-)
-
-@Composable
-private fun ProviderRow(name: String, note: String, onRemove: (() -> Unit)?) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(AniLifeColors.Card)
-            .border(1.dp, AniLifeColors.Border, RoundedCornerShape(12.dp))
-            .padding(horizontal = 14.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                name,
-                color = AniLifeColors.Foreground,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                note,
-                color = AniLifeColors.MutedForeground,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (onRemove != null) {
-            Spacer(Modifier.width(12.dp))
-            Box(
-                Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Rounded.DeleteOutline,
-                    contentDescription = "Remove $name",
-                    tint = AniLifeColors.MutedForeground,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
     }
 }

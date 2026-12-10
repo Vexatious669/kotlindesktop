@@ -130,13 +130,18 @@ fun PlayerScreen(
     alternatives: List<AnimeVideoSource> = emptyList(),
     audioResolving: Boolean = false,
     audioError: String? = null,
+    audioTrack: String = "Sub",
+    searchSession: Long = 0L,
     providerStatus: String? = null,
     playbackNotice: String? = null,
+    canFindMore: Boolean = false,
+    onFindMore: suspend ((Int, Int) -> Unit) -> Triple<List<AnimeVideoSource>, Int, Int> = { Triple(emptyList(), 0, 0) },
+    onMoreSources: (List<AnimeVideoSource>, Set<String>?) -> Boolean = { _, _ -> false },
     detail: AnimeDetail? = null,
     settings: AppSettings = AppSettings(),
     continueStore: me.enivzoy.anilife.app.data.ContinueStore = ContinueStoreInstance,
     privatePlayback: Boolean = false,
-    onSettingsChange: (AppSettings) -> Unit = {},
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit = {},
     isFullscreen: Boolean = true,
     isPipMode: Boolean = false,
     onTogglePip: () -> Unit = {},
@@ -177,8 +182,9 @@ fun PlayerScreen(
         ((durationMinutes ?: 24).coerceAtLeast(1) * 60).toDouble()
     }
     val playableAlternatives = remember(alternatives) { alternatives.filter(::isLikelyPlayableStream) }
-    val selectedSource = remember(playableAlternatives, url) {
-        playableAlternatives.firstOrNull { it.url == url } ?: playableAlternatives.firstOrNull()
+    val selectedSource = remember(playableAlternatives, url, audioTrack) {
+        playableAlternatives.firstOrNull { it.url == url && it.audio.equals(audioTrack, true) }
+            ?: playableAlternatives.firstOrNull { it.url == url }
     }
 
     val aniskip = remember { AniSkipClient() }
@@ -213,17 +219,85 @@ fun PlayerScreen(
     val presenceReporter = rememberUpdatedState(onPresence)
     val reportPresence = remember { { p: Presence? -> privacyLatch.whenAllowed { presenceReporter.value(p) } } }
     val currentAlternatives = rememberUpdatedState(alternatives)
+    val currentUrl = rememberUpdatedState(url)
     val currentOnSourceSelect = rememberUpdatedState(onSourceSelect)
-    var failedSourceUrls by remember(detail?.id, episode) { mutableStateOf<Set<String>>(emptySet()) }
+    var failedSourceUrls by remember(searchSession, detail?.id, episode) { mutableStateOf<Set<String>>(emptySet()) }
+    val searchKey = listOf(searchSession, detail?.id, episode, audioTrack.lowercase(), canFindMore)
+    var searchJob by remember(searchKey) { mutableStateOf<Job?>(null) }
+    var searchGeneration by remember(searchKey) { mutableStateOf(0) }
+    var searchStatus by remember(searchKey) { mutableStateOf<String?>(null) }
+    var remaining by remember(searchKey) { mutableStateOf<Int?>(null) }
+    var pendingFailure by remember(searchKey) { mutableStateOf<Set<String>?>(null) }
+    val latestFindMore = rememberUpdatedState(onFindMore)
+    val latestMoreSources = rememberUpdatedState(onMoreSources)
+    DisposableEffect(searchKey) {
+        onDispose { searchGeneration++; searchJob?.cancel(); searchJob = null }
+    }
+    fun cancelSearch() {
+        searchGeneration++
+        searchJob?.cancel()
+        searchJob = null
+        pendingFailure = null
+        searchStatus = "Server search cancelled."
+    }
+    fun findMore(failed: Set<String>? = null) {
+        if (!canFindMore || (failed != null && remaining == 0)) return
+        if (searchJob?.isActive == true) {
+            if (failed != null) pendingFailure = failed
+            return
+        }
+        pendingFailure = failed
+        val generation = ++searchGeneration
+        searchStatus = "Searching for more servers..."
+        searchJob = scope.launch {
+            try {
+                val automatic = failed != null
+                var failedProviders = 0
+                val (left, switched) = searchServerBatches(
+                    automatic = automatic,
+                    lookup = {
+                        val (found, remainingProviders, failures) = latestFindMore.value { attempt, total ->
+                            scope.launch {
+                                if (generation == searchGeneration) searchStatus = "Searching batch ($attempt of $total)..."
+                            }
+                        }
+                        failedProviders += failures
+                        found to remainingProviders
+                    },
+                    apply = { found, remainingProviders ->
+                        if (generation != searchGeneration) throw kotlinx.coroutines.CancellationException("Search superseded")
+                        remaining = remainingProviders
+                        searchStatus = "Searching servers: $remainingProviders providers remaining..."
+                        latestMoreSources.value(found, pendingFailure)
+                    },
+                )
+                if (generation != searchGeneration) return@launch
+                remaining = left
+                val status = serverSearchFinishedStatus(switched, pendingFailure != null, left)
+                searchStatus = if (failedProviders > 0) "$status $failedProviders providers could not be checked." else status
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == searchGeneration) searchStatus = "Couldn't search servers: ${failure.message ?: "unknown error"}"
+            } finally {
+                if (generation == searchGeneration) {
+                    searchGeneration++
+                    pendingFailure = null
+                    searchJob = null
+                }
+            }
+        }
+    }
 
     val chooseSource: (AnimeVideoSource) -> Unit = { source ->
+        if (searchJob?.isActive == true) cancelSearch()
         failedSourceUrls = failedSourceUrls - source.url
         currentOnSourceSelect.value(source)
     }
 
     val selectNextSource: (String, String) -> Unit = { failedUrl, reason ->
         scope.launch {
-            if (failedUrl in failedSourceUrls) return@launch
+            if (!failedUrl.startsWith("http", true) || failedUrl != currentUrl.value || failedUrl in failedSourceUrls) return@launch
             failedSourceUrls = failedSourceUrls + failedUrl
             val failed = currentAlternatives.value.firstOrNull { it.url == failedUrl }
             if (failed != null) {
@@ -240,17 +314,21 @@ fun PlayerScreen(
                 }
             }
             val next = me.enivzoy.anilife.app.data.nextPlayableSource(
-                currentAlternatives.value,
+                currentAlternatives.value.filter { failed == null || it.audio.equals(failed.audio, true) },
                 failedUrl,
                 failedSourceUrls,
             )
             if (next != null) {
+                if (searchJob?.isActive == true) cancelSearch()
                 currentOnSourceSelect.value(next)
             } else {
                 me.enivzoy.anilife.app.data.ServerLog.warn("No playable fallback source after failure")
+                findMore(failedSourceUrls)
             }
         }
     }
+
+    val currentSourceFailure = rememberUpdatedState(selectNextSource)
 
     val prankVideo = remember(title, episode, url, detail) {
         url?.takeIf { detail != null && episode != null && it.isNotBlank() }?.let { HolidaySchedule.episodePrankFile() }
@@ -274,11 +352,11 @@ fun PlayerScreen(
                 playbackBufferSize = settings.playbackBufferSize,
                 gpuAcceleration = settings.gpuAcceleration,
                 experimentalBuffering = settings.expMpvBuffering,
-                preferredAudioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
-                preferredAudioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
+                preferredAudioLanguage = if (prankActive) null else selectedSource?.playbackAudioLanguage,
+                preferredAudioIsDub = if (prankActive) false else (selectedSource?.audio ?: audioTrack).equals("Dub", true),
                 presenceInfo = playbackInfo,
                 onPresence = reportPresence,
-                onSourceFailure = if (prankActive) { _, _ -> } else selectNextSource,
+                onSourceFailure = if (prankActive) { _, _ -> } else { failedUrl, reason -> currentSourceFailure.value(failedUrl, reason) },
             )
         }
     }
@@ -290,8 +368,8 @@ fun PlayerScreen(
             url = targetUrl,
             headers = if (prankActive) emptyMap() else headers,
             subtitles = if (prankActive) emptyList() else selectedSource?.subtitles.orEmpty(),
-            audioLanguage = if (prankActive) null else selectedSource?.audioLanguage,
-            audioIsDub = if (prankActive) false else selectedSource?.audio.equals("Dub", true),
+            audioLanguage = if (prankActive) null else selectedSource?.playbackAudioLanguage,
+            audioIsDub = if (prankActive) false else (selectedSource?.audio ?: audioTrack).equals("Dub", true),
             label = if (prankActive) null else selectedSource?.let { source ->
                 listOf(source.provider, source.server).filter(String::isNotBlank).joinToString(" · ")
             },
@@ -655,9 +733,15 @@ fun PlayerScreen(
 
     val focusRequester = remember { FocusRequester() }
     var playerSurfaceFocused by remember { mutableStateOf(true) }
+    var playerHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(focusRequester) {
         withFrameNanos { }
         focusRequester.requestFocus()
+    }
+    LaunchedEffect(controlsVisible, isPipMode) {
+        if (!isPipMode && !controlsVisible && playerHasFocus && !playerSurfaceFocused) {
+            focusRequester.requestFocus()
+        }
     }
     val bindingsState = rememberUpdatedState(settings.keyBindings)
     val shortcutState = rememberUpdatedState(
@@ -671,14 +755,7 @@ fun PlayerScreen(
             },
             onSeekRelative = { delta -> requestSeek(delta) },
             onVolumeChange = { delta ->
-                val action = if (delta > 0) PlayerAction.VOLUME_UP else PlayerAction.VOLUME_DOWN
-                val next = (settings.volume + delta).coerceIn(0, 100)
-                if (engine != null) {
-                    engine.runPlayerAction(action)
-                    if (next == settings.volume) engine.setVolume(next)
-                } else {
-                    onSettingsChange(settings.copy(volume = next))
-                }
+                onSettingsChange { current -> current.copy(volume = (current.volume + delta).coerceIn(0, 100)) }
             },
             onToggleMute = {
                 if (engine != null) engine.runPlayerAction(PlayerAction.MUTE)
@@ -686,13 +763,7 @@ fun PlayerScreen(
             onToggleFullscreen = onToggleFullscreen,
             onTogglePip = onTogglePip,
             onSpeedChange = { delta ->
-                val action = if (delta > 0) PlayerAction.SPEED_UP else PlayerAction.SPEED_DOWN
-                val next = (playbackSpeed + delta).coerceIn(0.25f, 3f)
-                if (engine != null) {
-                    engine.runPlayerAction(action)
-                    if (next == playbackSpeed) engine.setSpeed(next.toDouble())
-                }
-                playbackSpeed = next
+                playbackSpeed = (playbackSpeed + delta).coerceIn(0.25f, 3f)
             },
             onSubtitleDelay = { delta ->
                 val action = if (delta > 0) PlayerAction.SUBTITLE_DELAY_LATER else PlayerAction.SUBTITLE_DELAY_EARLIER
@@ -758,8 +829,8 @@ fun PlayerScreen(
             onTogglePause = { shortcutState.value.onTogglePause() },
             onSeek = { shortcutState.value.onSeekRelative(it) },
             onClose = onClosePip,
-            onPreviewKeyEvent = { event ->
-                handlePlayerShortcut(event, shortcutState.value, bindingsState.value)
+            onPreviewKeyEvent = { event, controlFocused ->
+                handlePlayerShortcut(event, shortcutState.value, bindingsState.value, controlFocused)
             },
         )
     }
@@ -779,8 +850,11 @@ fun PlayerScreen(
                 }
             }
             .focusRequester(focusRequester)
+            .onFocusChanged {
+                playerSurfaceFocused = it.isFocused
+                playerHasFocus = it.hasFocus
+            }
             .focusable()
-            .onFocusChanged { playerSurfaceFocused = it.isFocused }
             // The mouse moving anywhere over the picture brings the chrome back. Desktop reports
             // movement as a Move event, which the pointer block below would otherwise miss.
             .onPointerEvent(PointerEventType.Move) {
@@ -805,7 +879,7 @@ fun PlayerScreen(
             }
         },
     ) {
-        if (!isPipMode) videoSurface(Modifier.fillMaxSize())
+        if (!isPipMode) videoSurface(Modifier.fillMaxSize().clickable { focusRequester.requestFocus() })
         var localPlaybackNotice by remember(playbackNotice) { mutableStateOf(playbackNotice) }
         LaunchedEffect(playbackNotice) {
             if (playbackNotice != null) {
@@ -909,7 +983,7 @@ fun PlayerScreen(
                 Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = "Volume", tint = Color.White.copy(alpha = 0.78f), modifier = Modifier.padding(start = 4.dp).size(17.dp))
                 Slider(
                     value = settings.volume.toFloat(),
-                    onValueChange = { onSettingsChange(settings.copy(volume = it.toInt())) },
+                    onValueChange = { value -> onSettingsChange { it.copy(volume = value.toInt()) } },
                     valueRange = 0f..100f,
                     modifier = Modifier.width(112.dp),
                 )
@@ -955,6 +1029,11 @@ fun PlayerScreen(
             onDismiss = { openPanel = null },
             sources = playableAlternatives,
             selectedSourceUrl = url,
+            canFindMore = canFindMore,
+            searchingServers = searchJob?.isActive == true,
+            serverSearchStatus = searchStatus,
+            onFindMore = { findMore() },
+            onCancelFindMore = { cancelSearch() },
             subtitles = engine?.subtitleTracks.orEmpty(),
             subtitleSources = selectedSource?.subtitles.orEmpty(),
             audioChoices = audioChoices,
@@ -964,28 +1043,32 @@ fun PlayerScreen(
             currentEpisode = episode,
             posterUrl = detail?.cover,
             volume = settings.volume.toFloat(),
-            onVolumeChange = { onSettingsChange(settings.copy(volume = it.toInt())) },
+            onVolumeChange = { value -> onSettingsChange { it.copy(volume = value.toInt()) } },
             speed = playbackSpeed,
             onSpeedChange = { playbackSpeed = it },
             screenSize = settings.contentScale,
-            onScreenSizeChange = { onSettingsChange(settings.copy(contentScale = it)) },
+            onScreenSizeChange = { value -> onSettingsChange { it.copy(contentScale = value) } },
             resolution = settings.preferredResolution,
             onResolutionChange = { value ->
-                onSettingsChange(settings.copy(preferredResolution = value))
+                onSettingsChange { it.copy(preferredResolution = value) }
+                if (searchJob?.isActive == true) cancelSearch()
                 onResolutionChange(value, positionSeconds)
             },
             autoplayNext = settings.autoplayNextEpisode,
-            onAutoplayNextChange = { onSettingsChange(settings.copy(autoplayNextEpisode = it)) },
+            onAutoplayNextChange = { value -> onSettingsChange { it.copy(autoplayNextEpisode = value) } },
             onAudioChoice = { choice ->
                 val trackId = choice.embeddedTrackId
                 val source = choice.source
                 if (trackId != null) {
+                    if (searchJob?.isActive == true) cancelSearch()
                     engine?.selectAudioTrack(trackId)
                     openPanel = null
                 } else if (source != null) {
                     openPanel = null
                     if (engine?.currentLoadedUrl == source.url) {
-                        engine.selectAudioForSource(source.audioLanguage, source.audio.equals("Dub", true))
+                        if (searchJob?.isActive == true) cancelSearch()
+                        engine.selectAudioForSource(source.playbackAudioLanguage, source.audio.equals("Dub", true))
+                        chooseSource(source)
                     } else {
                         chooseSource(source)
                     }
@@ -1234,3 +1317,9 @@ internal fun PlayerUpNextCard(
     }
 }
 
+internal fun serverSearchFinishedStatus(switched: Boolean, automatic: Boolean, remaining: Int): String = when {
+    switched -> "Found another server."
+    remaining <= 0 -> "No more providers to search."
+    automatic -> "No playable fallback found. Select Find more servers to search $remaining remaining providers."
+    else -> "Search complete: $remaining providers remaining."
+}

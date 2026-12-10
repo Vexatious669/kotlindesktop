@@ -46,14 +46,19 @@ internal fun applyPlayerAction(action: PlayerAction, shortcuts: PlayerShortcuts)
     }
 }
 
+private val controlNavigationKeys = setOf(
+    Key.Spacebar, Key.Enter, Key.NumPadEnter, Key.Tab,
+    Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown,
+)
+
 internal fun handlePlayerShortcut(
     event: KeyEvent,
     shortcuts: PlayerShortcuts,
     bindings: Map<PlayerAction, Key>,
-    textInputFocused: Boolean = false,
+    controlFocused: Boolean = false,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
-    if (textInputFocused) return false
+    if (controlFocused && event.key in controlNavigationKeys) return false
     if (event.isCtrlPressed || event.isMetaPressed || event.isAltPressed) return false
     val action = bindings.playerActionFor(event.key) ?: return false
     applyPlayerAction(action, shortcuts)

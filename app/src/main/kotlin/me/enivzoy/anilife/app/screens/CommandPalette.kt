@@ -57,6 +57,9 @@ import me.enivzoy.anilife.app.data.AniListRepository
 import me.enivzoy.anilife.app.ui.AniLifeColors
 import me.enivzoy.anilife.app.ui.PageScrollbar
 import me.enivzoy.anilife.app.ui.RemoteImage
+import me.enivzoy.anilife.app.ui.UiText
+import me.enivzoy.anilife.app.ui.LocalUiLanguage
+import me.enivzoy.anilife.app.ui.uiText
 import me.enivzoy.anilife.app.ui.appEnter
 import me.enivzoy.anilife.app.ui.liquidGlass
 import me.enivzoy.anilife.app.ui.cardMeta
@@ -131,7 +134,7 @@ fun CommandPalette(
                     Box(Modifier.weight(1f)) {
                         if (trimmed.isEmpty()) {
                             Text(
-                                "Search anime or jump to a page…",
+                                uiText(UiText.PALETTE_PLACEHOLDER),
                                 color = AniLifeColors.MutedForeground.copy(alpha = 0.7f),
                                 fontSize = 15.sp,
                             )
@@ -168,7 +171,7 @@ fun CommandPalette(
 }
 
 @Composable
-private fun PaletteBody(
+internal fun PaletteBody(
     searchingTitles: Boolean,
     caveMode: Boolean,
     results: List<AnimeCard>,
@@ -180,7 +183,7 @@ private fun PaletteBody(
     Column(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
         if (!searchingTitles) {
             Text(
-                "PAGES",
+                uiText(UiText.PALETTE_PAGES),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -189,14 +192,14 @@ private fun PaletteBody(
             PALETTE_PAGES.filter { !caveMode || it.screen == Screen.Home || it.screen == Screen.Browse || it.screen == Screen.Settings || it.screen == Screen.Schedule || it.screen == Screen.Library || it.screen == Screen.Downloads }.forEach { entry ->
                 PaletteRow(
                     icon = entry.icon,
-                    label = entry.label,
+                    label = uiText(entry.label),
                     onClick = { onNavigate(entry.screen) },
                 )
             }
             return@Column
         }
         Text(
-            "TITLES",
+            uiText(UiText.PALETTE_TITLES),
             color = AniLifeColors.MutedForeground,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
@@ -204,19 +207,19 @@ private fun PaletteBody(
         )
         when {
             searching -> Text(
-                "Searching…",
+                uiText(UiText.PALETTE_SEARCHING),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
             failed -> Text(
-                "Search failed. Check your connection and try again.",
+                uiText(UiText.PALETTE_FAILED),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             )
             results.isEmpty() -> Text(
-                "No titles found.",
+                uiText(UiText.PALETTE_EMPTY),
                 color = AniLifeColors.MutedForeground,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -248,7 +251,7 @@ private fun PaletteBody(
                                         maxLines = 1,
                                     )
                                     Text(
-                                        cardMeta(anime),
+                                        cardMeta(anime, LocalUiLanguage.current),
                                         color = AniLifeColors.MutedForeground,
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -281,16 +284,16 @@ private fun PaletteRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-private data class PalettePage(val label: String, val icon: ImageVector, val screen: Screen)
+private data class PalettePage(val label: UiText, val icon: ImageVector, val screen: Screen)
 
 private val PALETTE_PAGES = listOf(
-    PalettePage("Home", Icons.Rounded.Home, Screen.Home),
-    PalettePage("Browse", Icons.Rounded.Explore, Screen.Browse),
-    PalettePage("Schedule", Icons.Rounded.CalendarMonth, Screen.Schedule),
-    PalettePage("Library", Icons.Rounded.VideoLibrary, Screen.Library),
-    PalettePage("Downloads", Icons.Rounded.Download, Screen.Downloads),
-    PalettePage("Providers", Icons.Rounded.Extension, Screen.Providers),
-    PalettePage("Notifications", Icons.Rounded.Notifications, Screen.Notifications),
-    PalettePage("Profile", Icons.Rounded.Person, Screen.Profile),
-    PalettePage("Settings", Icons.Rounded.Settings, Screen.Settings),
+    PalettePage(UiText.HOME, Icons.Rounded.Home, Screen.Home),
+    PalettePage(UiText.BROWSE, Icons.Rounded.Explore, Screen.Browse),
+    PalettePage(UiText.SCHEDULE, Icons.Rounded.CalendarMonth, Screen.Schedule),
+    PalettePage(UiText.LIBRARY, Icons.Rounded.VideoLibrary, Screen.Library),
+    PalettePage(UiText.DOWNLOADS, Icons.Rounded.Download, Screen.Downloads),
+    PalettePage(UiText.PROVIDERS, Icons.Rounded.Extension, Screen.Providers),
+    PalettePage(UiText.NOTIFICATIONS, Icons.Rounded.Notifications, Screen.Notifications),
+    PalettePage(UiText.PROFILE, Icons.Rounded.Person, Screen.Profile),
+    PalettePage(UiText.SETTINGS, Icons.Rounded.Settings, Screen.Settings),
 )
